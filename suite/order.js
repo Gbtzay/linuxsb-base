@@ -3,23 +3,21 @@ export const ORDER = [
   'floor-stats',
   'hot-floor-badge',
   'resume-reading',
+  'reading-center',
   'read-mark',
   'topic-marks',
   'home-return',
   'topic-preview',
   'unread-sentinel',
   'forum-watch',
+  'social-tools',
+  'content-tools',
+  'editor-tools',
   'checkin-calendar',
   'points-ledger',
-  'title-quotes',
-  'title-forge-planner',
-  'points-title-workbench',
-  // AI context chain: provider → copilot → actions → workbench.
+  'title-forge-select',
+  // 独立 AI 总结仅由开发版 Oxygen 收录。
   'ai-summary',
-  'ai-copilot',
-  'ai-actions',
-  'ai-write-actions',
-  'ai-workbench',
   'data-migration',
   'my-archive',
   'annual-report',
@@ -27,8 +25,8 @@ export const ORDER = [
   'live-feed',
   'perf-probe',
 ]
-/** 完整 AI 插件组：仅开发 Oxygen 收录，正式 Oxygen 与 LTS 排除。 */
-export const AI_MODULES = ['ai-summary', 'ai-copilot', 'ai-actions', 'ai-write-actions', 'ai-workbench']
+/** 开发版 Oxygen 仅收录 AI 总结；正式 Oxygen 与 LTS 排除。 */
+export const AI_MODULES = ['ai-summary']
 /** 公开正式版套件：保留所有非 AI 模块。 */
 export const ORDER_RELEASE = ORDER.filter((id) => !AI_MODULES.includes(id))
 /** LTS 精简集：与 ORDER 同序，不含砍掉的模块 */

@@ -1,135 +1,61 @@
-/**
- * 氢壳窗口布局的纯函数。
- *
- * 该模块不读取 window/document，也不负责存储。skin 负责把 viewport、
- * 注册窗口和 api.store 传入这里，从而可以在 node 与浏览器中使用同一套
- * 校验、迁移、吸附和整理规则。
- */
-
 export const GRID = 12
 export const SNAP_THRESHOLD = 12
 export const WINDOW_LIMIT = 12
 export const LAYOUT_VERSION = 1
 
 const DEFAULT_MIN = Object.freeze({ width: 240, height: 160 })
-const WORKSPACE_MARGIN = 12
-const WORKSPACE_GAP = 12
-// Leave a small vertical travel area so a freshly-created window can be
-// dragged before the user resizes it.  The old three-column layout used the
-// entire workspace height, which made vertical dragging appear broken.
-const FREE_DRAG_SPACE = 96
+const WORKSPACE_MARGIN = 12, WORKSPACE_GAP = 12, FREE_DRAG_SPACE = 96
 
-function finite(value, fallback = 0) {
-  const n = Number(value)
-  return Number.isFinite(n) ? n : fallback
-}
+const finite = (v, fb = 0) => (Number.isFinite(Number(v)) ? Number(v) : fb)
+const positive = (v, fb) => { const n = finite(v, fb); return n > 0 ? n : fb }
+const integer = (v, fb = 0) => Math.round(finite(v, fb))
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi))
+const validId = (id) => /^[a-z][a-z0-9-]{0,63}$/.test(String(id || ''))
+const snapValue = (v, g) => Math.round(v / g) * g
 
-function positive(value, fallback) {
-  const n = finite(value, fallback)
-  return n > 0 ? n : fallback
-}
-
-function integer(value, fallback = 0) {
-  return Math.round(finite(value, fallback))
-}
-
-function clamp(value, low, high) {
-  return Math.min(Math.max(value, low), Math.max(low, high))
-}
-
-function copy(value) {
-  if (value === null || typeof value !== 'object') return value
-  if (Array.isArray(value)) return value.map(copy)
+function copy(v) {
+  if (v === null || typeof v !== 'object') return v
+  if (Array.isArray(v)) return v.map(copy)
   const out = {}
-  for (const [key, item] of Object.entries(value)) out[key] = copy(item)
+  for (const [k, item] of Object.entries(v)) out[k] = copy(item)
   return out
 }
 
-function validId(id) {
-  return /^[a-z][a-z0-9-]{0,63}$/.test(String(id || ''))
-}
-
-function normalizeViewport(viewport = {}) {
-  return {
-    width: Math.max(1, integer(viewport.width, 1)),
-    height: Math.max(1, integer(viewport.height, 1)),
-  }
-}
-
-function normalizeMin(item = {}) {
-  const source = item.min || item.defaultRect || {}
-  return {
-    width: Math.max(1, integer(source.width, DEFAULT_MIN.width)),
-    height: Math.max(1, integer(source.height, DEFAULT_MIN.height)),
-  }
+const normalizeViewport = (vp = {}) => ({ width: Math.max(1, integer(vp.width, 1)), height: Math.max(1, integer(vp.height, 1)) })
+const normalizeMin = (item = {}) => {
+  const s = item.min || item.defaultRect || {}
+  return { width: Math.max(1, integer(s.width, DEFAULT_MIN.width)), height: Math.max(1, integer(s.height, DEFAULT_MIN.height)) }
 }
 
 function normalizeRegistry(registry = []) {
   const seen = new Set()
-  return (Array.isArray(registry) ? registry : [])
-    .map((item, index) => {
-      const id = String(item?.id || '')
-      if (!validId(id) || seen.has(id)) return null
-      seen.add(id)
-      const defaultRect = item?.defaultRect || {}
-      return {
-        ...item,
-        id,
-        order: finite(item?.order, index),
-        min: normalizeMin(item),
-        defaultRect: {
-          x: finite(defaultRect.x, 0),
-          y: finite(defaultRect.y, 0),
-          width: positive(defaultRect.width, normalizeMin(item).width),
-          height: positive(defaultRect.height, normalizeMin(item).height),
-        },
-      }
-    })
-    .filter(Boolean)
-    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-    .slice(0, WINDOW_LIMIT)
+  return (Array.isArray(registry) ? registry : []).map((item, index) => {
+    const id = String(item?.id || '')
+    if (!validId(id) || seen.has(id)) return null
+    seen.add(id)
+    const min = normalizeMin(item), dr = item?.defaultRect || {}
+    return {
+      ...item, id, order: finite(item?.order, index), min,
+      defaultRect: { x: finite(dr.x, 0), y: finite(dr.y, 0), width: positive(dr.width, min.width), height: positive(dr.height, min.height) },
+    }
+  }).filter(Boolean).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).slice(0, WINDOW_LIMIT)
 }
 
-function boundsFor(viewport) {
-  const size = normalizeViewport(viewport)
-  return { x: 0, y: 0, width: size.width, height: size.height }
-}
-
-function preferredWindowHeight(item, bounds) {
+const boundsFor = (vp) => { const s = normalizeViewport(vp); return { x: 0, y: 0, width: s.width, height: s.height } }
+const preferredWindowHeight = (item, b) => {
   const min = normalizeMin(item).height
-  const configured = positive(item?.defaultRect?.height, bounds.height)
-  const available = Math.max(min, bounds.height - WORKSPACE_MARGIN * 2 - FREE_DRAG_SPACE)
-  return clamp(configured, min, available)
+  return clamp(positive(item?.defaultRect?.height, b.height), min, Math.max(min, b.height - WORKSPACE_MARGIN * 2 - FREE_DRAG_SPACE))
 }
 
-function rectFrom(raw, item, bounds) {
-  const min = item?.min || DEFAULT_MIN
-  const source = raw || item?.defaultRect || {}
-  const width = clamp(
-    integer(source.width, item?.defaultRect?.width || min.width),
-    min.width,
-    bounds.width,
-  )
-  const height = clamp(
-    integer(source.height, item?.defaultRect?.height || min.height),
-    min.height,
-    bounds.height,
-  )
+function rectFrom(raw, item, b) {
+  const min = item?.min || DEFAULT_MIN, s = raw || item?.defaultRect || {}
+  const minW = Math.min(min.width, b.width), minH = Math.min(min.height, b.height)
+  const width = clamp(integer(s.width, item?.defaultRect?.width || minW), minW, b.width)
+  const height = clamp(integer(s.height, item?.defaultRect?.height || minH), minH, b.height)
   return {
-    x: clamp(integer(source.x, item?.defaultRect?.x || 0), bounds.x, bounds.x + bounds.width - width),
-    y: clamp(integer(source.y, item?.defaultRect?.y || 0), bounds.y, bounds.y + bounds.height - height),
-    width,
-    height,
-  }
-}
-
-function windowState(raw, item, bounds) {
-  const source = raw && typeof raw === 'object' ? raw : {}
-  return {
-    ...rectFrom(source, item, bounds),
-    visible: source.visible !== false,
-    collapsed: source.collapsed === true,
-    overrides: source.overrides && typeof source.overrides === 'object' ? copy(source.overrides) : {},
+    x: clamp(integer(s.x, item?.defaultRect?.x || 0), b.x, b.x + b.width - width),
+    y: clamp(integer(s.y, item?.defaultRect?.y || 0), b.y, b.y + b.height - height),
+    width, height,
   }
 }
 
@@ -139,67 +65,29 @@ export function widthBucket(width) {
 }
 
 export function layoutStorageKey(origin, bucket) {
-  const safeBucket = bucket === 'wide' || bucket === 'medium' || bucket === 'narrow' ? bucket : widthBucket(0)
-  return `layout:v${LAYOUT_VERSION}:${encodeURIComponent(String(origin || ''))}:${safeBucket}`
+  const safe = bucket === 'wide' || bucket === 'medium' || bucket === 'narrow' ? bucket : widthBucket(0)
+  return `layout:v${LAYOUT_VERSION}:${encodeURIComponent(String(origin || ''))}:${safe}`
 }
 
 function arrangeRects(registry, viewport) {
-  const bounds = boundsFor(viewport)
-  const visible = registry.filter((item) => item.visible !== false)
-  const result = {}
+  const b = boundsFor(viewport), visible = registry.filter((i) => i.visible !== false), result = {}
   if (!visible.length) return result
-
-  const byId = new Map(visible.map((item) => [item.id, item]))
-  const nav = byId.get('nav')
-  const content = byId.get('content')
-  const site = byId.get('site')
-  const fallback = visible.filter((item) => !['nav', 'content', 'site'].includes(item.id))
-
-  const navWidth = nav ? clamp(integer(nav.defaultRect.width, 240), nav.min.width, bounds.width) : 0
-  const siteWidth = site ? clamp(integer(site.defaultRect.width, 280), site.min.width, bounds.width) : 0
-  const fullHeight = Math.max(1, bounds.height - WORKSPACE_MARGIN * 2)
-  const baseY = bounds.y + WORKSPACE_MARGIN
-  const baseX = bounds.x + WORKSPACE_MARGIN
-  const right = bounds.x + bounds.width - WORKSPACE_MARGIN
-
-  if (nav) {
-    result.nav = {
-      x: baseX,
-      y: baseY,
-      width: navWidth,
-      height: preferredWindowHeight(nav, bounds),
-    }
-  }
-
-  const contentX = nav ? baseX + navWidth + WORKSPACE_GAP : baseX
-  const siteX = site ? right - siteWidth : right
-  const availableContentWidth = Math.max(
-    content?.min.width || DEFAULT_MIN.width,
-    site ? siteX - WORKSPACE_GAP - contentX : right - contentX,
-  )
-  if (content) {
-    result.content = {
-      x: contentX,
-      y: baseY,
-      width: Math.min(availableContentWidth, Math.max(content.min.width, site ? siteX - WORKSPACE_GAP - contentX : availableContentWidth)),
-      height: preferredWindowHeight(content, bounds),
-    }
-  }
-  if (site) {
-    result.site = {
-      x: siteX,
-      y: baseY,
-      width: siteWidth,
-      height: preferredWindowHeight(site, bounds),
-    }
-  }
-
-  let nextY = baseY + Math.min(fullHeight, 240) + WORKSPACE_GAP
-  for (const item of fallback) {
-    const width = clamp(integer(item.defaultRect.width, Math.min(360, bounds.width - WORKSPACE_MARGIN * 2)), item.min.width, bounds.width)
-    const height = clamp(integer(item.defaultRect.height, 240), item.min.height, bounds.height)
-    const x = clamp(integer(item.defaultRect.x, baseX), bounds.x, bounds.x + bounds.width - width)
-    const y = clamp(integer(item.defaultRect.y, nextY), bounds.y, bounds.y + bounds.height - height)
+  const byId = new Map(visible.map((i) => [i.id, i]))
+  const nav = byId.get('nav'), content = byId.get('content'), site = byId.get('site')
+  const navW = nav ? clamp(integer(nav.defaultRect.width, 240), nav.min.width, b.width) : 0
+  const siteW = site ? clamp(integer(site.defaultRect.width, 280), site.min.width, b.width) : 0
+  const baseY = b.y + WORKSPACE_MARGIN, baseX = b.x + WORKSPACE_MARGIN, right = b.x + b.width - WORKSPACE_MARGIN
+  if (nav) result.nav = { x: baseX, y: baseY, width: navW, height: preferredWindowHeight(nav, b) }
+  const contentX = nav ? baseX + navW + WORKSPACE_GAP : baseX, siteX = site ? right - siteW : right
+  const availW = Math.max(content?.min.width || DEFAULT_MIN.width, (site ? siteX - WORKSPACE_GAP : right) - contentX)
+  if (content) result.content = { x: contentX, y: baseY, width: Math.min(availW, Math.max(content.min.width, site ? siteX - WORKSPACE_GAP - contentX : availW)), height: preferredWindowHeight(content, b) }
+  if (site) result.site = { x: siteX, y: baseY, width: siteW, height: preferredWindowHeight(site, b) }
+  let nextY = baseY + Math.min(Math.max(1, b.height - WORKSPACE_MARGIN * 2), 240) + WORKSPACE_GAP
+  for (const item of visible.filter((i) => !['nav', 'content', 'site'].includes(i.id))) {
+    const width = clamp(integer(item.defaultRect.width, Math.min(360, b.width - WORKSPACE_MARGIN * 2)), item.min.width, b.width)
+    const height = clamp(integer(item.defaultRect.height, 240), item.min.height, b.height)
+    const x = clamp(integer(item.defaultRect.x, baseX), b.x, b.x + b.width - width)
+    const y = clamp(integer(item.defaultRect.y, nextY), b.y, b.y + b.height - height)
     result[item.id] = { x, y, width, height }
     nextY = y + height + WORKSPACE_GAP
   }
@@ -207,176 +95,77 @@ function arrangeRects(registry, viewport) {
 }
 
 export function defaultShellLayout({ width, height, registry = [] } = {}) {
-  const viewport = normalizeViewport({ width, height })
-  const normalized = normalizeRegistry(registry)
-  const rects = arrangeRects(normalized, viewport)
-  const windows = {}
+  const viewport = normalizeViewport({ width, height }), normalized = normalizeRegistry(registry)
+  const rects = arrangeRects(normalized, viewport), b = boundsFor(viewport), windows = {}
   for (const item of normalized) {
-    if (item.visible === false || !rects[item.id]) continue
-    windows[item.id] = {
-      ...rectFrom(rects[item.id], item, boundsFor(viewport)),
-      visible: true,
-      collapsed: false,
-      overrides: {},
-    }
+    if (item.visible !== false && rects[item.id]) windows[item.id] = { ...rectFrom(rects[item.id], item, b), visible: true, collapsed: false, overrides: {} }
   }
-  return {
-    version: LAYOUT_VERSION,
-    viewport,
-    windows,
-    zOrder: Object.keys(windows),
-    updatedAt: 0,
-  }
+  return { version: LAYOUT_VERSION, viewport, windows, zOrder: Object.keys(windows), updatedAt: 0 }
 }
 
 export function sanitizeShellLayout(raw, { width, height, registry = [] } = {}) {
-  const viewport = normalizeViewport({ width, height })
-  const normalized = normalizeRegistry(registry)
-  const byId = new Map(normalized.map((item) => [item.id, item]))
-  const bounds = boundsFor(viewport)
-  const windows = {}
-  const sourceWindows = raw && typeof raw.windows === 'object' ? raw.windows : {}
-  for (const [id, state] of Object.entries(sourceWindows)) {
+  const viewport = normalizeViewport({ width, height }), normalized = normalizeRegistry(registry)
+  const byId = new Map(normalized.map((i) => [i.id, i])), b = boundsFor(viewport), windows = {}
+  for (const [id, st] of Object.entries(raw && typeof raw.windows === 'object' ? raw.windows : {})) {
     const item = byId.get(id)
     if (!item || item.visible === false) continue
-    windows[id] = windowState(state, item, bounds)
+    const s = st && typeof st === 'object' ? st : {}
+    windows[id] = { ...rectFrom(s, item, b), visible: s.visible !== false, collapsed: s.collapsed === true, overrides: s.overrides && typeof s.overrides === 'object' ? copy(s.overrides) : {} }
   }
   const zOrder = []
-  for (const id of Array.isArray(raw?.zOrder) ? raw.zOrder : []) {
-    if (Object.prototype.hasOwnProperty.call(windows, id) && !zOrder.includes(id)) zOrder.push(id)
-  }
+  for (const id of Array.isArray(raw?.zOrder) ? raw.zOrder : []) if (Object.prototype.hasOwnProperty.call(windows, id) && !zOrder.includes(id)) zOrder.push(id)
   for (const id of Object.keys(windows)) if (!zOrder.includes(id) && windows[id].visible) zOrder.push(id)
-  return {
-    version: LAYOUT_VERSION,
-    viewport,
-    windows,
-    zOrder,
-    updatedAt: finite(raw?.updatedAt, 0),
-    ...(raw?.compat && typeof raw.compat === 'object' ? { compat: copy(raw.compat) } : {}),
-  }
+  return { version: LAYOUT_VERSION, viewport, windows, zOrder, updatedAt: finite(raw?.updatedAt, 0), ...(raw?.compat && typeof raw.compat === 'object' ? { compat: copy(raw.compat) } : {}) }
 }
 
 export function arrangeShellWindows(layout, registry = [], viewport = {}) {
-  const normalized = normalizeRegistry(registry)
-  const size = normalizeViewport(viewport)
+  const normalized = normalizeRegistry(registry), size = normalizeViewport(viewport)
   const clean = sanitizeShellLayout(layout, { ...size, registry: normalized })
-  const defaults = defaultShellLayout({ ...size, registry: normalized })
-  const windows = {}
+  const defaults = defaultShellLayout({ ...size, registry: normalized }), windows = {}
   for (const item of normalized) {
-    const previous = clean.windows[item.id]
-    const fallback = defaults.windows[item.id]
-    if (!fallback) continue
-    windows[item.id] = {
-      ...fallback,
-      ...(previous ? {
-        visible: previous.visible,
-        collapsed: previous.collapsed,
-        overrides: copy(previous.overrides),
-      } : {}),
-    }
+    const fallback = defaults.windows[item.id], prev = clean.windows[item.id]
+    if (fallback) windows[item.id] = { ...fallback, ...(prev ? { visible: prev.visible, collapsed: prev.collapsed, overrides: copy(prev.overrides) } : {}) }
   }
-  return {
-    ...defaults,
-    windows,
-    zOrder: Object.keys(windows),
-    updatedAt: clean.updatedAt,
-  }
-}
-
-function snapValue(value, grid) {
-  return Math.round(value / grid) * grid
+  return { ...defaults, windows, zOrder: Object.keys(windows), updatedAt: clean.updatedAt }
 }
 
 function candidatesFor(value, candidates, threshold) {
-  let best = value
-  let distance = threshold + 1
-  for (const candidate of candidates) {
-    const d = Math.abs(candidate - value)
-    if (d <= threshold && d < distance) {
-      best = candidate
-      distance = d
-    }
-  }
+  let best = value, distance = threshold + 1
+  for (const c of candidates) { const d = Math.abs(c - value); if (d <= threshold && d < distance) { best = c; distance = d } }
   return best
 }
 
 export function snapRect(rect, { bounds, others = [], grid = GRID, threshold = SNAP_THRESHOLD, min = DEFAULT_MIN } = {}) {
-  const safeBounds = {
-    x: finite(bounds?.x, 0),
-    y: finite(bounds?.y, 0),
-    width: Math.max(1, finite(bounds?.width, 1)),
-    height: Math.max(1, finite(bounds?.height, 1)),
+  const sb = { x: finite(bounds?.x, 0), y: finite(bounds?.y, 0), width: Math.max(1, finite(bounds?.width, 1)), height: Math.max(1, finite(bounds?.height, 1)) }
+  const minW = Math.min(Math.max(1, integer(min.width, DEFAULT_MIN.width)), sb.width)
+  const minH = Math.min(Math.max(1, integer(min.height, DEFAULT_MIN.height)), sb.height)
+  const width = clamp(integer(rect?.width, minW), minW, sb.width)
+  const height = clamp(integer(rect?.height, minH), minH, sb.height)
+  const xC = [sb.x, sb.x + sb.width - width], yC = [sb.y, sb.y + sb.height - height]
+  for (const o of Array.isArray(others) ? others : []) {
+    if (!o || typeof o !== 'object') continue
+    xC.push(finite(o.x, 0) - width, finite(o.x, 0) + finite(o.width, 0))
+    yC.push(finite(o.y, 0) - height, finite(o.y, 0) + finite(o.height, 0))
   }
-  const width = clamp(integer(rect?.width, min.width), Math.max(1, integer(min.width, DEFAULT_MIN.width)), safeBounds.width)
-  const height = clamp(integer(rect?.height, min.height), Math.max(1, integer(min.height, DEFAULT_MIN.height)), safeBounds.height)
-  const rawX = snapValue(finite(rect?.x, safeBounds.x), grid)
-  const rawY = snapValue(finite(rect?.y, safeBounds.y), grid)
-  const xCandidates = [
-    safeBounds.x,
-    safeBounds.x + safeBounds.width - width,
-  ]
-  const yCandidates = [
-    safeBounds.y,
-    safeBounds.y + safeBounds.height - height,
-  ]
-  for (const other of Array.isArray(others) ? others : []) {
-    if (!other || typeof other !== 'object') continue
-    xCandidates.push(finite(other.x, 0) - width, finite(other.x, 0) + finite(other.width, 0))
-    yCandidates.push(finite(other.y, 0) - height, finite(other.y, 0) + finite(other.height, 0))
+  return {
+    x: clamp(candidatesFor(snapValue(finite(rect?.x, sb.x), grid), xC.map((c) => snapValue(c, grid)), threshold), sb.x, sb.x + sb.width - width),
+    y: clamp(candidatesFor(snapValue(finite(rect?.y, sb.y), grid), yC.map((c) => snapValue(c, grid)), threshold), sb.y, sb.y + sb.height - height),
+    width, height,
   }
-  const snappedXCandidates = xCandidates.map((candidate) => snapValue(candidate, grid))
-  const snappedYCandidates = yCandidates.map((candidate) => snapValue(candidate, grid))
-  const x = clamp(candidatesFor(rawX, snappedXCandidates, threshold), safeBounds.x, safeBounds.x + safeBounds.width - width)
-  const y = clamp(candidatesFor(rawY, snappedYCandidates, threshold), safeBounds.y, safeBounds.y + safeBounds.height - height)
-  return { x, y, width, height }
 }
 
 export function migrateLegacyShellLayout({ viewport = {}, legacy = {}, registry = [] } = {}) {
-  const size = normalizeViewport(viewport)
-  const normalized = normalizeRegistry(registry)
-  const initial = defaultShellLayout({ ...size, registry: normalized })
-  const bounds = boundsFor(size)
-  const byId = new Map(normalized.map((item) => [item.id, item]))
-  const rail = Math.max(0, finite(legacy.rail, 240))
-  const aside = Math.max(0, finite(legacy.aside, 280))
-  if (byId.has('nav')) {
-    initial.windows.nav = {
-      ...initial.windows.nav,
-      ...rectFrom({
-        x: WORKSPACE_MARGIN,
-        y: WORKSPACE_MARGIN,
-        width: rail,
-        height: preferredWindowHeight(byId.get('nav'), bounds),
-      }, byId.get('nav'), bounds),
-    }
-  }
-  if (byId.has('site')) {
-    initial.windows.site = {
-      ...initial.windows.site,
-      ...rectFrom({
-        x: bounds.width - aside - WORKSPACE_MARGIN,
-        y: WORKSPACE_MARGIN,
-        width: aside,
-        height: preferredWindowHeight(byId.get('site'), bounds),
-      }, byId.get('site'), bounds),
-    }
-  }
+  const size = normalizeViewport(viewport), normalized = normalizeRegistry(registry)
+  const initial = defaultShellLayout({ ...size, registry: normalized }), b = boundsFor(size)
+  const byId = new Map(normalized.map((i) => [i.id, i]))
+  const rail = Math.max(0, finite(legacy.rail, 240)), aside = Math.max(0, finite(legacy.aside, 280))
+  if (byId.has('nav')) initial.windows.nav = { ...initial.windows.nav, ...rectFrom({ x: WORKSPACE_MARGIN, y: WORKSPACE_MARGIN, width: rail, height: preferredWindowHeight(byId.get('nav'), b) }, byId.get('nav'), b) }
+  if (byId.has('site')) initial.windows.site = { ...initial.windows.site, ...rectFrom({ x: b.width - aside - WORKSPACE_MARGIN, y: WORKSPACE_MARGIN, width: aside, height: preferredWindowHeight(byId.get('site'), b) }, byId.get('site'), b) }
   if (byId.has('content')) {
     const left = initial.windows.nav?.x + initial.windows.nav?.width + WORKSPACE_GAP || WORKSPACE_MARGIN
-    const right = initial.windows.site?.x - WORKSPACE_GAP || bounds.width - WORKSPACE_MARGIN
-    initial.windows.content = {
-      ...initial.windows.content,
-      ...rectFrom({
-        x: left,
-        y: WORKSPACE_MARGIN,
-        width: Math.max(1, right - left),
-        height: preferredWindowHeight(byId.get('content'), bounds),
-      }, byId.get('content'), bounds),
-    }
+    const right = initial.windows.site?.x - WORKSPACE_GAP || b.width - WORKSPACE_MARGIN
+    initial.windows.content = { ...initial.windows.content, ...rectFrom({ x: left, y: WORKSPACE_MARGIN, width: Math.max(1, right - left), height: preferredWindowHeight(byId.get('content'), b) }, byId.get('content'), b) }
   }
-  initial.compat = {
-    ...(initial.compat || {}),
-    asideActiveId: validId(legacy.asideActiveId) ? String(legacy.asideActiveId) : 'site',
-  }
+  initial.compat = { ...(initial.compat || {}), asideActiveId: validId(legacy.asideActiveId) ? String(legacy.asideActiveId) : 'site' }
   return initial
 }

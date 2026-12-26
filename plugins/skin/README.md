@@ -1,19 +1,20 @@
-# skin 子模块
+# skin 源码入口与维护边界
 
-`skin` 是 8200+ 行的复合插件，侧车按 setup 内七区（A–G）与十六小节落地为可复用的独立编辑单元。
+`plugins/skin/` 包含 `skin` 插件的拆分源码模块与装配模板 `skin.template.js`；`plugins/skin.user.js` 为生成的可安装独立脚本，请勿直接编辑。
 
-- `0-manifest.js` — 头与 manifest/config（约 60 行，含 userscript 头）
-- `0-canvas-pure.js` — 画布状态纯函数与常量（约 178 行）
-- `A-canvas-viewport.js` — 由 A 起的视图与读取缓存等
-- `B1`–`B4` — 旧三段式与单画布样式等
-- `C1`/`C2` — 媒体与背景
-- `D1`–`D3` — 原生结构接管
-- `E1`–`E3` — 侧栏与氢壳视图
-- `F1`/`F2` — 插件特性与工具菜单
-- `G1`–`G3` — 导航、搜索及 M17 画布（约 2394/3280 行）
-- `Z-footer.js` — setup 收尾与 LSB 注册
+## 生成与校验
 
-### 侧车使用说明
+```bash
+npm run build:skin   # 从 plugins/skin/ 生成 plugins/skin.user.js
+npm run verify:skin  # 只读校验 plugins/skin.user.js 与源码一致
+npm run test:skin    # 运行 skin 相关单测与双界面阅读回归
+```
 
-- 侧车仅作编辑与审查单元，`build-suite.mjs` 不聚合 `plugins/skin/*.js`，`ORDER` 仍以 `plugins/skin.user.js` 为准。
-- 已有章节导航与十六小节锚点（`grep "── [A-G]:"` / `grep "· [A-G][0-9]"`），编辑请对号入座。
+`scripts/build-skin.mjs` 按模块清单将各模块剥离顶层 `export` 后注入 `skin.template.js` 的唯一 `// @LSB_SKIN_*` 标记，校验无 BOM/CRLF、AI 标记配对及语法正确。`build-suite.mjs` 和 `build-lts.mjs` 自动同步 `plugins/skin.user.js`。
+
+## 维护边界
+
+- 状态（`canvas-state.js`）与样式（`styles.js`）保持纯函数。
+- 正文、搜索、资料卡、顶栏、站点卡片、旧三栏、SPA、无限滚动、在线状态、时间轴、选择、媒体与浮层布局控制器各自负责释放其持有的节点、监听器、请求与帧回调。
+- `window-controller.js` 仅保留已退役窗口化模式的兼容桩（`enabled()` 恒为 `false`）。
+- 公共 UI 控制器、设置页、事件和 DOM 订阅由基座 `api-factory.js` 的 `own()` 托管释放。

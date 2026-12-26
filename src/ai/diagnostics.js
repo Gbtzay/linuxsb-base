@@ -2,168 +2,88 @@ const PROTOCOLS = new Set(['openai', 'anthropic'])
 const OUTCOMES = new Set(['ok', 'error', 'cancelled', 'invalid'])
 const STATUS_CLASSES = new Set(['2xx', '4xx', '5xx', 'network', 'unknown'])
 const REASONS = new Set([
-  'ok',
-  'configured-missing',
-  'endpoint-invalid',
-  'protocol-invalid',
-  'http-auth',
-  'http-rate-limit',
-  'http-server',
-  'http-error',
-  'stream-unsupported',
-  'timeout',
-  'cancelled',
-  'network',
+  'ok', 'configured-missing', 'endpoint-invalid', 'protocol-invalid',
+  'http-auth', 'http-rate-limit', 'http-server', 'http-error',
+  'stream-unsupported', 'timeout', 'cancelled', 'network',
 ])
 
-function cleanText(value, limit = 160) {
-  return String(value ?? '')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .trim()
-    .slice(0, limit)
-}
+const cleanText = (v, limit = 160) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, limit)
+const clampMs = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(600000, Math.trunc(Number(v)))) : 0)
+const capabilityFlags = ({ json = false, stream = false, cancel = false } = {}) => ({
+  json: Boolean(json), stream: Boolean(stream), cancel: Boolean(cancel),
+})
 
-function protocolValue(value) {
-  const text = cleanText(value, 40).toLocaleLowerCase('en-US')
-  if (text === 'anthropic') return 'anthropic'
-  if (text === 'openai') return 'openai'
-  return ''
+function protocolValue(v) {
+  const s = cleanText(v, 40).toLocaleLowerCase('en-US')
+  return PROTOCOLS.has(s) ? s : ''
 }
 
 function statusClass(status) {
-  const value = Number(status)
-  if (!Number.isFinite(value) || value <= 0) return 'network'
-  if (value >= 200 && value < 300) return '2xx'
-  if (value >= 400 && value < 500) return '4xx'
-  if (value >= 500 && value < 600) return '5xx'
+  const n = Number(status)
+  if (!Number.isFinite(n) || n <= 0) return 'network'
+  if (n >= 200 && n < 300) return '2xx'
+  if (n >= 400 && n < 500) return '4xx'
+  if (n >= 500 && n < 600) return '5xx'
   return 'unknown'
 }
 
 function protocolFromUrl(url) {
   if (/(?:^|\.)anthropic\.com$/i.test(url.hostname)) return 'anthropic'
-  const path = url.pathname.replace(/\/+$/, '')
-  if (path.endsWith('/messages') && !path.endsWith('/chat/completions')) return 'anthropic'
-  return 'openai'
+  const p = url.pathname.replace(/\/+$/, '')
+  return p.endsWith('/messages') && !p.endsWith('/chat/completions') ? 'anthropic' : 'openai'
 }
 
 /** Normalize provider configuration without retaining credentials or query strings. */
 export function normalizeEndpoint({ apiUrl = '', apiStyle = '', model = '' } = {}, baseHref = 'https://linux.sb/') {
   const raw = String(apiUrl || '').trim()
   const forced = protocolValue(apiStyle)
-  const empty = {
-    valid: false,
-    protocol: forced || 'openai',
-    origin: '',
-    path: '',
-    modelKey: cleanText(model, 120),
-    key: '',
-    reasonCode: 'endpoint-invalid',
-  }
+  const modelKey = cleanText(model, 120)
+  const empty = { valid: false, protocol: forced || 'openai', origin: '', path: '', modelKey, key: '', reasonCode: 'endpoint-invalid' }
   if (!raw) return empty
   let url
-  try {
-    url = new URL(raw, baseHref)
-  } catch {
-    return empty
-  }
+  try { url = new URL(raw, baseHref) } catch { return empty }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !url.hostname) return empty
   const path = url.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/'
-  const protocol = forced || protocolFromUrl(url)
-  const modelKey = cleanText(model, 120)
-  const origin = url.origin
-  return {
-    valid: true,
-    protocol: PROTOCOLS.has(protocol) ? protocol : 'openai',
-    origin,
-    path,
-    modelKey,
-    key: `${PROTOCOLS.has(protocol) ? protocol : 'openai'}|${origin}${path}|${modelKey}`,
-    reasonCode: 'ok',
-  }
-}
-
-function capabilityFlags({ json = false, stream = false, cancel = false } = {}) {
-  return { json: Boolean(json), stream: Boolean(stream), cancel: Boolean(cancel) }
+  const proto = forced || protocolFromUrl(url)
+  const protocol = PROTOCOLS.has(proto) ? proto : 'openai'
+  return { valid: true, protocol, origin: url.origin, path, modelKey, key: `${protocol}|${url.origin}${path}|${modelKey}`, reasonCode: 'ok' }
 }
 
 /** Classify one explicit probe attempt; never includes response text or endpoint data. */
 export function classifyProbeResponse({
-  protocol = 'openai',
-  status = 0,
-  contentType = '',
-  sawDelta = false,
-  completed = false,
-  aborted = false,
-  elapsedMs = 0,
+  protocol = 'openai', status = 0, contentType = '', sawDelta = false, completed = false, aborted = false, elapsedMs = 0,
 } = {}) {
-  const safeProtocol = PROTOCOLS.has(protocolValue(protocol)) ? protocolValue(protocol) : 'openai'
+  const safeProtocol = protocolValue(protocol) || 'openai'
   const safeStatus = Number(status)
   const statusKind = statusClass(safeStatus)
-  const elapsed = Number.isFinite(Number(elapsedMs)) ? Math.max(0, Math.min(600000, Math.trunc(Number(elapsedMs)))) : 0
+  const elapsed = clampMs(elapsedMs)
   const type = cleanText(contentType, 120).toLocaleLowerCase('en-US')
-  if (aborted) {
-    return {
-      protocol: safeProtocol,
-      outcome: 'cancelled',
-      capabilities: capabilityFlags({ cancel: true }),
-      statusClass: statusKind,
-      reasonCode: 'cancelled',
-      elapsedMs: elapsed,
-    }
-  }
-  if (statusKind === 'network') {
-    return {
-      protocol: safeProtocol,
-      outcome: 'error',
-      capabilities: capabilityFlags(),
-      statusClass: statusKind,
-      reasonCode: 'network',
-      elapsedMs: elapsed,
-    }
-  }
-  if (safeStatus === 401 || safeStatus === 403) {
-    return { protocol: safeProtocol, outcome: 'error', capabilities: capabilityFlags(), statusClass: statusKind, reasonCode: 'http-auth', elapsedMs: elapsed }
-  }
-  if (safeStatus === 429) {
-    return { protocol: safeProtocol, outcome: 'error', capabilities: capabilityFlags(), statusClass: statusKind, reasonCode: 'http-rate-limit', elapsedMs: elapsed }
-  }
-  if (statusKind === '5xx') {
-    return { protocol: safeProtocol, outcome: 'error', capabilities: capabilityFlags(), statusClass: statusKind, reasonCode: 'http-server', elapsedMs: elapsed }
-  }
-  if (statusKind !== '2xx') {
-    return { protocol: safeProtocol, outcome: 'error', capabilities: capabilityFlags(), statusClass: statusKind, reasonCode: 'http-error', elapsedMs: elapsed }
-  }
+  const res = (outcome, reasonCode, caps) => ({
+    protocol: safeProtocol, outcome, capabilities: capabilityFlags(caps), statusClass: statusKind, reasonCode, elapsedMs: elapsed,
+  })
+  if (aborted) return res('cancelled', 'cancelled', { cancel: true })
+  if (statusKind === 'network') return res('error', 'network')
+  if (safeStatus === 401 || safeStatus === 403) return res('error', 'http-auth')
+  if (safeStatus === 429) return res('error', 'http-rate-limit')
+  if (statusKind === '5xx') return res('error', 'http-server')
+  if (statusKind !== '2xx') return res('error', 'http-error')
   const isStream = sawDelta || type.includes('text/event-stream')
   const isJson = !isStream && (type.includes('json') || type === '')
-  if (!completed || (!isStream && !isJson)) {
-    return { protocol: safeProtocol, outcome: 'invalid', capabilities: capabilityFlags(), statusClass: statusKind, reasonCode: 'protocol-invalid', elapsedMs: elapsed }
-  }
-  return {
-    protocol: safeProtocol,
-    outcome: 'ok',
-    capabilities: capabilityFlags({ json: isJson, stream: isStream }),
-    statusClass: statusKind,
-    reasonCode: 'ok',
-    elapsedMs: elapsed,
-  }
+  if (!completed || (!isStream && !isJson)) return res('invalid', 'protocol-invalid')
+  return res('ok', 'ok', { json: isJson, stream: isStream })
 }
 
 /** Keep only the stable, non-sensitive fields used by settings and workbench UI. */
 export function redactDiagnostic(raw = {}) {
-  const protocol = PROTOCOLS.has(protocolValue(raw.protocol)) ? protocolValue(raw.protocol) : 'openai'
-  const outcome = OUTCOMES.has(String(raw.outcome)) ? String(raw.outcome) : 'invalid'
-  const status = STATUS_CLASSES.has(String(raw.statusClass)) ? String(raw.statusClass) : 'unknown'
-  const reasonCode = REASONS.has(String(raw.reasonCode)) ? String(raw.reasonCode) : 'protocol-invalid'
-  const elapsed = Number.isFinite(Number(raw.elapsedMs)) ? Math.max(0, Math.min(600000, Math.trunc(Number(raw.elapsedMs)))) : 0
-  const createdAt = Number.isFinite(Number(raw.createdAt)) && Number(raw.createdAt) > 0 ? Math.trunc(Number(raw.createdAt)) : Date.now()
+  const nCreated = Number(raw.createdAt)
   return {
     version: 1,
-    protocol,
-    outcome,
+    protocol: protocolValue(raw.protocol) || 'openai',
+    outcome: OUTCOMES.has(String(raw.outcome)) ? String(raw.outcome) : 'invalid',
     capabilities: capabilityFlags(raw.capabilities),
-    statusClass: status,
-    elapsedMs: elapsed,
-    reasonCode,
-    createdAt,
+    statusClass: STATUS_CLASSES.has(String(raw.statusClass)) ? String(raw.statusClass) : 'unknown',
+    elapsedMs: clampMs(raw.elapsedMs),
+    reasonCode: REASONS.has(String(raw.reasonCode)) ? String(raw.reasonCode) : 'protocol-invalid',
+    createdAt: Number.isFinite(nCreated) && nCreated > 0 ? Math.trunc(nCreated) : Date.now(),
   }
 }

@@ -1,0 +1,36 @@
+{
+  "capturedDate": "2026-11-20",
+  "sourceUrl": "https://sb.discose.com/app/assets/plugins.js?v=cf4c87457bc9",
+  "sourceSha256": "cf4c87457bc976eb30151c42d31fd0e55b20a6d21229e9bf42cc34fa9053dbd8",
+  "extraction": "Exact module slices between explicit public plugin comment boundaries; no code rewritten.",
+  "captures": [
+    {
+      "name": "human_verification",
+      "file": "native-human-verification.js",
+      "startBoundary": "/* human_verification */",
+      "endBoundary": "/* image_lightbox */",
+      "sha256": "6c5d12d5a446df904be981840de5b0d3262c5565b31365966a7febb8f407ef3d"
+    },
+    {
+      "name": "node",
+      "file": "native-node.js",
+      "startBoundary": "/* node */",
+      "endBoundary": "/* notification_live_badge */",
+      "sha256": "46312718c240667f0dbfbe481358caa1813391dcd5b2d4017dc9e9a226991052"
+    },
+    {
+      "name": "topic_management",
+      "file": "native-topic-management.js",
+      "startBoundary": "/* topic_management */",
+      "endBoundary": "/* topic_outline */",
+      "sha256": "72eb1f4e505a7274629892cd6aadae73ae83f4ed85c01448afa9b4963a2a9763"
+    },
+    {
+      "name": "content_report",
+      "file": "native-content-report.js",
+      "startBoundary": "/* content_report */",
+      "endBoundary": "/* daily_checkin */",
+      "sha256": "6a54528bf6d0121e4fc6928a918891784bb4e8e27fa6435678cba293373dcb2b"
+    }
+  ]
+}
