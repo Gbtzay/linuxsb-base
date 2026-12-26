@@ -146,7 +146,8 @@ export class UI {
     let lo = 0, hi = list.length
     while (lo < hi) {
       const mid = (lo + hi) >>> 1, cur = list[mid]
-      if ((cur.order - item.order || cur[labelKey].localeCompare(item[labelKey])) <= 0) lo = mid + 1
+      // Chinese UI labels use consistent pinyin collation regardless of the host locale.
+      if ((cur.order - item.order || cur[labelKey].localeCompare(item[labelKey], 'zh-CN')) <= 0) lo = mid + 1
       else hi = mid
     }
     list.splice(lo, 0, item)

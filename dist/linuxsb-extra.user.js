@@ -3391,7 +3391,7 @@
       let lo = 0, hi = list.length;
       for (; lo < hi; ) {
         let mid = lo + hi >>> 1, cur = list[mid];
-        (cur.order - item.order || cur[labelKey].localeCompare(item[labelKey])) <= 0 ? lo = mid + 1 : hi = mid;
+        (cur.order - item.order || cur[labelKey].localeCompare(item[labelKey], "zh-CN")) <= 0 ? lo = mid + 1 : hi = mid;
       }
       list.splice(lo, 0, item);
     }

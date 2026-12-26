@@ -248,7 +248,11 @@ test('api.parse.topicFavoriteState 向只读插件暴露本地三态解析器', 
   assert.equal(api.parse.topicFavoriteState(favoriteDoc), false)
   assert.equal(typeof api.parse.topicFavoriteState, 'function', '只读插件可直接使用本地纯解析器')
 })
-test('侧栏视图：按 order 排序，visible 过滤，注销后不再提供', () => {
+test('侧栏视图：按 order 排序，visible 过滤，注销后不再提供', (t) => {
+  const localeCompare = String.prototype.localeCompare
+  t.mock.method(String.prototype, 'localeCompare', function (other, locales, options) {
+    return localeCompare.call(this, other, locales ?? 'en-US', options)
+  })
   const core = boot()
   let api
   core.register({ id: 'aside-provider', version: '1.0.0' }, (a) => {
@@ -256,8 +260,9 @@ test('侧栏视图：按 order 排序，visible 过滤，注销后不再提供',
     a.ui.shellAsideView({ id: 'early', label: '早', order: 10, visible: () => false, render: () => {} })
   })
   assert.deepEqual(core.ui.shellAsideViews({}).map((view) => view.id), ['late']); assert.equal(core.ui.shellAsideViews({})[0].label, '晚')
-  api.ui.shellAsideView({ id: 'second', label: '第二', order: 20, render: () => {} })
+  const dispose = api.ui.shellAsideView({ id: 'second', label: '第二', order: 20, render: () => {} })
   assert.deepEqual(core.ui.shellAsideViews({}).map((view) => view.id), ['second', 'late'])
+  dispose(); assert.deepEqual(core.ui.shellAsideViews({}).map((view) => view.id), ['late'])
 })
 test('窗口视图：按 order 排序，visible 过滤，注销后不再提供', () => {
   const core = boot()
