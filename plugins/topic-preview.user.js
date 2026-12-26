@@ -14,127 +14,67 @@
   'use strict'
 
   const manifest = {
-    id: 'topic-preview',
-    name: '主楼预览',
-    version: '1.1.3',
+    id: 'topic-preview', name: '主楼预览', version: '1.1.3',
     description: '列表点预览，浮窗嵌原帖（裁外壳）',
-    author: 'you',
-    requires: { base: '^0.1.0' },
-    permissions: ['read', 'ui', 'events'],
+    author: 'you', requires: { base: '^0.1.0' }, permissions: ['read', 'ui', 'events'],
   }
 
   const CROP_CSS =
-    '.top,nav.forum-nav,aside.sidebar,aside.mobile-menu-drawer,footer.footer,' +
-    '.mobile-menu-backdrop,.mobile-menu-trigger,.forum-more-region{display:none!important}' +
+    '.top,nav.forum-nav,aside.sidebar,aside.mobile-menu-drawer,footer.footer,.mobile-menu-backdrop,.mobile-menu-trigger,.forum-more-region{display:none!important}' +
     '.forum-layout.forum-layout-has-sidebar{display:block!important;grid-template-columns:1fr!important}' +
-    'main.wrap{max-width:none!important;margin-left:0!important;margin-right:0!important;width:auto!important}' +
-    'body{overflow-y:auto!important}'
+    'main.wrap{max-width:none!important;margin-left:0!important;margin-right:0!important;width:auto!important}body{overflow-y:auto!important}'
 
   function setup(api) {
-    let activeId = null
-    let mask = null
-    let panel = null
-    let onKey = null
-    let frameWin = null
-    let frameEsc = null
+    let activeId = null, mask = null, panel = null, onKey = null, frameWin = null, frameEsc = null
 
     const style = document.createElement('style')
     style.id = 'lsb-topic-preview-style'
-    style.textContent = `
-      .lsb-topic-preview-btn{
-        margin-left:8px;padding:0 6px;height:20px;border:1px solid var(--line,#ddd);
-        border-radius:4px;background:transparent;color:var(--text-muted,#888);
-        font-size:12px;cursor:pointer;flex-shrink:0;vertical-align:middle;
-      }
-      .lsb-topic-preview-btn:hover{color:var(--brand,#5eaaa0);border-color:var(--brand,#5eaaa0)}
-      .lsb-topic-preview-btn:active{transform:scale(.97)}
-      #lsb-topic-preview{width:min(800px,94vw)}
-      #lsb-topic-preview .lsb-view{
-        position:relative;flex:0 0 auto;height:min(70vh,640px);padding:0;overflow:hidden;
-      }
-      #lsb-topic-preview iframe{
-        position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg,#fff);
-      }
-      #lsb-topic-preview [data-lsb-tp-loading]{
-        position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;
-        background:var(--panel,#fff);color:var(--text-muted,#888);font-size:13px;
-      }
-      #lsb-topic-preview [data-lsb-tp-loading][hidden]{display:none!important}
-    `
+    style.textContent =
+      '.lsb-topic-preview-btn{margin-left:8px;padding:0 6px;height:20px;border:1px solid var(--line,#ddd);border-radius:4px;background:transparent;color:var(--text-muted,#888);font-size:12px;cursor:pointer;flex-shrink:0;vertical-align:middle}' +
+      '.lsb-topic-preview-btn:hover{color:var(--brand,#5eaaa0);border-color:var(--brand,#5eaaa0)}.lsb-topic-preview-btn:active{transform:scale(.97)}' +
+      '#lsb-topic-preview{width:min(800px,94vw)}#lsb-topic-preview .lsb-view{position:relative;flex:0 0 auto;height:min(70vh,640px);padding:0;overflow:hidden}' +
+      '#lsb-topic-preview iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg,#fff)}' +
+      '#lsb-topic-preview [data-lsb-tp-loading]{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;background:var(--panel,#fff);color:var(--text-muted,#888);font-size:13px}' +
+      '#lsb-topic-preview [data-lsb-tp-loading][hidden]{display:none!important}'
     document.head.appendChild(style)
 
-    function topicIdFrom(href) {
-      const m = String(href || '').match(/\/topic\/(\d+)/)
-      return m ? Number(m[1]) : null
-    }
-
-    function isTopicFrame(iframe) {
-      return !!topicIdFrom(iframe?.getAttribute('src') || iframe?.src || '')
-    }
+    const topicIdFrom = (href) => { const m = String(href || '').match(/\/topic\/(\d+)/); return m ? Number(m[1]) : null }
+    const isTopicFrame = (iframe) => !!topicIdFrom(iframe?.getAttribute('src') || iframe?.src || '')
 
     function unbindFrameEsc() {
-      if (frameWin && frameEsc) {
-        try {
-          frameWin.removeEventListener('keydown', frameEsc)
-        } catch {
-          /* 翻页后旧 window 可能已经没了 */
-        }
-      }
-      frameWin = null
-      frameEsc = null
+      if (frameWin && frameEsc) try { frameWin.removeEventListener('keydown', frameEsc) } catch { /* ignore */ }
+      frameWin = null; frameEsc = null
     }
-
     function bindFrameEsc(iframe) {
       unbindFrameEsc()
       const win = iframe.contentWindow
       if (!win) return
-      frameEsc = (e) => {
-        if (e.key === 'Escape') close()
-      }
+      frameEsc = (e) => { if (e.key === 'Escape') close() }
       frameWin = win
       win.addEventListener('keydown', frameEsc)
     }
-
     function cropFrame(iframe) {
       const doc = iframe.contentDocument
       if (!doc) return
       let st = doc.getElementById('lsb-topic-preview-crop')
       if (!st) {
-        st = doc.createElement('style')
-        st.id = 'lsb-topic-preview-crop'
         const host = doc.head || doc.documentElement
         if (!host) return
-        host.appendChild(st)
+        st = doc.createElement('style'); st.id = 'lsb-topic-preview-crop'; host.appendChild(st)
       }
       st.textContent = CROP_CSS
     }
 
     function dropUi() {
-      unbindFrameEsc()
-      mask?.remove()
-      panel?.remove()
-      mask = null
-      panel = null
-      if (onKey) {
-        document.removeEventListener('keydown', onKey)
-        onKey = null
-      }
+      unbindFrameEsc(); mask?.remove(); panel?.remove(); mask = null; panel = null
+      if (onKey) { document.removeEventListener('keydown', onKey); onKey = null }
     }
-
-    function close() {
-      activeId = null
-      dropUi()
-    }
+    function close() { activeId = null; dropUi() }
 
     function onFrameLoad() {
       const iframe = panel?.querySelector('iframe')
       if (!iframe || !isTopicFrame(iframe)) return
-      try {
-        cropFrame(iframe)
-        bindFrameEsc(iframe)
-      } catch {
-        /* 跨域错误页或沙箱拦 contentDocument：帖仍在 iframe 里，不能卡加载中 */
-      }
+      try { cropFrame(iframe); bindFrameEsc(iframe) } catch { /* ignore */ }
       const loading = panel.querySelector('[data-lsb-tp-loading]')
       if (loading) loading.hidden = true
     }
@@ -142,24 +82,17 @@
     function ensureUi() {
       if (panel && mask) return panel
       dropUi()
-      mask = document.createElement('div')
-      mask.className = 'lsb-mask lsb-topic-preview-mask'
-      panel = document.createElement('div')
-      panel.className = 'lsb-panel'
-      panel.id = 'lsb-topic-preview'
+      mask = document.createElement('div'); mask.className = 'lsb-mask lsb-topic-preview-mask'
+      panel = document.createElement('div'); panel.className = 'lsb-panel'; panel.id = 'lsb-topic-preview'
       panel.innerHTML =
-        '<div class="lsb-panel-head"><strong data-lsb-tp-title>预览</strong>' +
-        '<button type="button" class="lsb-panel-close" aria-label="关闭">×</button></div>' +
-        '<div class="lsb-view"><div data-lsb-tp-loading>加载中</div>' +
-        '<iframe class="lsb-topic-preview-frame" title="帖子预览"></iframe></div>' +
+        '<div class="lsb-panel-head"><strong data-lsb-tp-title>预览</strong><button type="button" class="lsb-panel-close" aria-label="关闭">×</button></div>' +
+        '<div class="lsb-view"><div data-lsb-tp-loading>加载中</div><iframe class="lsb-topic-preview-frame" title="帖子预览"></iframe></div>' +
         '<div class="lsb-actions"><a class="lsb-btn is-primary" data-lsb-tp-open>打开帖子</a></div>'
       panel.querySelector('.lsb-panel-close').onclick = close
       mask.onclick = close
       panel.querySelector('iframe').addEventListener('load', onFrameLoad)
       document.body.append(mask, panel)
-      onKey = (e) => {
-        if (e.key === 'Escape') close()
-      }
+      onKey = (e) => { if (e.key === 'Escape') close() }
       document.addEventListener('keydown', onKey)
       return panel
     }
@@ -178,35 +111,32 @@
     }
 
     function paint(li) {
-      if (api.page.type === 'topic' || api.page.type === 'user') return
-      if (!(li instanceof Element) || li.classList.contains('post-entry')) return
-      if (li.querySelector(':scope .lsb-topic-preview-btn')) return
-      const titleA = li.querySelector('a.post-title[href*="/topic/"]')
-      if (!titleA) return
-      const id = topicIdFrom(titleA.getAttribute('href'))
-      if (!id) return
+      if (api.page.type === 'topic' || api.page.type === 'user' || !(li instanceof Element) || li.classList.contains('post-entry')) return
+      if (li.getElementsByClassName('lsb-topic-preview-btn').length) return
+      const titles = li.getElementsByClassName('post-title')
+      let titleA = null, id = null
+      for (let i = 0; i < titles.length; i++) {
+        const a = titles[i]
+        if (a.tagName !== 'A') continue
+        const tid = topicIdFrom(a.getAttribute('href'))
+        if (tid) { titleA = a; id = tid; break }
+      }
+      if (!titleA || !id) return
       const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'lsb-topic-preview-btn'
-      btn.textContent = '预览'
+      btn.type = 'button'; btn.className = 'lsb-topic-preview-btn'; btn.textContent = '预览'
       btn.addEventListener('click', (e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        const it = api.parse.listItem(li)
-        openPreview(id, (it && it.title) || titleA.textContent.trim())
+        e.preventDefault(); e.stopPropagation()
+        openPreview(id, (api.snapshot?._listByEl?.get(li) || api.parse.listItem(li))?.title || titleA.textContent.trim())
       })
-      const row = li.querySelector('.post-title-row')
-      if (row && titleA.parentElement === row) titleA.after(btn)
-      else (row || li.querySelector('.post-body') || li).append(btn)
+      const parent = titleA.parentElement
+      const row = parent?.classList?.contains('post-title-row') ? parent : li.getElementsByClassName('post-title-row')[0]
+      if (row && parent === row) titleA.after(btn)
+      else (row || li.getElementsByClassName('post-body')[0] || li).append(btn)
     }
 
     api.dom.each(api.sel.listItems, paint)
     api.on('route:changed', close)
-    api.onDispose(() => {
-      close()
-      for (const btn of document.querySelectorAll('.lsb-topic-preview-btn')) btn.remove()
-      style.remove()
-    })
+    api.onDispose(() => { close(); document.querySelectorAll('.lsb-topic-preview-btn').forEach((b) => b.remove()); style.remove() })
 
     api.handle('topic-preview:debug', () => ({
       buttons: () => document.querySelectorAll('.lsb-topic-preview-btn').length,
@@ -214,7 +144,6 @@
       activeId: () => activeId,
       frameSrc: () => panel?.querySelector('iframe')?.getAttribute('src') || null,
     }))
-
     return {}
   }
 

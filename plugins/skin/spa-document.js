@@ -1,89 +1,126 @@
 // Validates and commits SPA documents; event and request ownership stays with the caller.
 export function createSkinSpaDocumentController({ window, document, getConfig, findRouteOutlet, nativeLeftRails, lifecycle, applyHistory }) {
   const { canvasStopSidebarWatch, canvasRestoreSiteSidebar, canvasRestoreProfile, restoreDetachedNativeSidebars, canvasStagePersistentSiteCardOrigins, canvasRebindPersistentSiteCardOrigins, markNative, syncOnlineBoot } = lifecycle
-  function containsTopicPostContent(root) {
-    return !!root?.matches?.('ul.topic-post-list, li.post-entry')
-      || !!root?.querySelector?.('ul.topic-post-list, li.post-entry')
+  let contentEnterAlternate = false
+  let freshOnlineRoster = false
+  const nativeControls = [
+    '.user-follow-action-marker', '.user-block-action-marker', '.user-privacy-item input[type="checkbox"]',
+    '[data-resource-vote-recent]', '.red-packet-compose', '.red-packet-topup-form',
+    '[data-jubaopen-publish-url]', '[data-jubaopen-reply]',
+    '[data-node-icon-editor]', '[data-node-composer-root]',
+    '[data-topic-management-locked]', '[data-topic-management-closed]',
+    '[data-topic-management][data-topic-locked="1"]', '[data-topic-management][data-topic-closed="1"]',
+    '[data-human-verification-unavailable]', '[data-human-verification][data-human-refresh-failed]',
+  ].join(', ')
+  const HEAD_FIELDS = [
+    ['link[rel="canonical"]', 'href', 'canonical'],
+    ['meta[name="description"]', 'content', 'description'],
+    ['meta[property="og:title"]', 'content', 'ogTitle'],
+  ]
+  const SPA_STATIC_PATHS = new Set(['/', '/index.php', '/topic_featured', '/hot_discussions', '/resource_vote_ranking', '/unread_topic_notice_footprint', '/topic_collections', '/topic_essence_review_list'])
+  function requiresNativeLifecycle(root) {
+    if (root?.matches?.(nativeControls) || root?.querySelector?.(nativeControls)) return true
+    const verification = root?.matches?.('[data-human-verification]') || root?.querySelector?.('[data-human-verification]')
+    return !!verification && !['ready', 'append', 'reset', 'register'].every((name) => typeof window.bbsHumanVerification?.[name] === 'function')
   }
-
+  function socialListUrl(urlLike) {
+    try {
+      const url = new window.URL(urlLike, window.location.href)
+      return ['/', '/index.php'].includes(url.pathname) && url.searchParams.get('sort') === 'following'
+        && ['following', 'followers'].includes(url.searchParams.get('follow_view'))
+    } catch { return false }
+  }
+  function canCommit(root, options = {}) {
+    if (lifecycle.nativeListOwned?.() || requiresNativeLifecycle(document) || requiresNativeLifecycle(root)
+      || socialListUrl(window.location.href) || socialListUrl(options.target?.href || options.target || window.location.href)) return false
+    if (lifecycle.preparePersistentSiteCards?.() === true) return true
+    const promotion = '.sidebar-promotions-card'
+    return !root?.querySelector(`${promotion} [data-sidebar-promotions-ad-link], ${promotion}[data-sidebar-promotions-board], [data-lsb-canvas-site-origin="promotions"]`)
+      && !document.querySelector(`${promotion} [data-sidebar-promotions-ad-link], ${promotion}[data-sidebar-promotions-board]`)
+  }
+  const containsTopicPostContent = (root) => {
+    if (!root) return false
+    const cl = root.classList
+    if (cl && ((root.tagName === 'UL' && cl.contains('topic-post-list')) || (root.tagName === 'LI' && cl.contains('post-entry')))) return true
+    if (typeof root.getElementsByClassName === 'function') {
+      const posts = root.getElementsByClassName('post-entry')
+      for (let i = 0; i < posts.length; i++) if (posts[i].tagName === 'LI') return true
+      const lists = root.getElementsByClassName('topic-post-list')
+      for (let i = 0; i < lists.length; i++) if (lists[i].tagName === 'UL') return true
+      return false
+    }
+    return !!root.querySelector?.('ul.topic-post-list, li.post-entry')
+  }
   function hideNativeSidebars(root) {
     if (!root?.querySelectorAll) return
     for (const el of root.querySelectorAll('aside.sidebar, [data-slot~="sidebar.stack"]')) {
-      if (el.id === 'mobile-menu-drawer' || el.classList.contains('mobile-menu-drawer')) continue
-      el.classList.add('lsb-native-sidebar-hidden')
+      if (el.id !== 'mobile-menu-drawer' && !el.classList.contains('mobile-menu-drawer')) el.classList.add('lsb-native-sidebar-hidden')
     }
     for (const el of nativeLeftRails(root)) el.classList.add('lsb-native-left-hidden')
   }
-
   function topicSpaUrl(urlLike) {
     if (!getConfig().shell || getConfig().topicSpa !== true) return null
     let url
-    try {
-      url = new URL(urlLike, window.location.href)
-    } catch {
-      return null
-    }
+    try { url = new URL(urlLike, window.location.href) } catch { return null }
     if (url.origin !== window.location.origin) return null
-    const path = url.pathname.replace(/\/{2,}/g, '/') || '/'
-    const match = path.match(/^\/topic\/([1-9]\d*)\/?$/)
-    if (!match || !Number.isSafeInteger(Number(match[1]))) return null
-    return url
+    const match = (url.pathname.replace(/\/{2,}/g, '/') || '/').match(/^\/topic\/([1-9]\d*)\/?$/)
+    return match && Number.isSafeInteger(Number(match[1])) ? url : null
   }
-
   function isSpaUrl(urlLike) {
-    if (!getConfig().shell) return false
+    if (!getConfig().shell || lifecycle.nativeListOwned?.() || requiresNativeLifecycle(document)
+      || socialListUrl(window.location.href) || socialListUrl(urlLike)) return false
     let url
-    try {
-      url = new URL(urlLike, window.location.href)
-    } catch {
-      return false
-    }
+    try { url = new URL(urlLike, window.location.href) } catch { return false }
     if (url.origin !== window.location.origin) return false
     const path = url.pathname.replace(/\/{2,}/g, '/') || '/'
-    // 帖子阅读路由只由 topicSpaUrl 判定；关闭试验开关时仍整页导航。
+    const cleanPath = path.length > 1 ? path.replace(/\/+$/, '') : path
     if (topicSpaUrl(url.href)) return true
-    if (/^\/topic(?:\/|$)/.test(path)) return false
-    // 淘帖详情仍靠站点脚本在整页生命周期里挂载；不能用软跳剥掉脚本。
-    if (/^\/topic_collection\/\d+\/?$/.test(path)) return false
-    return (
-      path === '/'
-      || path === '/index.php'
-      || path === '/topic_featured'
-      || path === '/hot_discussions'
-      || path === '/unread_topic_notice_footprint'
-      || path === '/topic_collections'
-      || path === '/topic_essence_review_list'
-      || /^\/forum\/\d+/.test(path)
-      || /^\/category\/\d+/.test(path)
-    )
+    if (/^\/topic(?:\/|$)/.test(path) || /^\/topic_collection\/\d+\/?$/.test(path)) return false
+    const node = path.match(/^\/node\/([1-9]\d*)\/?$/)
+    if (node) return Number.isSafeInteger(Number(node[1]))
+    return SPA_STATIC_PATHS.has(cleanPath) || /^\/(?:nodes\/?$|forum\/\d+|category\/\d+)/.test(path)
   }
-
   function viewCacheKey(href) {
     const u = new URL(href, window.location.href)
     let path = u.pathname.replace(/\/{2,}/g, '/') || '/'
-    if (path === '/index.php') path = '/'
-    return path + u.search
+    return (path === '/index.php' ? '/' : path) + u.search
   }
-
-  function snapshotOutletAttrs(el) {
-    if (!(el instanceof window.Element)) return []
-    return [...el.attributes].map((a) => [a.name, a.value])
+  const snapshotOutletAttrs = (el) => el instanceof window.Element ? [...el.attributes].map((a) => [a.name, a.value]) : []
+  function routeHeadSnapshot(source = document) {
+    const read = (sel, attr) => source.querySelector(sel)?.getAttribute(attr) ?? null
+    return {
+      title: source.title || '',
+      canonical: read('link[rel="canonical"]', 'href'),
+      description: read('meta[name="description"]', 'content'),
+      ogTitle: read('meta[property="og:title"]', 'content'),
+    }
   }
-
+  function applyRouteHeadSnapshot(snapshot) {
+    if (!snapshot) return
+    document.title = String(snapshot.title || '')
+    for (const [sel, attr, key] of HEAD_FIELDS) {
+      const node = document.querySelector(sel)
+      if (!node) continue
+      const value = snapshot[key]
+      if (value == null) node.removeAttribute(attr)
+      else node.setAttribute(attr, String(value))
+    }
+  }
+  function markRouteContentEnter(outlet) {
+    if (!outlet) return
+    contentEnterAlternate = !contentEnterAlternate
+    outlet.setAttribute('data-lsb-route-content-enter', contentEnterAlternate ? 'a' : 'b')
+  }
   function applyView(entry, outlet) {
     if (!outlet || !entry?.frag) return
-    canvasRestoreSiteSidebar()
-    canvasRestoreProfile()
-    restoreDetachedNativeSidebars()
+    freshOnlineRoster = false
+    canvasRestoreSiteSidebar(); canvasRestoreProfile(); restoreDetachedNativeSidebars()
     if (entry.attrs) {
-      for (const name of [...outlet.getAttributeNames()]) outlet.removeAttribute(name)
-      for (const [name, value] of entry.attrs) {
-        if (name.startsWith('data-lsb-')) continue
-        outlet.setAttribute(name, value)
-      }
+      const attrs = new Map(entry.attrs.filter(([name]) => !name.startsWith('data-lsb-')))
+      for (const name of outlet.getAttributeNames()) if (!attrs.has(name)) outlet.removeAttribute(name)
+      for (const [name, value] of attrs) if (outlet.getAttribute(name) !== value) outlet.setAttribute(name, value)
     }
-    outlet.replaceChildren()
-    outlet.append(entry.frag)
+    outlet.replaceChildren(entry.frag)
     canvasRebindPersistentSiteCardOrigins(outlet)
     outlet.setAttribute('tabindex', '-1')
     markRouteContentEnter(outlet)
@@ -92,9 +129,8 @@ export function createSkinSpaDocumentController({ window, document, getConfig, f
     outlet.removeAttribute('aria-busy')
     markNative(true)
   }
-
   function parseOutletFrag(html) {
-    const pageDoc = new window.DOMParser().parseFromString(html, 'text/html')
+    const pageDoc = html instanceof window.Document ? html : new window.DOMParser().parseFromString(html, 'text/html')
     const remote = findRouteOutlet(pageDoc)
     if (!remote) return null
     remote.querySelectorAll('script').forEach((node) => node.remove())
@@ -105,51 +141,6 @@ export function createSkinSpaDocumentController({ window, document, getConfig, f
     canvasRebindPersistentSiteCardOrigins(frag)
     return { frag, title: pageDoc.title || '', head: routeHeadSnapshot(pageDoc), attrs: snapshotOutletAttrs(remote) }
   }
-
-  function routeHeadSnapshot(source = document) {
-    const read = (selector, attribute) => source.querySelector(selector)?.getAttribute(attribute) ?? null
-    return {
-      title: source.title || '',
-      canonical: read('link[rel="canonical"]', 'href'),
-      description: read('meta[name="description"]', 'content'),
-      ogTitle: read('meta[property="og:title"]', 'content'),
-    }
-  }
-
-  function applyRouteHeadSnapshot(snapshot) {
-    if (!snapshot) return
-    document.title = String(snapshot.title || '')
-    const fields = [
-      ['link[rel="canonical"]', 'href', 'canonical'],
-      ['meta[name="description"]', 'content', 'description'],
-      ['meta[property="og:title"]', 'content', 'ogTitle'],
-    ]
-    for (const [selector, attribute, key] of fields) {
-      const node = document.querySelector(selector)
-      if (!node) continue
-      const value = snapshot[key]
-      if (value === null || value === undefined) node.removeAttribute(attribute)
-      else node.setAttribute(attribute, String(value))
-    }
-  }
-
-  function captureRouteHead() {
-    return routeHeadSnapshot(document)
-  }
-
-  function syncRouteHead(pageDoc) {
-    const snapshot = routeHeadSnapshot(pageDoc)
-    applyRouteHeadSnapshot(snapshot)
-    return snapshot
-  }
-
-  function markRouteContentEnter(outlet) {
-    if (!outlet) return
-    outlet.removeAttribute('data-lsb-route-content-enter')
-    void outlet.offsetWidth
-    outlet.setAttribute('data-lsb-route-content-enter', '')
-  }
-
   function topicResponseMatches(pageDoc, finalUrl) {
     const target = topicSpaUrl(finalUrl)
     if (!target) return true
@@ -158,58 +149,40 @@ export function createSkinSpaDocumentController({ window, document, getConfig, f
     const canonical = pageDoc.querySelector('link[rel="canonical"]')?.getAttribute('href') || ''
     if (!canonical) return false
     let canonicalUrl
-    try {
-      canonicalUrl = new URL(canonical, finalUrl)
-    } catch {
-      return false
-    }
+    try { canonicalUrl = new URL(canonical, finalUrl) } catch { return false }
     const canonicalTopic = topicSpaUrl(canonicalUrl.href)
-    const canonicalId = Number((canonicalTopic?.pathname.match(/^\/topic\/(\d+)/) || [])[1])
-    if (!canonicalTopic || canonicalId !== targetId) return false
+    if (!canonicalTopic || Number((canonicalTopic.pathname.match(/^\/topic\/(\d+)/) || [])[1]) !== targetId) return false
     const remote = findRouteOutlet(pageDoc)
     const list = remote?.querySelector('ul.topic-post-list')
-    const posts = list?.querySelectorAll('li.post-entry:not(.reply-pin-duplicate)')
-    return !!remote && !!list && !!posts?.length
+    return !!remote && !!list && !!list.querySelectorAll('li.post-entry:not(.reply-pin-duplicate)')?.length
   }
-
-  function syncOutletAttrs(outlet, remote) {
-    for (const attr of [...outlet.attributes]) {
-      if (attr.name.startsWith('data-lsb-') || attr.name === 'aria-busy') continue
-      outlet.removeAttribute(attr.name)
-    }
-    for (const attr of [...remote.attributes]) {
-      if (attr.name.startsWith('data-lsb-')) continue
-      outlet.setAttribute(attr.name, attr.value)
-    }
-  }
-
   function commitRoute(pageDoc, remoteOutlet, targetUrl, historyMode) {
     const outlet = findRouteOutlet()
     if (!outlet || !remoteOutlet) throw new Error('no outlet')
-    /* Hide any native chrome before the old outlet is detached.  The shell
-       remains the only visible navigation layer for the whole transaction. */
     markNative(true)
-    canvasStopSidebarWatch()
-    canvasRestoreSiteSidebar()
-    canvasRestoreProfile()
-    restoreDetachedNativeSidebars()
+    canvasStopSidebarWatch(); canvasRestoreSiteSidebar(); canvasRestoreProfile(); restoreDetachedNativeSidebars()
     remoteOutlet.querySelectorAll('script').forEach((node) => node.remove())
     hideNativeSidebars(remoteOutlet)
     canvasStagePersistentSiteCardOrigins(remoteOutlet)
     const kids = [...remoteOutlet.childNodes].map((node) => document.importNode(node, true))
     applyHistory(targetUrl, historyMode)
-    syncRouteHead(pageDoc)
-    syncOutletAttrs(outlet, remoteOutlet)
+    applyRouteHeadSnapshot(routeHeadSnapshot(pageDoc))
+    for (const attr of [...outlet.attributes]) {
+      if (!attr.name.startsWith('data-lsb-') && attr.name !== 'aria-busy') outlet.removeAttribute(attr.name)
+    }
+    for (const attr of [...remoteOutlet.attributes]) { if (!attr.name.startsWith('data-lsb-')) outlet.setAttribute(attr.name, attr.value) }
     outlet.replaceChildren(...kids)
-    syncOnlineBoot(pageDoc)
+    freshOnlineRoster = syncOnlineBoot(pageDoc) === true
     canvasRebindPersistentSiteCardOrigins(outlet)
     outlet.setAttribute('tabindex', '-1')
     markRouteContentEnter(outlet)
     outlet.removeAttribute('aria-busy')
     markNative(true)
   }
-
-  return { topicUrl: topicSpaUrl, accepts: isSpaUrl, cacheKey: viewCacheKey,
-    containsTopicPostContent, snapshotOutletAttrs, captureHead: captureRouteHead,
-    parse: parseOutletFrag, matchesTopic: topicResponseMatches, commit: commitRoute, applyView }
+  return {
+    topicUrl: topicSpaUrl, accepts: isSpaUrl, cacheKey: viewCacheKey,
+    containsTopicPostContent, snapshotOutletAttrs, captureHead: () => routeHeadSnapshot(document),
+    parse: parseOutletFrag, matchesTopic: topicResponseMatches, canCommit, commit: commitRoute, applyView,
+    get freshOnlineRoster() { return freshOnlineRoster },
+  }
 }

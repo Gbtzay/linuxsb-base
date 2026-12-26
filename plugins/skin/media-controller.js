@@ -8,23 +8,13 @@ export function createSkinMediaController({ window, document, media, style, getC
   let database = null
   let background = null
   let font = null
-
-  function abortError() {
-    const error = new Error('media-operation-cancelled')
-    error.name = 'AbortError'
-    return error
-  }
-
-  function assertCurrent(start) {
-    if (disposed || start !== epoch) throw abortError()
-  }
-
-  function closeDatabase(record) {
+  const abortError = () => Object.assign(new Error('media-operation-cancelled'), { name: 'AbortError' })
+  const assertCurrent = (start) => { if (disposed || start !== epoch) throw abortError() }
+  const closeDatabase = (record) => {
     if (!record?.db) return
     try { record.db.close?.() } catch { /* already closed */ }
     record.db = null
   }
-
   function ensureDatabase() {
     if (!media?.openMediaDb) return Promise.resolve(null)
     if (!database) {
@@ -32,10 +22,7 @@ export function createSkinMediaController({ window, document, media, style, getC
       database = record
       record.promise = Promise.resolve().then(() => media.openMediaDb(window.indexedDB, 'lsb_skin_media')).then((db) => {
         record.db = db
-        if (disposed || database !== record) {
-          closeDatabase(record)
-          throw abortError()
-        }
+        if (disposed || database !== record) { closeDatabase(record); throw abortError() }
         return db
       }).catch((error) => {
         if (error?.name === 'AbortError') throw error
@@ -45,7 +32,6 @@ export function createSkinMediaController({ window, document, media, style, getC
     }
     return database.promise
   }
-
   async function loadLocal(kind, key) {
     if (!key || !media?.readMedia) return null
     const start = epoch
@@ -58,7 +44,6 @@ export function createSkinMediaController({ window, document, media, style, getC
       return file && (!media.validateMediaFile || media.validateMediaFile(file, { kind }).ok) ? file : null
     } catch { return null }
   }
-
   async function saveFile(kind, file) {
     const start = epoch
     assertCurrent(start)
@@ -71,27 +56,19 @@ export function createSkinMediaController({ window, document, media, style, getC
       const key = `${window.location.origin}:${kind}`
       await media.writeMedia({ db, kind, key, value: file })
       assertCurrent(start)
-      const revisionKey = `${kind}:${key}`
-      revisions.set(revisionKey, (revisions.get(revisionKey) || 0) + 1)
+      const revKey = `${kind}:${key}`
+      revisions.set(revKey, (revisions.get(revKey) || 0) + 1)
       return key
-    } catch (error) {
-      assertCurrent(start)
-      throw error
-    }
+    } catch (error) { assertCurrent(start); throw error }
   }
-
   function releaseBackground(record) {
     if (!record) return
     const node = record.node
     if (node) {
       node.removeEventListener('error', record.onError)
-      if (record.mode === 'video') {
-        try { node.pause?.() } catch { /* unavailable media element */ }
-      }
+      if (record.mode === 'video') try { node.pause?.() } catch { /* unavailable */ }
       node.removeAttribute('src')
-      if (record.mode === 'video') {
-        try { node.load?.() } catch { /* release the decoder when available */ }
-      }
+      if (record.mode === 'video') try { node.load?.() } catch { /* release decoder */ }
       node.remove()
       record.node = null
     }
@@ -100,18 +77,11 @@ export function createSkinMediaController({ window, document, media, style, getC
       record.url = ''
     }
   }
-
-  function releaseFont(record) {
-    record?.face?.dispose?.()
-    if (record) record.face = null
-  }
-
   function applyFont(record) {
     const family = record?.face ? 'LSBShellUserFont' : record?.fallback
     if (family) root.style.setProperty(fontProperty, family)
     else root.style.removeProperty(fontProperty)
   }
-
   function syncBackground({ config, appearance, workspace, canvasMode }) {
     const requested = String(appearance.background || '').toLowerCase()
     const mode = requested === 'video' || (requested !== 'image' && config.backgroundVideoEnabled === true)
@@ -123,8 +93,9 @@ export function createSkinMediaController({ window, document, media, style, getC
     const validRemote = !!media?.isHttpsUrl?.(remote)
     const reduced = appearance.motion === 'reduced' || !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     const key = JSON.stringify([enabled, mode, canvasMode, reduced, validRemote ? remote : '', localKey, revisions.get(`${mode}:${localKey}`) || 0])
-    if (background?.key === key && background.workspace === workspace &&
-      (background.pending || background.node || !enabled || mode === 'static')) return background.promise
+    if (background?.key === key && background.workspace === workspace && (background.pending || background.node || !enabled || mode === 'static')) {
+      return background.promise
+    }
     const previous = background
     const record = { key, workspace, mode, node: null, url: '', onError: null, promise: null, pending: true }
     background = record
@@ -136,9 +107,7 @@ export function createSkinMediaController({ window, document, media, style, getC
       if (localKey) {
         const file = await loadLocal(mode, localKey)
         if (background !== record) return
-        if (file) {
-          try { source = record.url = window.URL.createObjectURL(file) } catch { /* use HTTPS fallback */ }
-        }
+        if (file) try { source = record.url = window.URL.createObjectURL(file) } catch { /* HTTPS fallback */ }
       }
       if (!source && validRemote) source = remote
       if (background !== record || !source) return
@@ -149,9 +118,7 @@ export function createSkinMediaController({ window, document, media, style, getC
       node.setAttribute('aria-hidden', 'true')
       const current = () => background === record && record.node === node
       if (mode === 'image') {
-        node.alt = ''
-        node.decoding = 'async'
-        node.loading = 'eager'
+        Object.assign(node, { alt: '', decoding: 'async', loading: 'eager' })
         record.onError = () => {
           if (!current() || node.dataset.lsbShellImageState === 'error') return
           root.classList.remove('lsb-skin-image-on')
@@ -167,14 +134,8 @@ export function createSkinMediaController({ window, document, media, style, getC
         }
         return
       }
-
       for (const attr of ['muted', 'autoplay', 'loop', 'playsinline']) node.setAttribute(attr, '')
-      node.defaultMuted = true
-      node.muted = true
-      node.loop = true
-      node.autoplay = true
-      node.playsInline = true
-      node.preload = 'auto'
+      Object.assign(node, { defaultMuted: true, muted: true, loop: true, autoplay: true, playsInline: true, preload: 'auto' })
       record.onError = () => {
         if (!current() || node.dataset.lsbShellVideoState === 'error') return
         root.classList.remove('lsb-skin-video-on')
@@ -186,7 +147,7 @@ export function createSkinMediaController({ window, document, media, style, getC
       node.addEventListener('error', record.onError)
       workspace.prepend(node)
       node.src = source
-      try { node.load?.() } catch { /* older media elements may not expose load */ }
+      try { node.load?.() } catch { /* optional */ }
       const markPlayback = (state, message) => {
         if (!current() || node.dataset.lsbShellVideoState === 'error' || node.error) return
         root.classList.add('lsb-skin-video-on')
@@ -195,20 +156,12 @@ export function createSkinMediaController({ window, document, media, style, getC
         node.dataset.lsbShellVideoState = state
         if (message) toast?.(message, { type: 'info' })
       }
-      if (reduced) {
-        markPlayback('manual', '视频已暂停以减少动态')
-        return
-      }
-      try {
-        await node.play()
-        markPlayback('playing')
-      } catch {
-        markPlayback('manual', '浏览器阻止自动播放，视频背景保持静止')
-      }
+      if (reduced) { markPlayback('manual', '视频已暂停以减少动态'); return }
+      try { await node.play(); markPlayback('playing') }
+      catch { markPlayback('manual', '浏览器阻止自动播放，视频背景保持静止') }
     })().finally(() => { record.pending = false })
     return record.promise
   }
-
   function syncFont({ config, appearance, workspace }) {
     const enabled = !!config.shell && workspace instanceof window.Element
     const remote = String(appearance.fontUrl || config.fontUrl || '').trim()
@@ -217,14 +170,13 @@ export function createSkinMediaController({ window, document, media, style, getC
     const key = JSON.stringify([enabled, validRemote ? remote : '', localKey, revisions.get(`font:${localKey}`) || 0])
     const fallback = enabled ? style?.sanitizeTokenValue?.('fontFamily', appearance.fontFamily || config.fontFamily) : ''
     if (font?.key === key && (font.pending || font.face || !enabled || !validRemote && !localKey)) {
-      font.fallback = fallback
-      applyFont(font)
-      return font.promise
+      font.fallback = fallback; applyFont(font); return font.promise
     }
     const previous = font
     const record = { key, fallback, face: null, promise: null, pending: true }
     font = record
-    releaseFont(previous)
+    previous?.face?.dispose?.()
+    if (previous) previous.face = null
     applyFont(record)
     record.promise = (async () => {
       if (!enabled || !media?.loadFontFace || !validRemote && !localKey) return
@@ -232,47 +184,35 @@ export function createSkinMediaController({ window, document, media, style, getC
       if (font !== record || !source) return
       try {
         const face = await media.loadFontFace({ family: 'LSBShellUserFont', source, document, URLCtor: window.URL })
-        if (font !== record) {
-          face?.dispose?.()
-          return
-        }
-        record.face = face
-        applyFont(record)
+        if (font !== record) { face?.dispose?.(); return }
+        record.face = face; applyFont(record)
       } catch {
         if (font !== record) return
-        applyFont(record)
-        toast?.('字体加载失败，已回退站点字体', { type: 'error' })
+        applyFont(record); toast?.('字体加载失败，已回退站点字体', { type: 'error' })
       }
     })().finally(() => { record.pending = false })
     return record.promise
   }
-
   function sync() {
     if (disposed) return Promise.resolve()
     const { config = {}, appearance = {}, workspace, canvasMode = false } = getContext()
     const context = { config, appearance, workspace, canvasMode }
     return Promise.all([syncBackground(context), syncFont(context)])
   }
-
   function reset() {
     epoch++
-    const oldBackground = background, oldFont = font, oldDatabase = database
-    background = null
-    font = null
-    database = null
-    releaseBackground(oldBackground)
-    releaseFont(oldFont)
-    closeDatabase(oldDatabase)
+    const oldBg = background, oldFont = font, oldDb = database
+    background = font = database = null
+    releaseBackground(oldBg)
+    oldFont?.face?.dispose?.()
+    if (oldFont) oldFont.face = null
+    closeDatabase(oldDb)
     root.classList.remove('lsb-skin-video-on', 'lsb-skin-image-on')
     root.style.removeProperty(fontProperty)
   }
-
   function dispose() {
     if (disposed) return
-    disposed = true
-    reset()
-    revisions.clear()
+    disposed = true; reset(); revisions.clear()
   }
-
   return { sync, saveFile, reset, dispose }
 }

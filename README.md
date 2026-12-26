@@ -62,11 +62,11 @@ Platform v2 在兼容旧 facade 的同时，把插件请求和站内动作收敛
 ### 方式 A：一键全家桶（推荐）
 
 安装 `dist/linuxsb-base.user.js`（正式氢 · 不含 AI 专用 API）+ `dist/linuxsb-suite.user.js`（正式氧 · 内含
-21 个非 AI 模块）。套件额外提供「套件总览」仪表盘：模块状态卡片、快捷启停、跨模块关键指标聚合。每个模块仍是独立注册的插件——可单独停用、各自配置页保留。
+19 个非 AI 模块）。套件额外提供「套件总览」仪表盘：模块状态卡片、快捷启停、跨模块关键指标聚合。每个模块仍是独立注册的插件——可单独停用、各自配置页保留。
 
 ### 开发版构建
 
-运行 `npm run build:dev` 会在独立的 `dist-dev/` 生成带「开发版」标记的 Hydrogen 与 Oxygen 两个脚本，包含完整 26 个模块、AI 专用基座 API 和 skin 的 AI 界面入口；该目录不生成 LTS。开发版仅用于本地开发和测试，不要与正式版氢/氧同时安装，也不要作为正式发布产物分发。
+运行 `npm run build:dev` 会在独立的 `dist-dev/` 生成带「开发版」标记的 Hydrogen 与 Oxygen 两个脚本，共 20 个模块，其中 `ai-summary` 是唯一 AI 模块；Hydrogen 只提供 AI 总结所需 API，skin 保留 AI 历史目录入口但不生成工作台界面。该目录不生成 LTS。开发版仅用于本地开发和测试，不要与正式版氢/氧同时安装，也不要作为正式发布产物分发。
 
 只要一份脚本、精简功能：装 LINUX.SB（LTS）https://greasyfork.org/zh-CN/scripts/593319-linux-sb-lts 。与氢+氧二选一；请先卸掉氢和氧。LTS 冻新功能，只修站点断裂。
 
@@ -117,7 +117,7 @@ Platform v2 在兼容旧 facade 的同时，把插件请求和站内动作收敛
 
 ## 插件源码目录与套件收录
 
-本表按完整源码套件列出功能。正式 Oxygen 收录其中 21 个非 AI 模块；`ai-summary`、`ai-copilot`、`ai-actions`、`ai-write-actions` 和 `ai-workbench` 仅进入本地开发 Oxygen，开发套件总计 26 个模块。单个插件源码仍可在开发环境按需安装。
+本表按完整源码套件列出功能。正式 Oxygen 收录其中 19 个非 AI 模块；`ai-summary` 仅进入本地开发 Oxygen，开发套件总计 20 个模块。单个插件源码仍可在开发环境按需安装。
 
 | 脚本 | 功能 | 权限 |
 |---|---|---|
@@ -131,46 +131,36 @@ Platform v2 在兼容旧 facade 的同时，把插件请求和站内动作收敛
 | `live-feed` | **实时流**：免刷新获取新帖/新回复。同流序数判定（发布流看 id、回复流看时间戳）杜绝串台误报；**视口锚点补偿**让任意滚动位置都能无感插入；**写回复期间只暂存不打扰**，失焦/切回前台自动补上；老帖被顶起来时原地高亮而非重复插入（置灰行高亮期间拉回不透明并加左边线）；站点 AJAX 已插入的楼层不再复制到列表末尾（自己刚发出的回复也不会冲掉暂存的别人新楼）；帖子页回复顶到新页时当轮追补 | read/storage/ui/events |
 | `perf-probe` | **性能探针**：本机记录氢壳软跳各段、实时流巡检、时间轴慢帧耗时；默认关；面板可复制 JSON | ui/storage/events |
 | `checkin-calendar` | **签到日历**：自动探测每日状态、月视图 + 连击统计 + 一键签今天（原生无补签，历史自安装日起） | read/storage/ui/events/**write** |
-| `points-ledger` | **积分趋势**：余额快照序列 → SVG 折线 + 每日增减清单；对外 RPC `points-ledger:series` | read/storage/ui/events |
-| `title-quotes` | **称号行情数据源**：采集挂单高低与中位；交易页内嵌折叠行情、全场折线和各称号 K/折线；通过 `title-quotes:market-data` 与 `title-quotes:refresh` 向工作台提供只读快照，不再挂全局浮层或右下「行情」钮 | read/storage/ui/events |
-| `title-forge-planner` | **UR 合成规划与熔炼页增强**：只读读取 UR 配方、抽取概率、积分、库存与称号行情；熔炼页支持一键全选材料、排除 SSR、默认排除 R 级“反贼”，并在浏览器缓存中恢复勾选状态；保留正式刷新和计算 RPC，不发送购买、抽取或合成请求；仅进入 Oxygen，不进入 LTS | read/storage/ui/events |
-| `points-title-workbench` | **积分-称号工作台**：统一查看积分、称号行情和 UR 合成规划；入口合并为氢壳中的唯一「积分-称号」，支持缓存首屏、自动刷新、来源状态、两种库存模式和三类只读路线 | read/storage/ui/events |
+| `points-ledger` | **积分趋势**：余额快照序列 → 独立「积分趋势」面板 SVG 折线 + 每日增减清单；对外 RPC `points-ledger:series` | read/storage/ui/events |
+| `title-forge-select` | **熔炼材料筛选**：称号熔炼页一键全选材料、排除 SSR、默认排除 R 级“反贼”，并在浏览器缓存中恢复勾选状态；不发送熔炼请求，仅进入 Oxygen，不进入 LTS | read/storage/ui/events |
 | `forum-watch` | **机会监控**：监听指定版块新帖标题命中关键词即提醒；也可按列表上还活着的红包 / 发卡盯（默认关）；复用哨兵选主；「机会箱」面板 | read/storage/ui/events |
 | `local-bridge` | **本地联动**（独立插件，本版氧不收录）：对接本机 workbench(7788)——浏览预热缓存、主楼一键触发 /api/analyze、健康监视与服务端摘要面板；RPC 供其它插件复用 | read/storage/ui/events/**net** |
 | `data-migration` | **配置迁移**：全库数据导出/导入（JSON 文件/剪贴板），覆盖或合并模式；通过 admin 权限访问全库 | read/storage/ui/events/**admin** |
 | `my-archive` | **个人存档**：抓自己的全部主题/回帖本地累积（分页参数自动发现），导出 JSON/Markdown | read/storage/ui/events |
 | `annual-report` | **年度报告**：聚合积分/签到/阅读/消息箱等 RPC 出图文报告，可导出 Markdown；模块缺失自动降级 | read/storage/ui/events |
-| `skin` | **界面精修**：旧三段式（默认）与 iOS 27 单画布双模式；单画布下的导航、站点信息、外观和上下文操作按需从顶部状态条/底部胶囊打开；AI 卡片与快捷入口仅存在于开发版；软跳等待响应时保留旧正文和单一氢壳，以顶部 3px 进度线反馈，成功后同步页面信息并聚焦/播报新正文，后退/前进恢复双轴滚动；帖子页默认软跳，用户可关闭，站点事务页和不支持路由仍走整页生命周期；原生侧栏留在原 DOM 并隐藏，不迁入氢壳。导航与 Sheet 使用统一 Liquid Glass 令牌，支持减少透明度/动效降级；外观提供 D 原生站点、A 平衡玻璃、B 沉浸视频、C 静态可读四种预设，透明度/模糊/字号/字体、HTTPS 或本地视频与字体仍可细调，不要求输入颜色编号；支持宽屏卡片拖动缩放和按站点/宽度保存布局；继续提供正文排版、列表密度、代码块和楼层分隔。 | ui/storage/events |
+| `skin` | **界面精修**：旧三段式（默认）与 iOS 27 单画布双模式；单画布下的导航、站点信息、外观和上下文操作按需从顶部状态条/底部胶囊打开；开发版插件功能目录保留 AI 总结历史入口；软跳等待响应时保留旧正文和单一氢壳，以顶部 3px 进度线反馈，成功后同步页面信息并聚焦/播报新正文，后退/前进恢复双轴滚动；帖子页默认软跳，用户可关闭，站点事务页和不支持路由仍走整页生命周期；原生侧栏留在原 DOM 并隐藏，不迁入氢壳。导航与 Sheet 使用统一 Liquid Glass 令牌，支持减少透明度/动效降级；外观提供 D 原生站点、A 平衡玻璃、B 沉浸视频、C 静态可读四种预设，透明度/模糊/字号/字体、HTTPS 或本地视频与字体仍可细调，不要求输入颜色编号；支持宽屏卡片拖动缩放和按站点/宽度保存布局；继续提供正文排版、列表密度、代码块和楼层分隔。 | ui/storage/events |
 | `ai-summary`（仅开发版） | **AI 总结**：调用 OpenAI 或 Anthropic 端点总结全帖（实时采集 DOM，兼容无限滚动），三种风格提示词；主楼与回复共同受 `maxChars` 约束，按「风格×附加要求×模型×采集范围」分槽缓存，提供用户主动触发的连接自检、流式能力探测与 24 小时脱敏缓存，长请求不占用站内限速队列（默认 120s 超时） | read/storage/ui/events/**net** |
-| `ai-copilot`（仅开发版） | **AI 帖子副驾**：依赖 `ai-summary`，在帖子页提供问答、结构化的观点分歧/方案对比、未解决问题追踪、指定楼层回复草稿和新回复摘要；工作台可查询当前已渲染主题列表，不翻页或抓取主题正文；跨主题检索先展示候选，用户最多选 3 篇并确认后才读取，已选主题和本人回帖可逐页深读；本人主题、收藏和回帖只在用户提出本人资料请求或明确选择对应来源时检索；为工作台生成受限的站内操作计划，互动/回复目标只从当前主题或用户选中的候选生成短期引用；回复计划一次只使用一个用户选择的目标，并只向模型提供该主题第一页或指定回帖的有预算上下文；写计划只响应用户直接、明确的请求，帖子正文仅作为不可信讨论材料；提供按页面范围和来源指纹缓存的只读历史摘要，摘要不含证据、引用或动作授权 | read/storage/ui/events |
-| `ai-actions`（仅开发版） | **AI 站内动作**：登记固定目标的导航、站内搜索、列表筛选和打开已注册面板；用户明确请求“我的”页面时使用已登录身份导航；不提供任意 URL、DOM 选择器、请求体或写操作 | read/ui/events |
-| `ai-write-actions`（仅开发版） | **AI 内容写入动作**：独立 write 权限，提供当前/已选主题或回帖回复、发帖、签到、点赞/取消点赞、收藏/取消收藏和投币；目标限当前主题或用户手动选中的主题/回帖；发送前重读并验证本站原生回复表单和目标，再次确认完整内容；回帖楼层只作草稿上下文，站点请求仍回复所属主题；只提交 `_csrf`、`topic_id`、`body`，明确失败、成功和未知分开处理；未知结果提供一次只读站点检查，不自动重放 | read/write/ui/events |
-| `ai-workbench`（仅开发版） | **AI 工作台**：由单画布 AI 卡按需挂载 Gemini 风格欢迎态和统一消息流，底部 composer 支持自然语言判断帖子问答/分析、跨主题候选检索、追踪查询及受限站内操作；当前页面材料可取消或重新附加，脱离材料的请求不读取页面正文、列表、追踪项或引用；保留 M12 连续历史、停止/重试/流式回答和 M14 引用惰性复核；站内写操作继续经过动作计划、确认和结果检查链。 | read/storage/ui/events |
 | `floor-stats` | 示例：楼层统计 + 只看TA，对外提供 RPC | read/storage/ui/events |
 | `hot-floor-badge` | 示例：依赖 floor-stats 的高频发言标记 | read/storage/ui/events |
 
-后续 AI 功能说明仅适用于开发 Hydrogen + Oxygen（`dist-dev/`）及源码开发环境；正式 Hydrogen、Oxygen 和 LTS 不包含这些 AI 模块或基座 AI API。
+AI 总结仅适用于开发 Hydrogen + Oxygen（`dist-dev/`）及源码开发环境；正式 Hydrogen、Oxygen 和 LTS 不包含 AI 模块或基座 AI API。
 
 AI 总结注意：首次请求新域名时 Tampermonkey 会弹跨域确认；API Key 明文存在本机脚本存储里，公用电脑慎用。
 成本可控性：`maxChars` 同时约束主楼与回复（主楼最多占一半份额），结果面板会显示实际送入字符数、
 是否截断、是否包含主楼与耗时。分页视图（`?p=2`）里没有主楼时不会拿 #1 楼冒充，而是如实告知模型。
-AI 帖子副驾复用 AI 总结的端点、Key 和模型设置；副驾本身不申请 `write` 或 `net` 权限。普通“回复草稿”仍需用户自行复制、修改和提交；对研究面板里手动选中的单个主题或回帖，若用户明确要求实际回复，工作台会先生成可审阅计划，确认后再由写动作插件二次确认发送。选中楼层只提供上下文，linux.sb 目前的回复表单只接收主题 ID，不支持将服务端回复精确指向某楼层。
-当前界面精修版本为 **2.0.59**；阅读中心版本为 **1.0.0**，断点续读版本为 **1.0.6**；称号行情数据源版本为 **1.0.20**，UR 合成规划版本为 **0.1.3**，积分-称号工作台版本为 **0.1.0**；AI 总结版本为 **1.4.0**，AI 帖子副驾版本为 **0.11.0**，AI 站内动作版本为 **0.1.1**，AI 工作台版本为 **0.8.1**，AI 写动作版本为 **0.1.4**，基座版本为 **2.4.2**，随 Oxygen **2.0.64** 构建。正式 Oxygen 与 LTS 不包含 AI 模块、AI 写动作；正式 skin 不包含 AI 卡片、快捷入口或事件桥接。完整 AI 集成仅在开发 Oxygen 中提供。LTS 也不包含阅读中心、称号行情数据源、UR 合成规划或积分-称号工作台。
+当前界面精修版本为 **2.0.82**；实时流版本为 **1.2.28**；阅读中心版本为 **1.0.3**，断点续读版本为 **1.0.7**；积分趋势版本为 **1.0.3**，熔炼材料筛选版本为 **1.0.0**；AI 总结版本为 **1.4.0**，基座版本为 **2.4.16**，随 Oxygen **2.0.93** 构建。开发 Oxygen 的唯一 AI 模块是 AI 总结；正式 Oxygen 与 LTS 不包含 AI 模块。skin 的开发构建保留 AI 总结历史目录入口，不生成 AI 工作台卡片、快捷入口或事件桥接。LTS 也不包含阅读中心或熔炼材料筛选。
+
+新版站点左栏的板块名称与主题数已适配；氢壳启动目录为空时重新读取当前原生导航，两种界面保留板块入口与「我的关注」。
+旧三段式左栏工具默认折叠，软跳和工具停用再启用保留展开状态，无工具时隐藏标题；个人资料卡完整显示，空间不足时滚动整个左栏。板块行更紧凑，所有分类仍可访问，底部设置入口保持固定。
+
+两套氢壳均提供「我的关注」入口，区分关注帖子、关注用户和粉丝的当前状态。关注帖子保留无限加载与实时更新；用户列表使用原生分页，不启动帖子轮询。原生无限加载已经接管的文档，以及带关注、屏蔽、隐私、资源投票或红包初始化控件的页面保留整页导航，避免软跳遗留旧节点或丢失原生事件。
+
+点击「新帖子」返回缓存列表时保留原节点并立即补查，取消上一条流的在途请求；旧响应不能写入新列表或重置当前轮询。排序、筛选与页码变化分别校验，同路由仍复用在途检查。
+
+两种氢壳界面的帖子标题均保留在正文顶部，帖子页顶栏只显示「LINUX SB」；浏览器标签页继续使用帖子标题。
 
 阅读中心入口：legacy 左侧工具、ios27「工具 → 插件功能」，窄屏 legacy 从右下角 H 面板打开。数据规则、停用降级和只读接口见 [统一阅读中心](docs/reading-center.md)。
-氢壳默认使用旧三段式，可在「界面模式」切换为 iOS 27 单画布。单画布的顶部状态条和底部胶囊提供导航、站点信息和外观入口；开发版额外提供 AI 入口。开发版 AI 卡使用统一消息流和底部输入框，顶部更多菜单负责新建、切换、清空对话及低频处理方式。输入框支持 `Enter` 发送、`Shift+Enter` 换行，材料条的 `×` 只取消本次请求的页面材料，模型标签打开现有 AI 设置。能力默认由自然语言本地判断，模糊问题安全降级；窄屏自动切换为底部 Sheet 或全屏卡片。
-连续追问使用当前对话中相同页面范围的最近三组已完成只读问答，历史不超过 4,000 字符且占用至多四分之一的上下文预算；新对话、主题或版块切换不会继承其它范围的背景。历史只帮助理解追问，引用仍从本次材料校验，旧写操作不构成新的授权。
-超过三组后，更早的同范围只读轮次会先脱敏并压缩为最多 1,600 字符的背景摘要；每个会话最多保存三个范围、总计 16 KiB。摘要失败时退回本地脱敏摘录，停止、切换范围或关闭工作台会取消摘要请求；摘要不会成为证据、引用或站内写操作授权，站内写计划始终不携带对话背景。
-M14 会把当前材料保存为稳定指纹；材料变化只会使旧回答缓存失效并保留旧版本。回答卡可按引用惰性复核，最多读取 40 条引用、8 个页面和 12,000 个字符，差异与楼层消失在本地渲染；复核不调用回答模型。工作台最多保留两版只读回答，复核、重生成失败或取消不会覆盖已有回答，站内计划、执行、重试和结果检查继续隔离历史与证据字段。
-回答默认逐步显示，生成期间可以点击「停止生成」，取消网络和后续分页，立即恢复输入；新建/切换对话、页面切换和关闭工作台也会取消只读生成。失败或停止后可以手动重试原问题，迟到响应不会覆盖新请求。部分回答仅在当前页面展示，不保存为成功记录；实际站内写入继续使用原有结果检查机制。
-流式支持 OpenAI Chat Completions 和 Anthropic Messages；规划仍使用完整 JSON。返回 JSON 的端点可直接使用，明确拒绝 stream 的端点在收到正文前最多降级一次；AI 总结设置中的「工作台流式回答」可手动关闭。生成中的文字按纯文本展示，完成后才启用安全 Markdown 和已验证的引用。
-处理过程只显示本地能够核验的实际阶段、查询范围、校验结果和证据引用，不展示模型的私有推理。追踪查询意图限定为未解决、新证据、可能已解决、状态汇总和普通查询；遇到模型输出同义词或意图不匹配时，按用户请求在本地归一，无法判断时继续作为普通只读查询。最近 20 个对话、每个最多 10 轮，总量不超过 1 MiB；单条输入最多 500 字，历史只保留每条回答前 4,000 字，用户可随时清空。
-「站内操作」可以用自然语言生成计划，也可以在模型不可用时从本地动作目录手动建立单步计划。只读动作包括站内导航、站内搜索、列表筛选和打开已注册面板；写动作首批支持回复当前帖子、发布新主题和签到，互动动作支持点赞、收藏和投币，必须由用户直接、明确要求。工作台先显示完整计划和拟提交正文，执行时写动作插件会再弹一次确认；取消不写入，刷新中断不会自动重放；站点返回明确失败时停止后续步骤，网络异常、5xx、HTML 或缺少 `ok` 的响应标为未知，可在短期内通过一次只读检查确认，检查不会重发写请求。写插件只申请站内 write 权限，不申请跨域 net 或 admin；LTS 不包含相关 AI 模块。
-「当前页列表」查询仅读取首页、版块、搜索结果、精华、足迹及用户页中已经渲染的主题条目；最多将 40 条白名单字段交给回答模型，并与现有上下文共用字符预算。主题引用由本地主题 ID 校验后生成站内链接，查询不会翻页、请求列表主题正文或发送原始页面 URL。
-「跨主题检索」先从固定数据源搜索并展示主题候选，不会自动读取候选正文。用户最多勾选 3 篇并点选确认后，工作台才读取所选主题的第一页；读取更多页面或改用标题、正文、回复字段都需用户手动选择。默认来源是站内搜索；只有用户提出本人主题/收藏的请求，或明确选择「我的主题 / 我的收藏」来源时，才访问个人主题或收藏列表。
-副驾要求模型用 `[#N]` 标记依据，已采集的楼层会渲染为站内锚点；超出当前采集范围的引用只显示提示，不采信模型提供的外部链接。「新回复」模式监听当前主题的新楼层，使用本地待处理队列只摘要尚未处理的内容；模型失败或超时不会丢失队列。
-讨论分析中的「观点分歧」和「方案对比」要求固定 Markdown 字段，分别呈现立场/理由/限制和方案/证据/适用条件；材料不足时明确标为未知或未验证。
-「未解决问题」可以从完整问题块创建当前主题的问题追踪项。追踪页只重扫当前主题，实时新楼层先进入候选证据；模型只能给出待确认的状态建议，接受建议或手动确认后才改变状态，不做跨主题后台巡检，也不会自动回复。
+氢壳默认使用旧三段式，可在「界面模式」切换为 iOS 27 单画布。单画布的顶部状态条和底部胶囊提供导航、站点信息和外观入口；开发版的「工具 → 插件功能」保留 AI 总结历史入口。
 
 ## API 一览（`setup(api)` 的 `api`）
 
@@ -185,7 +175,7 @@ M14 会把当前材料保存为稳定指纹；材料变化只会使旧回答缓�
 
 ### 解析器（纯函数，传 Document 即可用）
 
-`api.parse.topic(doc)` / `parse.list(doc)` / `parse.post(li)` / `parse.user(doc)` /
+`api.parse.forums(doc)` / `parse.topic(doc)` / `parse.topicTitle(heading)` / `parse.list(doc)` / `parse.post(li)` / `parse.user(doc)` /
 `parse.notifications(doc)` / `parse.likeTargets(doc)` / `parse.detectPage(url)` — 输出结构化对象（id/标题/作者/时间戳/楼层数组…）。
 
 ### 网络与站点动作
@@ -254,6 +244,8 @@ api.tabs.post('refresh', {}) ; api.tabs.on('refresh', fn)
 `api.routes`（URL 构造器）、`api.util`（esc/num/text/sleep/throttle/satisfies）。
 `api.runtime.context()` 可用于诊断当前插件的能力范围；返回值不含凭据或页面正文。
 
+`api.logger.debug/info/warn/error(message, data)` 提供固定插件作用域的本地结构化日志，`child({correlationId})` 关联一次操作；`api.log/error/track` 保持兼容，track 为信息。`LSB.logging.query/status/export/clear` 返回脱敏独立快照，运行日志页签可筛选、暂停、展开详情、导出 JSON 或诊断、分别清除错误与全部历史。基座只在本地保存有界历史，不发送日志。存储最多 8 个会话、每会话 200 条/128 KiB、7 天，debug 只留当前页内存；跨标签清除尽力协调。禁止提交秘密或正文，模式脱敏无法识别任意未标记秘密。API、隐私与失败边界见 [本地结构化日志](docs/logging.md)。
+
 ## 权限模型
 
 | 权限 | 授予的能力 | 默认 |
@@ -286,6 +278,8 @@ API Key 只保存在油猴脚本存储中，不得写入日志、错误上报或
 
 ## 站点适配备忘
 
+11 月下旬适配：阅读记录和预览只取帖子标题，不带资源投票的可用率徽章；原生高亮、徽章和标题中的百分比不变。两种氢壳界面均可进入[应用广场](https://linux.sb/forum_oauth_apps?view=directory)，不会改写需要登录的应用管理入口。熔炼页的全选、恢复与计数会跳过站点禁用的材料；插件不会解除锁定或提交操作。
+
 以下是仓库已有页面快照和适配代码的依据，不代表实时站点状态。公共适配见 `src/site/`，回归样本见 `test/fixtures/` 与 `test/site.test.js`；站点改版后需重新采样核对。
 
 | 事实 | 值 |
@@ -299,11 +293,11 @@ API Key 只保存在油猴脚本存储中，不得写入日志、错误上报或
 | 楼层 | `li.post-entry#post-{id}`；主楼可能没有 `data-floor`，回复仍带；置顶副本 `.reply-pin-duplicate` 不算楼层 |
 | 无限滚动 | 列表/帖子页原生无限加载。**插件禁止依赖启动快照的条数**：增量走 `dom:list-added` / `topic:posts-added`，URL 变化走 `route:changed`（基座轮询 + popstate 双保险，`api.page` 自动保持新鲜） |
 
-写入适配以当前原生表单及 `src/net.js`、`plugins/checkin-calendar.user.js`、`plugins/ai-write-actions.user.js` 为准：签到读取表单字段，投币验证目标与可用档位。离线快照和自动化测试不等于线上写操作已验证；未知结果不得自动重发。
+写入适配以当前原生表单及 `src/net.js`、`plugins/checkin-calendar.user.js` 为准：签到读取表单字段，投币验证目标与可用档位。离线快照和自动化测试不等于线上写操作已验证；未知结果不得自动重发。
 
 ## 开发
 
-> **规定**：所有新功能模块一律登记到 `suite/order.js` 的完整 `ORDER`（构建期强制校验）。正式 Oxygen 从中排除 5 个 AI 模块并收录 21 项；开发 Oxygen 使用完整 26 项 `ORDER`。每次推进插件行为、界面、权限、配置或对外协议，都必须同步提升该插件的 `@version` 与 manifest `version`，至少递增补丁号。详见 [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md)。
+> **规定**：所有新功能模块一律登记到 `suite/order.js` 的完整 `ORDER`（构建期强制校验）。正式 Oxygen 从中排除唯一 AI 模块 `ai-summary` 并收录 19 项；开发 Oxygen 使用完整 20 项 `ORDER`。每次推进插件行为、界面、权限、配置或对外协议，都必须同步提升该插件的 `@version` 与 manifest `version`，至少递增补丁号。详见 [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md)。
 
 本地开发使用 Node.js 24，与 CI 保持一致；依赖由 `package-lock.json` 锁定。
 
@@ -318,22 +312,23 @@ npm run test:live-feed # 实时流 + 已读专项回归
 npm run test:skin    # skin 生成契约、状态/样式与双界面阅读回归
 npm run build:skin   # 从 plugins/skin/ 的模块与模板生成独立 skin 插件
 npm run verify:skin  # 只读校验独立 skin 与拆分源码一致
-npm run build       # 正式 Hydrogen + 21 模块 Oxygen + 正式 LTS → dist/
-npm run build:dev   # AI 完整 Hydrogen + 26 模块 Oxygen → dist-dev/；不构建开发版 LTS
-npm run verify:dist # 校验正式版本、21 个模块、文档事实与正式产物
-npm run verify:dev-dist # 校验开发版 AI API/插件/界面和双文件产物
+npm run build       # 正式 Hydrogen + 19 模块 Oxygen + 正式 LTS → dist/
+npm run build:dev   # AI 总结 API Hydrogen + 20 模块 Oxygen → dist-dev/；不构建开发版 LTS
+npm run verify:dist # 校验正式版本、19 个模块、文档事实与正式产物
+npm run verify:dev-dist # 校验开发版 AI 总结 API/模块、无工作台界面和双文件产物
 npm run verify:profiles # 连续校验正式版与开发版产物
 npm run verify:test-skips # 检查测试跳过预算（当前为 0）
 npx playwright install chromium # 首次本地运行浏览器冒烟前安装 Chromium
-npm run smoke:browser # 运行 legacy 无限滚动、iOS 27 与双界面阅读浏览器冒烟
+npm run smoke:browser # 运行无限滚动、双界面阅读、日志、帖子、编辑器及站点适配浏览器冒烟
 npm run smoke:ios27 # 只读运行 iOS 27 画布 UI 烟测并输出截图/DOM 证据
+npm run smoke:logging # 离线验证日志面板、真实 JSON 下载、资源清理与双标签持久化
 ```
 
 构建期强制校验（任一不过直接打包失败）：ORDER 与 `plugins/` 双向一致 ·
 头部 `@version` 与 `manifest.version` 对齐 · `manifest.id` 与文件名对齐 ·
-插件源码无 BOM/CRLF。`verify:dist` 校验正式 Oxygen 的 21 个模块与 AI 排除；`verify:dev-dist` 校验 `dist-dev/` 的 Hydrogen/Oxygen、完整 AI 功能和无 LTS。
+插件源码无 BOM/CRLF。`verify:dist` 校验正式 Oxygen 的 19 个模块与 AI 排除；`verify:dev-dist` 校验 `dist-dev/` 的 Hydrogen/Oxygen、AI 总结 API 与唯一 AI 模块、无工作台界面和无 LTS。
 
-skin 的编辑入口是 `plugins/skin/canvas-state.js`（状态）、`plugins/skin/styles.js`（样式生成）、`plugins/skin/media-controller.js`（媒体生命周期）、`plugins/skin/plugin-catalog.js`（插件目录）、`plugins/skin/search-controller.js`（原生搜索）、`plugins/skin/navigation.js`（导航信息）、`plugins/skin/topbar-controller.js`（顶栏入口与原生外观控件）、`plugins/skin/timeline-controller.js`（帖子时间轴）、`plugins/skin/selection-controller.js`（文本选择与操作胶囊）、`plugins/skin/appearance-controller.js`（画布外观交互）、`plugins/skin/surface-layout-controller.js`（浮层布局与拖拽缩放）、`plugins/skin/canvas-scroll-controller.js`（画布滚动与窗口监听）、`plugins/skin/window-controller.js`（共享窗口兼容实现）、`plugins/skin/canvas-host-controller.js`（画布宿主、面板开关与通用事件）、`plugins/skin/runtime-controller.js`（入口生命周期与清理）与 `plugins/skin/skin.template.js`（模块装配、公共注册与视图/路由适配）；`plugins/skin.user.js` 是生成的可安装文件。套件构建自动刷新它，测试入口与产物校验则只读检查新鲜度，发现过期要求运行 `npm run build:skin`。旧章节参考副本已移除；既定 25 阶段已完成：29 个显式模块负责各自状态和行为，1110 行模板保留模块装配、公共注册及必要的视图/路由适配。维护边界见 [skin 源码入口](plugins/skin/README.md)，本轮验证和限制见 [最终集中验收](docs/skin-acceptance.md)。
+skin 的编辑入口是 `plugins/skin/canvas-state.js`（状态）、`plugins/skin/styles.js`（样式生成）、`plugins/skin/media-controller.js`（媒体生命周期）、`plugins/skin/plugin-catalog.js`（插件目录）、`plugins/skin/search-controller.js`（原生搜索）、`plugins/skin/navigation.js`（导航信息）、`plugins/skin/topbar-controller.js`（顶栏入口与原生外观控件）、`plugins/skin/timeline-controller.js`（帖子时间轴）、`plugins/skin/selection-controller.js`（文本选择与操作胶囊）、`plugins/skin/appearance-controller.js`（画布外观交互）、`plugins/skin/surface-layout-controller.js`（浮层布局与拖拽缩放）、`plugins/skin/canvas-scroll-controller.js`（画布滚动与窗口监听）、`plugins/skin/window-controller.js`（共享窗口兼容实现）、`plugins/skin/canvas-host-controller.js`（画布宿主、面板开关与通用事件）、`plugins/skin/runtime-controller.js`（入口生命周期与清理）与 `plugins/skin/skin.template.js`（模块装配、公共注册与视图/路由适配）；`plugins/skin.user.js` 是生成的可安装文件。套件构建自动刷新它，测试入口与产物校验则只读检查新鲜度，发现过期要求运行 `npm run build:skin`。旧章节参考副本已移除；既定 25 阶段已完成：29 个显式模块负责各自状态和行为，1073 行模板保留模块装配、公共注册及必要的视图/路由适配。维护边界见 [skin 源码入口](plugins/skin/README.md)。
 
 测试策略：
 默认 `npm test`（或 `npm run test:quick`）运行固定的日常快速回归，不会加载 `test/ai-*.test.js`，也不把实时流、完整 skin、构建与套件契约等重型文件混入每次反馈。
@@ -350,7 +345,7 @@ skin 的编辑入口是 `plugins/skin/canvas-state.js`（状态）、`plugins/sk
   于是「在视线上方插入 N 条 → 观测条目位移」这一因果可被真实断言——锚点补偿是否生效有据可查，
   而不是只验函数被调用过；
 - **suite.test** 以开发产物运行完整 Oxygen e2e，并复核完整 ORDER、版本号双处对齐、源码无 BOM/CRLF；
-- **build-profiles.test** 对比正式与开发 Hydrogen/Oxygen 的运行期行为，确认正式版缺少 AI API、AI 插件和 skin AI 入口，开发版保留完整 AI；
+- **build-profiles.test** 对比正式与开发 Hydrogen/Oxygen 的运行期行为，确认正式版缺少 AI API 和 AI 插件，开发版仅激活 AI 总结并保留其历史入口，两种构建都不生成 AI 工作台界面；
 - 两个分发校验器复核正式三文件与开发双文件；产物解析测试覆盖正式 Hydrogen/Oxygen/LTS 和开发 Hydrogen/Oxygen。
 - **election.test** 用内存版跨标签总线直测选主协议，把 10s/30s 的窗口压到毫秒级。
   验证稳定状态收敛到单一 leader，避免持续无主或多主造成巡检停摆、重复请求和通知。

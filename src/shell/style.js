@@ -15,90 +15,55 @@ export const TOKEN_SCHEMA = Object.freeze({
   density: { css: '--lsb-shell-density', kind: 'density' },
 })
 
-function number(value) {
-  const n = Number(value)
-  return Number.isFinite(n) ? n : null
-}
-
-function clamp(value, min, max) {
-  return Math.min(Math.max(value, min), max)
-}
-
-function cleanString(value, max = 160) {
-  const text = String(value ?? '').trim()
-  return text && text.length <= max ? text : null
-}
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null }
+const clamp = (v, min, max) => Math.min(Math.max(v, min), max)
+const cleanStr = (v, max = 160) => { const s = String(v ?? '').trim(); return s && s.length <= max ? s : null }
 
 export function sanitizeTokenValue(name, value) {
   const spec = TOKEN_SCHEMA[name]
   if (!spec || value == null || value === '') return null
   if (spec.kind === 'length') {
-    const parsed = number(String(value).replace(/px$/i, ''))
-    return parsed == null ? null : `${Math.round(clamp(parsed, spec.min, spec.max) * 10) / 10}px`
+    const n = num(String(value).replace(/px$/i, ''))
+    return n == null ? null : `${Math.round(clamp(n, spec.min, spec.max) * 10) / 10}px`
   }
   if (spec.kind === 'number') {
-    const parsed = number(value)
-    return parsed == null ? null : String(Math.round(clamp(parsed, spec.min, spec.max) * 100) / 100)
+    const n = num(value)
+    return n == null ? null : String(Math.round(clamp(n, spec.min, spec.max) * 100) / 100)
   }
-  if (spec.kind === 'color') {
-    const text = cleanString(value, 80)
-    return text && COLOR_RE.test(text) ? text : null
-  }
-  if (spec.kind === 'font') {
-    const text = cleanString(value)
-    return text && FONT_RE.test(text) && !/(?:url|expression|var\s*\()/i.test(text) ? text : null
-  }
-  if (spec.kind === 'density') {
-    const text = String(value)
-    return DENSITIES.has(text) ? text : null
-  }
+  if (spec.kind === 'color') { const s = cleanStr(value, 80); return s && COLOR_RE.test(s) ? s : null }
+  if (spec.kind === 'font') { const s = cleanStr(value); return s && FONT_RE.test(s) && !/(?:url|expression|var\s*\()/i.test(s) ? s : null }
+  if (spec.kind === 'density') return DENSITIES.has(String(value)) ? String(value) : null
   return null
 }
 
 export function mergeShellTokens(globalTokens = {}, overrides = {}) {
   const result = {}
   for (const name of Object.keys(TOKEN_SCHEMA)) {
-    const local = sanitizeTokenValue(name, overrides?.[name])
-    const global = sanitizeTokenValue(name, globalTokens?.[name])
-    result[name] = local ?? global ?? null
+    result[name] = sanitizeTokenValue(name, overrides?.[name]) ?? sanitizeTokenValue(name, globalTokens?.[name]) ?? null
   }
   return result
 }
 
 export function tokenCss(tokens = {}) {
-  const declarations = []
+  const out = []
   for (const [name, spec] of Object.entries(TOKEN_SCHEMA)) {
-    const value = sanitizeTokenValue(name, tokens?.[name])
-    if (value == null) continue
-    declarations.push(`${spec.css}:${value}`)
+    const v = sanitizeTokenValue(name, tokens?.[name])
+    if (v != null) out.push(`${spec.css}:${v}`)
   }
-  return declarations.join(';')
+  return out.join(';')
 }
 
 export function moduleInspectorModel(layout = {}, id = '') {
-  const state = layout?.windows?.[id] && typeof layout.windows[id] === 'object'
-    ? layout.windows[id]
-    : {}
+  const state = layout?.windows?.[id] && typeof layout.windows[id] === 'object' ? layout.windows[id] : {}
   const overrides = state.overrides && typeof state.overrides === 'object' ? state.overrides : {}
-  const values = {}
-  const inherited = {}
+  const values = {}, inherited = {}
   for (const name of Object.keys(TOKEN_SCHEMA)) {
-    const value = sanitizeTokenValue(name, overrides[name])
-    values[name] = value
-    inherited[name] = value == null
+    const v = sanitizeTokenValue(name, overrides[name])
+    values[name] = v
+    inherited[name] = v == null
   }
   return {
-    id: String(id || ''),
-    values,
-    inherited,
-    visible: state.visible !== false,
-    collapsed: state.collapsed === true,
-    rect: {
-      x: Number(state.x) || 0,
-      y: Number(state.y) || 0,
-      width: Number(state.width) || 0,
-      height: Number(state.height) || 0,
-    },
+    id: String(id || ''), values, inherited, visible: state.visible !== false, collapsed: state.collapsed === true,
+    rect: { x: Number(state.x) || 0, y: Number(state.y) || 0, width: Number(state.width) || 0, height: Number(state.height) || 0 },
   }
 }
-

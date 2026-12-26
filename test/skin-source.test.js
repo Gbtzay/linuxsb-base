@@ -7,7 +7,6 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { composeSkinSource, syncSkinSource } from '../scripts/build-skin.mjs'
-
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const generatorPath = new URL('../scripts/build-skin.mjs', import.meta.url)
 const template = `// ==UserScript==
@@ -90,9 +89,7 @@ const styleSource = `export function skinCss(config, { shellActive, uiMode }) {
   return '.fixture{padding:' + config.spacing + 'px;--mode:' + uiMode + ';--active:' + shellActive + '}'
 }
 `
-
 const mediaSource = `export function createSkinMediaController() { return { sync() { return 'media-ready' } } }\n`
-
 const entrySources = [
   { file: 'runtime-controller.js', marker: '@LSB_SKIN_RUNTIME', result: 'runtime', value: 'runtime-ready', source: "export function createSkinRuntimeController() { return { applyAll() { return 'runtime-ready' } } }\n" },
   { file: 'canvas-host-controller.js', marker: '@LSB_SKIN_CANVAS_HOST', result: 'canvasHost', value: 'canvas-host-ready', source: "export function createSkinCanvasHostController() { return { mount() { return 'canvas-host-ready' } } }\n" },
@@ -121,7 +118,6 @@ const entrySources = [
   { file: 'plugin-catalog.js', marker: '@LSB_SKIN_PLUGIN_CATALOG', result: 'catalog', value: 'catalog-ready', source: "export function createSkinPluginCatalog() { return { features() { return 'catalog-ready' } } }\n" },
   { file: 'search-controller.js', marker: '@LSB_SKIN_SEARCH', result: 'search', value: 'search-ready', source: "export function createSkinSearchController() { return { host() { return 'search-ready' } } }\n" },
 ]
-
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'lsb-skin-source-'))
   t.after(() => {
@@ -132,130 +128,84 @@ function fixture(t) {
   for (const file of ['build-suite.mjs', 'scripts/build-common.mjs', 'scripts/build-profile.mjs', 'scripts/run-tests.mjs', 'suite/version.js']) {
     copyFileSync(join(repo, file), join(root, file))
   }
-  copyFileSync(generatorPath, join(root, 'scripts/build-skin.mjs'))
-  writeFileSync(join(root, 'package.json'), '{"type":"module"}')
+  copyFileSync(generatorPath, join(root, 'scripts/build-skin.mjs')); writeFileSync(join(root, 'package.json'), '{"type":"module"}')
   writeFileSync(join(root, 'suite/order.js'), "export const ORDER = ['skin']\nexport const ORDER_RELEASE = ORDER\nexport const SUITE_EXCLUDE = []\n")
   writeFileSync(join(root, 'suite/suite-center.js'), 'globalThis.members = __SUITE_MEMBERS__\n')
-  writeFileSync(join(root, 'plugins/skin/skin.template.js'), template)
-  writeFileSync(join(root, 'plugins/skin/canvas-state.js'), stateSource)
-  writeFileSync(join(root, 'plugins/skin/styles.js'), styleSource)
-  writeFileSync(join(root, 'plugins/skin/media-controller.js'), mediaSource)
+  writeFileSync(join(root, 'plugins/skin/skin.template.js'), template); writeFileSync(join(root, 'plugins/skin/canvas-state.js'), stateSource)
+  writeFileSync(join(root, 'plugins/skin/styles.js'), styleSource); writeFileSync(join(root, 'plugins/skin/media-controller.js'), mediaSource)
   for (const item of entrySources) writeFileSync(join(root, 'plugins/skin', item.file), item.source)
   writeFileSync(join(root, 'plugins/skin.user.js'), template.replace('  // @LSB_SKIN_CANVAS_STATE',
     "  function widthClass() { return 'stale-output' }\n  function defaultCanvasState() { return { global: { surfaceDefaults: {} } } }"))
   return root
 }
-
 test('skin 构建从拆分源读取变更，独立脚本及 dev/release 共享状态与样式模块', (t) => {
   const root = fixture(t)
   for (const profile of ['release', 'dev']) {
     const built = spawnSync(process.execPath, ['build-suite.mjs', `--profile=${profile}`], { cwd: root, encoding: 'utf8' })
-    assert.equal(built.status, 0, built.stderr)
-    const context = {}
+    assert.equal(built.status, 0, built.stderr); const context = {}
     runInNewContext(readFileSync(join(root, profile === 'dev' ? 'dist-dev' : 'dist', 'linuxsb-suite.user.js'), 'utf8'), context)
-    assert.equal(context.result.media, 'media-ready')
-    assert.equal(context.result.catalog, 'catalog-ready')
-    assert.equal(context.result.search, 'search-ready')
-    assert.equal(context.result.navigation, 'navigation-ready')
-    assert.equal(context.result.content, 'content-ready')
-    assert.equal(context.result.history, 'history-ready')
-    assert.equal(context.result.profile, 'profile-ready')
-    assert.equal(context.result.siteCards, 'site-ready')
-    assert.equal(context.result.config, 'config-ready')
-    assert.equal(context.result.spaDocument, 'document-ready')
-    assert.equal(context.result.viewCache, 'cache-ready')
-    assert.equal(context.result.spa, 'spa-ready')
+    assert.equal(context.result.media, 'media-ready'); assert.equal(context.result.catalog, 'catalog-ready')
+    assert.equal(context.result.search, 'search-ready'); assert.equal(context.result.navigation, 'navigation-ready')
+    assert.equal(context.result.content, 'content-ready'); assert.equal(context.result.history, 'history-ready')
+    assert.equal(context.result.profile, 'profile-ready'); assert.equal(context.result.siteCards, 'site-ready')
+    assert.equal(context.result.config, 'config-ready'); assert.equal(context.result.spaDocument, 'document-ready')
+    assert.equal(context.result.viewCache, 'cache-ready'); assert.equal(context.result.spa, 'spa-ready')
     assert.equal(context.result.homeInfinite, 'home-infinite-ready')
-    assert.equal(context.result.nativeEnhancements, 'native-enhancements-ready')
-    assert.equal(context.result.settings, 'settings-ready')
-    assert.equal(context.result.topbar, 'topbar-ready')
-    assert.equal(context.result.timeline, 'timeline-ready')
-    assert.equal(context.result.selection, 'selection-ready')
-    assert.equal(context.result.appearance, 'appearance-ready')
-    assert.equal(context.result.surfaceLayout, 'surface-layout-ready')
-    assert.equal(context.result.canvasScroll, 'canvas-scroll-ready')
-    assert.equal(context.result.windowController, 'window-ready')
-    assert.equal(context.result.canvasHost, 'canvas-host-ready')
-    assert.equal(context.result.runtime, 'runtime-ready')
-    assert.equal(context.result.online, 'online-ready')
-    assert.equal(context.result.asideCards, 'aside-cards-ready')
-    assert.equal(context.result.asideViews, 'aside-views-ready')
+    assert.equal(context.result.nativeEnhancements, 'native-enhancements-ready'); assert.equal(context.result.settings, 'settings-ready')
+    assert.equal(context.result.topbar, 'topbar-ready'); assert.equal(context.result.timeline, 'timeline-ready')
+    assert.equal(context.result.selection, 'selection-ready'); assert.equal(context.result.appearance, 'appearance-ready')
+    assert.equal(context.result.surfaceLayout, 'surface-layout-ready'); assert.equal(context.result.canvasScroll, 'canvas-scroll-ready')
+    assert.equal(context.result.windowController, 'window-ready'); assert.equal(context.result.canvasHost, 'canvas-host-ready')
+    assert.equal(context.result.runtime, 'runtime-ready'); assert.equal(context.result.online, 'online-ready')
+    assert.equal(context.result.asideCards, 'aside-cards-ready'); assert.equal(context.result.asideViews, 'aside-views-ready')
     assert.equal(context.result.width, 'changed-at-source', '套件不能继续读取过期的 skin.user.js')
-    assert.equal(!!context.result.surfaces.aiCard, profile === 'dev')
-    assert.equal(context.result.surfaces.siteCard.width, 360)
+    assert.equal(!!context.result.surfaces.aiCard, profile === 'dev'); assert.equal(context.result.surfaces.siteCard.width, 360)
     assert.equal(context.result.css, '.fixture{padding:17px;--mode:ios27;--active:true}')
   }
-  const standalone = {}
-  runInNewContext(readFileSync(join(root, 'plugins/skin.user.js'), 'utf8'), standalone)
-  assert.equal(standalone.result.media, 'media-ready')
-  assert.equal(standalone.result.catalog, 'catalog-ready')
-  assert.equal(standalone.result.search, 'search-ready')
-  assert.equal(standalone.result.navigation, 'navigation-ready')
-  assert.equal(standalone.result.content, 'content-ready')
-  assert.equal(standalone.result.history, 'history-ready')
-  assert.equal(standalone.result.profile, 'profile-ready')
-  assert.equal(standalone.result.siteCards, 'site-ready')
-  assert.equal(standalone.result.config, 'config-ready')
-  assert.equal(standalone.result.spaDocument, 'document-ready')
-  assert.equal(standalone.result.viewCache, 'cache-ready')
-  assert.equal(standalone.result.spa, 'spa-ready')
+  const standalone = {}; runInNewContext(readFileSync(join(root, 'plugins/skin.user.js'), 'utf8'), standalone)
+  assert.equal(standalone.result.media, 'media-ready'); assert.equal(standalone.result.catalog, 'catalog-ready')
+  assert.equal(standalone.result.search, 'search-ready'); assert.equal(standalone.result.navigation, 'navigation-ready')
+  assert.equal(standalone.result.content, 'content-ready'); assert.equal(standalone.result.history, 'history-ready')
+  assert.equal(standalone.result.profile, 'profile-ready'); assert.equal(standalone.result.siteCards, 'site-ready')
+  assert.equal(standalone.result.config, 'config-ready'); assert.equal(standalone.result.spaDocument, 'document-ready')
+  assert.equal(standalone.result.viewCache, 'cache-ready'); assert.equal(standalone.result.spa, 'spa-ready')
   assert.equal(standalone.result.homeInfinite, 'home-infinite-ready')
-  assert.equal(standalone.result.nativeEnhancements, 'native-enhancements-ready')
-  assert.equal(standalone.result.settings, 'settings-ready')
-  assert.equal(standalone.result.topbar, 'topbar-ready')
-  assert.equal(standalone.result.timeline, 'timeline-ready')
-  assert.equal(standalone.result.selection, 'selection-ready')
-  assert.equal(standalone.result.appearance, 'appearance-ready')
-  assert.equal(standalone.result.surfaceLayout, 'surface-layout-ready')
-  assert.equal(standalone.result.canvasScroll, 'canvas-scroll-ready')
-  assert.equal(standalone.result.windowController, 'window-ready')
-  assert.equal(standalone.result.canvasHost, 'canvas-host-ready')
-  assert.equal(standalone.result.runtime, 'runtime-ready')
-  assert.equal(standalone.result.online, 'online-ready')
-  assert.equal(standalone.result.asideCards, 'aside-cards-ready')
-  assert.equal(standalone.result.asideViews, 'aside-views-ready')
-  assert.equal(standalone.result.width, 'changed-at-source')
-  assert.ok(standalone.result.surfaces.aiCard, '独立开发脚本保留 AI')
+  assert.equal(standalone.result.nativeEnhancements, 'native-enhancements-ready'); assert.equal(standalone.result.settings, 'settings-ready')
+  assert.equal(standalone.result.topbar, 'topbar-ready'); assert.equal(standalone.result.timeline, 'timeline-ready')
+  assert.equal(standalone.result.selection, 'selection-ready'); assert.equal(standalone.result.appearance, 'appearance-ready')
+  assert.equal(standalone.result.surfaceLayout, 'surface-layout-ready'); assert.equal(standalone.result.canvasScroll, 'canvas-scroll-ready')
+  assert.equal(standalone.result.windowController, 'window-ready'); assert.equal(standalone.result.canvasHost, 'canvas-host-ready')
+  assert.equal(standalone.result.runtime, 'runtime-ready'); assert.equal(standalone.result.online, 'online-ready')
+  assert.equal(standalone.result.asideCards, 'aside-cards-ready'); assert.equal(standalone.result.asideViews, 'aside-views-ready')
+  assert.equal(standalone.result.width, 'changed-at-source'); assert.ok(standalone.result.surfaces.aiCard, '独立开发脚本保留 AI')
   assert.equal(standalone.result.css, '.fixture{padding:17px;--mode:ios27;--active:true}')
 })
-
 test('样式修改使只读校验失败，重建后独立脚本使用更新的样式', (t) => {
-  const root = fixture(t)
-  syncSkinSource({ root })
-  const output = join(root, 'plugins/skin.user.js')
-  const before = readFileSync(output, 'utf8')
-  writeFileSync(join(root, 'plugins/skin/styles.js'), styleSource.replace('padding:', 'margin:'))
+  const root = fixture(t); syncSkinSource({ root }); const output = join(root, 'plugins/skin.user.js')
+  const before = readFileSync(output, 'utf8'); writeFileSync(join(root, 'plugins/skin/styles.js'), styleSource.replace('padding:', 'margin:'))
   assert.throws(() => syncSkinSource({ root, check: true }), /build:skin/)
   assert.equal(readFileSync(output, 'utf8'), before)
   const built = spawnSync(process.execPath, ['build-suite.mjs', '--profile=release'], { cwd: root, encoding: 'utf8' })
   assert.equal(built.status, 0, built.stderr)
   for (const file of ['plugins/skin.user.js', 'dist/linuxsb-suite.user.js']) {
-    const context = {}
-    runInNewContext(readFileSync(join(root, file), 'utf8'), context)
+    const context = {}; runInNewContext(readFileSync(join(root, file), 'utf8'), context)
     assert.equal(context.result.css, '.fixture{margin:17px;--mode:ios27;--active:true}')
   }
 })
-
 test('skin 校验发现模块和生成文件漂移，只读检查不能覆盖文件', (t) => {
-  const root = fixture(t)
-  const output = join(root, 'plugins/skin.user.js')
-  const original = readFileSync(output, 'utf8')
+  const root = fixture(t); const output = join(root, 'plugins/skin.user.js'); const original = readFileSync(output, 'utf8')
   assert.throws(() => syncSkinSource({ root, check: true }), /build:skin|过期|生成/)
-  assert.equal(readFileSync(output, 'utf8'), original)
-  syncSkinSource({ root })
-  const generated = readFileSync(output, 'utf8')
+  assert.equal(readFileSync(output, 'utf8'), original); syncSkinSource({ root }); const generated = readFileSync(output, 'utf8')
   syncSkinSource({ root, check: true })
   writeFileSync(join(root, 'plugins/skin/canvas-state.js'), stateSource.replace('changed-at-source', 'next-change'))
   assert.throws(() => syncSkinSource({ root, check: true }), /build:skin|过期|生成/)
-  assert.equal(readFileSync(output, 'utf8'), generated)
-  writeFileSync(join(root, 'plugins/skin/canvas-state.js'), stateSource)
+  assert.equal(readFileSync(output, 'utf8'), generated); writeFileSync(join(root, 'plugins/skin/canvas-state.js'), stateSource)
   writeFileSync(output, generated + '\n// hand edited\n')
   assert.throws(() => syncSkinSource({ root, check: true }), /build:skin|过期|生成/)
   rmSync(output)
   assert.throws(() => syncSkinSource({ root, check: true }), /build:skin|过期|生成/)
   assert.equal(existsSync(output), false, '只读校验不得补写缺失的生成文件')
 })
-
 test('skin 生成器拒绝坏编码、缺失/重复注入点、跨文件 AI 标记和错误语法', (t) => {
   const root = fixture(t)
   const cases = [
@@ -269,22 +219,17 @@ test('skin 生成器拒绝坏编码、缺失/重复注入点、跨文件 AI 标�
     [template, stateSource + '\nexport function broken( {', /SyntaxError|Unexpected|语法/],
   ]
   for (const [entry, module, error] of cases) {
-    writeFileSync(join(root, 'plugins/skin/skin.template.js'), entry)
-    writeFileSync(join(root, 'plugins/skin/canvas-state.js'), module)
+    writeFileSync(join(root, 'plugins/skin/skin.template.js'), entry); writeFileSync(join(root, 'plugins/skin/canvas-state.js'), module)
     assert.throws(() => composeSkinSource({ root }), error)
   }
 })
-
 test('测试入口在启动用例前拒绝过期 skin，提示生成且不修改输出', (t) => {
-  const root = fixture(t)
-  const output = join(root, 'plugins/skin.user.js')
-  const stale = readFileSync(output, 'utf8')
+  const root = fixture(t); const output = join(root, 'plugins/skin.user.js'); const stale = readFileSync(output, 'utf8')
   const result = spawnSync(process.execPath, ['scripts/run-tests.mjs', 'skin'], { cwd: root, encoding: 'utf8' })
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /build:skin/)
   assert.equal(readFileSync(output, 'utf8'), stale)
 })
-
 test('样式输入同样拒绝坏编码、错误语法、未配对 AI 和缺失/重复注入点', (t) => {
   const root = fixture(t)
   const cases = [
@@ -296,13 +241,10 @@ test('样式输入同样拒绝坏编码、错误语法、未配对 AI 和缺失/
     [template.replace('  // @LSB_SKIN_STYLES', ''), styleSource, /注入|标记/],
     [template.replace('  // @LSB_SKIN_STYLES', '  // @LSB_SKIN_STYLES\n  // @LSB_SKIN_STYLES'), styleSource, /注入|标记/],
   ]
-  const output = join(root, 'plugins/skin.user.js')
-  const before = readFileSync(output, 'utf8')
+  const output = join(root, 'plugins/skin.user.js'); const before = readFileSync(output, 'utf8')
   for (const [entry, module, error] of cases) {
-    writeFileSync(join(root, 'plugins/skin/skin.template.js'), entry)
-    writeFileSync(join(root, 'plugins/skin/styles.js'), module)
-    assert.throws(() => syncSkinSource({ root }), error)
-    assert.equal(readFileSync(output, 'utf8'), before, '坏输入不能覆盖可安装脚本')
+    writeFileSync(join(root, 'plugins/skin/skin.template.js'), entry); writeFileSync(join(root, 'plugins/skin/styles.js'), module)
+    assert.throws(() => syncSkinSource({ root }), error); assert.equal(readFileSync(output, 'utf8'), before, '坏输入不能覆盖可安装脚本')
   }
   writeFileSync(join(root, 'plugins/skin/styles.js'), styleSource)
   writeFileSync(join(root, 'plugins/skin/canvas-state.js'), stateSource + '// @LSB_SKIN_STYLES\n')
@@ -312,15 +254,9 @@ test('样式输入同样拒绝坏编码、错误语法、未配对 AI 和缺失/
     assert.equal(readFileSync(output, 'utf8'), before)
   }
 })
-
-test('仓库中的独立 skin 与规范源码一致', () => {
-  syncSkinSource({ check: true })
-})
-
+test('仓库中的独立 skin 与规范源码一致', () => { syncSkinSource({ check: true }) })
 test('媒体源变更进入套件且只读检查不能修复过期输出', (t) => {
-  const root = fixture(t)
-  syncSkinSource({ root })
-  const output = join(root, 'plugins/skin.user.js')
+  const root = fixture(t); syncSkinSource({ root }); const output = join(root, 'plugins/skin.user.js')
   const before = readFileSync(output, 'utf8')
   writeFileSync(join(root, 'plugins/skin/media-controller.js'), mediaSource.replace('media-ready', 'media-updated'))
   assert.throws(() => syncSkinSource({ root, check: true }), /build:skin/)
@@ -328,16 +264,11 @@ test('媒体源变更进入套件且只读检查不能修复过期输出', (t) =
   const built = spawnSync(process.execPath, ['build-suite.mjs', '--profile=release'], { cwd: root, encoding: 'utf8' })
   assert.equal(built.status, 0, built.stderr)
   for (const file of ['plugins/skin.user.js', 'dist/linuxsb-suite.user.js']) {
-    const context = {}
-    runInNewContext(readFileSync(join(root, file), 'utf8'), context)
-    assert.equal(context.result.media, 'media-updated')
+    const context = {}; runInNewContext(readFileSync(join(root, file), 'utf8'), context); assert.equal(context.result.media, 'media-updated')
   }
 })
-
 test('媒体输入拒绝坏编码、语法、AI 标记和伪造注入点', (t) => {
-  const root = fixture(t)
-  const output = join(root, 'plugins/skin.user.js')
-  const before = readFileSync(output, 'utf8')
+  const root = fixture(t); const output = join(root, 'plugins/skin.user.js'); const before = readFileSync(output, 'utf8')
   const cases = [
     [template, '\ufeff' + mediaSource, /BOM/],
     [template, mediaSource.replaceAll('\n', '\r\n'), /CRLF|行尾/],
@@ -348,10 +279,8 @@ test('媒体输入拒绝坏编码、语法、AI 标记和伪造注入点', (t) =
     [template.replace('  // @LSB_SKIN_MEDIA', '  // @LSB_SKIN_MEDIA\n  // @LSB_SKIN_MEDIA'), mediaSource, /注入|标记/],
   ]
   for (const [entry, module, error] of cases) {
-    writeFileSync(join(root, 'plugins/skin/skin.template.js'), entry)
-    writeFileSync(join(root, 'plugins/skin/media-controller.js'), module)
-    assert.throws(() => syncSkinSource({ root }), error)
-    assert.equal(readFileSync(output, 'utf8'), before)
+    writeFileSync(join(root, 'plugins/skin/skin.template.js'), entry); writeFileSync(join(root, 'plugins/skin/media-controller.js'), module)
+    assert.throws(() => syncSkinSource({ root }), error); assert.equal(readFileSync(output, 'utf8'), before)
   }
   writeFileSync(join(root, 'plugins/skin/media-controller.js'), mediaSource)
   writeFileSync(join(root, 'plugins/skin/styles.js'), styleSource + '// @LSB_SKIN_MEDIA\n')
@@ -361,12 +290,9 @@ test('媒体输入拒绝坏编码、语法、AI 标记和伪造注入点', (t) =
     assert.equal(readFileSync(output, 'utf8'), before)
   }
 })
-
 for (const item of entrySources) {
   test(`${item.file} 源变更进入实际套件，只读检查拒绝过期产物`, (t) => {
-    const root = fixture(t)
-    syncSkinSource({ root })
-    const output = join(root, 'plugins/skin.user.js')
+    const root = fixture(t); syncSkinSource({ root }); const output = join(root, 'plugins/skin.user.js')
     const before = readFileSync(output, 'utf8')
     writeFileSync(join(root, 'plugins/skin', item.file), item.source.replace(item.value, 'updated-source'))
     assert.throws(() => syncSkinSource({ root, check: true }), /build:skin/)
@@ -374,16 +300,12 @@ for (const item of entrySources) {
     const built = spawnSync(process.execPath, ['build-suite.mjs', '--profile=release'], { cwd: root, encoding: 'utf8' })
     assert.equal(built.status, 0, built.stderr)
     for (const file of ['plugins/skin.user.js', 'dist/linuxsb-suite.user.js']) {
-      const context = {}
-      runInNewContext(readFileSync(join(root, file), 'utf8'), context)
+      const context = {}; runInNewContext(readFileSync(join(root, file), 'utf8'), context)
       assert.equal(context.result[item.result], 'updated-source')
     }
   })
-
   test(`${item.file} 坏输入和缺失、复制、冒充注入点不能覆盖产物`, (t) => {
-    const root = fixture(t)
-    const output = join(root, 'plugins/skin.user.js')
-    const before = readFileSync(output, 'utf8')
+    const root = fixture(t); const output = join(root, 'plugins/skin.user.js'); const before = readFileSync(output, 'utf8')
     const marker = `  // ${item.marker}\n`
     const markerError = new RegExp(`唯一的 ${item.marker} 注入标记`)
     const cases = [
@@ -396,10 +318,8 @@ for (const item of entrySources) {
       [template.replace(marker, `${marker}${marker}`), item.source, markerError],
     ]
     for (const [entry, source, error] of cases) {
-      writeFileSync(join(root, 'plugins/skin/skin.template.js'), entry)
-      writeFileSync(join(root, 'plugins/skin', item.file), source)
-      assert.throws(() => syncSkinSource({ root }), error)
-      assert.equal(readFileSync(output, 'utf8'), before)
+      writeFileSync(join(root, 'plugins/skin/skin.template.js'), entry); writeFileSync(join(root, 'plugins/skin', item.file), source)
+      assert.throws(() => syncSkinSource({ root }), error); assert.equal(readFileSync(output, 'utf8'), before)
     }
     writeFileSync(join(root, 'plugins/skin', item.file), item.source)
     writeFileSync(join(root, 'plugins/skin/styles.js'), styleSource + `// ${item.marker}\n`)

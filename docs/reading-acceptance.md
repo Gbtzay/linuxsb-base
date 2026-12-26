@@ -11,7 +11,7 @@
 - `scripts/reading-browser-smoke.mjs`：1440×1000 下两种界面的首次首页滚轮翻页、帖子往返与滚动恢复、草稿/选区保护、连续导航和停用归还原生节点；390×844 下启用 hasTouch/isMobile，通过触摸事件滑动、点击进入帖子和返回；同一 Chromium 上下文同时打开 legacy 与 ios27 标签，验证稳定单主轮询、关闭主标签后的接管和新回复插入。
 - 原有 `smoke:legacy` 与 `smoke:ios27` 保留，继续覆盖布局、广告节点、更多历史导航、错误回退与媒体等场景。
 
-`smoke:ios27` 对固定 HTML 样本屏蔽远程 JavaScript，只显式注入待测基座与 skin，避免线上脚本变化改写样本。原生 CSS 和图片仍从网络加载，因此该套件并非完全离线。窄屏历史用例在首页恢复后的下一帧重建原生标签换行类，确认工具栏重排后500ms仍回到保存的坐标，并检查临时样式已清理。阅读专项 `smoke:reading` 则保持下述离线响应策略。保留原生脚本的补充对照及修复范围见 [当前行为与限制](已知问题.md) 和 [第六步记录](superpowers/plans/2026-10-31-skin-lifecycle-split.md)。
+`smoke:ios27` 对固定 HTML 样本屏蔽远程 JavaScript，只显式注入待测基座与 skin，避免线上脚本变化改写样本。原生 CSS 和图片仍从网络加载，因此该套件并非完全离线。窄屏历史用例在首页恢复后的下一帧重建原生标签换行类，确认工具栏重排后500ms仍回到保存的坐标，并检查临时样式已清理。阅读专项 `smoke:reading` 则保持下述离线响应策略。保留原生脚本的补充对照及修复范围见 [当前行为与限制](已知问题.md)。
 
 ## 本轮发现与修复
 
@@ -87,7 +87,7 @@ iOS 27 首次挂载画布时漏掉首页无限滚动绑定，只有后续路由�
 
 阅读中心加入前的 2026-10-30 基线：完整 Node 回归 **1015 通过、0 失败、0 跳过**；开发/正式产物校验和全部浏览器冒烟通过。当时阅读浏览器专项的两种桌面、两种触屏和多标签共 5 个场景通过。
 
-统一阅读中心加入后的最终验收：完整 Node 回归 **1025 通过、0 失败、0 跳过**；开发/正式构建、产物校验、跳过预算及全部浏览器冒烟通过。阅读专项扩展至 **9 个场景**，包括 4 个阅读中心场景。Node 与浏览器日志分别为 `artifacts/reading-center/node-tests.log` 和 `artifacts/reading-center/browser-smoke.log`，浏览器结果见 `artifacts/reading-acceptance/results.json`。具体实现和修复见 [阅读中心实施计划](superpowers/plans/2026-10-30-reading-center.md)。
+统一阅读中心加入后的最终验收：完整 Node 回归 **1025 通过、0 失败、0 跳过**；开发/正式构建、产物校验、跳过预算及全部浏览器冒烟通过。阅读专项扩展至 **9 个场景**，包括 4 个阅读中心场景。Node 与浏览器日志分别为 `artifacts/reading-center/node-tests.log` 和 `artifacts/reading-center/browser-smoke.log`，浏览器结果见 `artifacts/reading-acceptance/results.json`。
 
 相关回归：`npm run test:skin`。浏览器阅读专项：`npm run smoke:reading`。发布前执行 `npm run build:dev` → `npm run build` → `npm run verify:profiles` → `npm run verify:test-skips` → `npm run test:all` → `npm run smoke:browser`。
 

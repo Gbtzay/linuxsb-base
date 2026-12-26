@@ -9,18 +9,15 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const testDir = join(root, 'test')
 const expected = new Map()
 const actual = new Map()
-
 for (const name of readdirSync(testDir).filter((entry) => entry.endsWith('.test.js')).sort()) {
   const source = readFileSync(join(testDir, name), 'utf8')
   const count = (source.match(/\btest\.skip\s*\(/g) || []).length
   if (count) actual.set(name, count)
 }
-
 const failures = []
 for (const [name, count] of actual) {
   if (!expected.has(name)) failures.push(`${name} contains ${count} skipped tests but has no approved skip budget`)
@@ -30,7 +27,6 @@ for (const [name, count] of expected) {
     failures.push(`${name} skip count changed: expected ${count}, found ${actual.get(name) || 0}`)
   }
 }
-
 if (failures.length) {
   console.error(
     '✘ 跳过测试基线检查失败：\n' +
@@ -39,6 +35,5 @@ if (failures.length) {
   )
   process.exit(1)
 }
-
 const total = [...actual.values()].reduce((sum, count) => sum + count, 0)
 console.log(`✔ 跳过测试基线通过：${total} 项`)

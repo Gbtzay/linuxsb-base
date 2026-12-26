@@ -1,14 +1,8 @@
 /** Incremental SSE decoder for answer text. Does not expose reasoning or execute tool events. */
 export function createAnswerStream({ protocol = 'openai', onDelta, maxChars = 100000 } = {}) {
-  let buffer = ''
-  let event = ''
-  let data = []
-  let text = ''
-  let completed = false
-  let stopped = false
-  let failure = null
+  let buffer = '', event = '', data = [], text = '', completed = false, stopped = false, failure = null
   const limit = Math.max(1, Math.min(100000, Number(maxChars) || 100000))
-  const fail = (message) => { failure = new Error(message); throw failure }
+  const fail = (msg) => { failure = new Error(msg); throw failure }
   const append = (delta) => {
     if (typeof delta !== 'string' || !delta) return
     if (completed || stopped) fail('流式回答完成后收到新的正文，协议无效')
@@ -17,10 +11,8 @@ export function createAnswerStream({ protocol = 'openai', onDelta, maxChars = 10
     onDelta?.(delta, text)
   }
   const dispatch = () => {
-    const payload = data.join('\n')
-    const eventName = event
-    data = []
-    event = ''
+    const payload = data.join('\n'), eventName = event
+    data = []; event = ''
     if (!payload) return
     if (payload.trim() === '[DONE]') { completed = true; return }
     let row
@@ -35,36 +27,36 @@ export function createAnswerStream({ protocol = 'openai', onDelta, maxChars = 10
       }
       if (row?.type === 'message_stop') completed = true
     } else {
-      for (const choice of Array.isArray(row?.choices) ? row.choices : []) {
-        if (choice.index != null && choice.index !== 0) continue
-        append(choice.delta?.content)
-        if (choice.finish_reason) {
-          if (choice.finish_reason !== 'stop') fail('流式回答被截断或超过输出长度限制')
+      for (const c of Array.isArray(row?.choices) ? row.choices : []) {
+        if (c.index != null && c.index !== 0) continue
+        append(c.delta?.content)
+        if (c.finish_reason) {
+          if (c.finish_reason !== 'stop') fail('流式回答被截断或超过输出长度限制')
           stopped = true
         }
       }
     }
   }
-  const line = (value) => {
-    if (!value) { dispatch(); return }
-    if (value.startsWith(':')) return
-    const colon = value.indexOf(':')
-    const key = colon < 0 ? value : value.slice(0, colon)
-    const raw = colon < 0 ? '' : value.slice(colon + 1)
-    const valueText = raw.startsWith(' ') ? raw.slice(1) : raw
-    if (key === 'data') data.push(valueText)
-    else if (key === 'event') event = valueText
+  const line = (val) => {
+    if (!val) { dispatch(); return }
+    if (val.startsWith(':')) return
+    const colon = val.indexOf(':')
+    const key = colon < 0 ? val : val.slice(0, colon)
+    const raw = colon < 0 ? '' : val.slice(colon + 1)
+    const v = raw.startsWith(' ') ? raw.slice(1) : raw
+    if (key === 'data') data.push(v)
+    else if (key === 'event') event = v
   }
   const consume = (final = false) => {
     for (;;) {
-      const found = /[\r\n]/.exec(buffer)
-      if (!found) break
-      const index = found.index
-      if (!final && buffer[index] === '\r' && index === buffer.length - 1) break
-      const width = buffer[index] === '\r' && buffer[index + 1] === '\n' ? 2 : 1
-      const value = buffer.slice(0, index)
-      buffer = buffer.slice(index + width)
-      line(value.replace(/^\uFEFF/, ''))
+      const m = /[\r\n]/.exec(buffer)
+      if (!m) break
+      const i = m.index
+      if (!final && buffer[i] === '\r' && i === buffer.length - 1) break
+      const w = buffer[i] === '\r' && buffer[i + 1] === '\n' ? 2 : 1
+      const v = buffer.slice(0, i)
+      buffer = buffer.slice(i + w)
+      line(v.replace(/^\uFEFF/, ''))
     }
   }
   return {

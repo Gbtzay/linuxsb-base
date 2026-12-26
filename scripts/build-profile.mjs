@@ -1,5 +1,4 @@
 export const BUILD_PROFILES = Object.freeze(['release', 'dev'])
-
 export function readBuildProfile(argv = process.argv.slice(2)) {
   const options = argv.filter((arg) => arg.startsWith('--profile='))
   if (options.length > 1) throw new Error('只允许指定一个 --profile')
@@ -9,11 +8,7 @@ export function readBuildProfile(argv = process.argv.slice(2)) {
   }
   return profile
 }
-
-export function outputDirectory(profile) {
-  return profile === 'dev' ? 'dist-dev' : 'dist'
-}
-
+export function outputDirectory(profile) { return profile === 'dev' ? 'dist-dev' : 'dist' }
 /**
  * Skin contains build-only AI blocks marked with paired line comments. Release
  * artifacts omit their contents; developer artifacts retain the contents while
@@ -22,8 +17,7 @@ export function outputDirectory(profile) {
 export function applyPluginBuildProfile(id, source, profile) {
   if (id !== 'skin') return source
   const lines = String(source).replace(/\r\n?/g, '\n').split('\n')
-  const output = []
-  let inDeveloperAiBlock = false
+  const output = []; let inDeveloperAiBlock = false
   for (const line of lines) {
     const marker = line.trim()
     if (marker === '// @LSB_DEV_AI_START') {

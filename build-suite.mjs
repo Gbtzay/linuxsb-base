@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 按构建配置输出 Oxygen：正式版在 dist/ 排除 AI 模块；开发版在 dist-dev/ 保留完整 ORDER。
+ * 按构建配置输出 Oxygen：正式版在 dist/ 排除 AI Summary；开发版在 dist-dev/ 保留完整 ORDER。
  * 各模块仍以自己的 manifest 向基座注册，因此保留单独启停、独立配置页、权限声明和依赖解析。
  */
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
@@ -104,10 +104,10 @@ mkdirSync(join(__dirname, distDir), { recursive: true })
 const publicName = isDev ? 'LINUX.SB 氧（开发版）' : 'LINUX.SB 氧'
 const publicNameEn = isDev ? 'LINUX.SB Oxygen (Developer Build)' : 'LINUX.SB Oxygen'
 const publicDescription = isDev
-  ? `linux.sb 开发版功能套件（含 AI），共 ${mods.length} 个模块。仅用于开发与测试。`
+  ? `linux.sb 开发版功能套件（含 AI 总结），共 ${mods.length} 个模块。仅用于开发与测试。`
   : `linux.sb 正式功能套件：氢壳、实时流、未读哨兵、签到日历等 ${mods.length} 个非 AI 模块。`
 const publicDescriptionEn = isDev
-  ? `Developer feature pack for linux.sb, including AI modules. ${mods.length} modules; for development and testing only.`
+  ? `Developer feature pack for linux.sb, including AI Summary only. ${mods.length} modules; for development and testing only.`
   : `Public feature pack for linux.sb with ${mods.length} non-AI modules. Requires LINUX.SB Hydrogen.`
 
 const banner = `// ==UserScript==
@@ -122,7 +122,7 @@ const banner = `// ==UserScript==
 // @match        https://linux.sb/*
 // @match        https://www.linux.sb/*
 // @grant        none
-// @run-at       document-end
+// @run-at       document-start
 // @noframes
 // ==/UserScript==
 //

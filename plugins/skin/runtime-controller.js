@@ -1,128 +1,65 @@
 // Coordinates shell refresh, mode transitions and existing resource cleanup.
-// Construction is inert; setup keeps registration ownership and its original order.
 export function createSkinRuntimeController({
   window, document, configController, timelineController, mediaController,
   onlineController, viewCacheController, spaController, canvasHostController,
   shellTokenProps, getSettingsController, challengeAttr, isChallengeDocument, hooks,
 }) {
   const { Element, MutationObserver } = window
+  const h = hooks
   const { effectiveUiMode, read: readCanvasState } = configController
-  const { bind: bindSpa, unbind: unbindSpa, clear: clearSpaTransaction, clearChrome: clearSpaRouteChromeHold } = spaController
-  const {
-    asideWide,
-    restyle,
-    markNative,
-    currentScrollX,
-    currentScrollY,
-    scrollCurrentRootTo,
-    clearNativeRouteEnhancements,
-    unbindWindow,
-    unbindWindowInteractions,
-    unbindAsideResize,
-    stopOnlineWatch,
-    stopExtrasWatch,
-    destroyAsideViews,
-    unmountCanvas,
-    unmountShellWindows,
-    restoreAsideCards,
-    restoreAsidePersistentCards,
-    restoreUserCard,
-    restoreTopExtras,
-    restoreThemeToggle,
-    restoreSearch,
-    unbindHomeInfiniteScroll,
-    refreshNativeRouteEnhancements,
-    bindAsideResize,
-    mountCanvas,
-    fillShell,
-    syncHomeInfiniteScroll,
-    syncShellMedia,
-    adoptSearch,
-    shellSearchHost,
-    adoptThemeToggle,
-    adoptUserCard,
-    findRouteOutlet,
-    canvasMountProfile,
-    canvasSurface,
-    canvasSyncSiteSidebar,
-  } = hooks
   let mountedUiMode = null
   let pendingUiModeScroll = null
   let cloudflareChallengeObserver = null
   let uiModeResizeBound = false
   let uiModeWideSnapshot = null
   let refreshTimer = 0
-
+  let pluginSyncQueued = false
   function onUiModeResize() {
-    const wide = asideWide()
+    const wide = h.asideWide()
     if (wide === uiModeWideSnapshot) return
     uiModeWideSnapshot = wide
     scheduleRefresh(false)
   }
-
   function bindUiModeResize() {
     if (uiModeResizeBound) return
     uiModeResizeBound = true
-    uiModeWideSnapshot = asideWide()
+    uiModeWideSnapshot = h.asideWide()
     window.addEventListener('resize', onUiModeResize)
   }
-
   function unbindUiModeResize() {
     if (!uiModeResizeBound) return
     window.removeEventListener('resize', onUiModeResize)
     uiModeResizeBound = false
     uiModeWideSnapshot = null
   }
-
   function bindCloudflareChallengeWatch() {
-    if (cloudflareChallengeObserver || typeof MutationObserver !== 'function') return
-    const root = document.documentElement
-    if (!root) return
+    if (cloudflareChallengeObserver || typeof MutationObserver !== 'function' || !document.documentElement) return
     cloudflareChallengeObserver = new MutationObserver(() => scheduleRefresh(false))
-    cloudflareChallengeObserver.observe(root, {
-      attributes: true,
-      attributeFilter: [challengeAttr],
-    })
+    cloudflareChallengeObserver.observe(document.documentElement, { attributes: true, attributeFilter: [challengeAttr] })
   }
-
-  function unbindCloudflareChallengeWatch() {
-    cloudflareChallengeObserver?.disconnect?.()
-    cloudflareChallengeObserver = null
-  }
-
   function unmountShellLayer({ preserveBootStyle = false } = {}) {
-    clearSpaTransaction()
-    clearNativeRouteEnhancements()
+    spaController.clear()
+    h.clearNativeRouteEnhancements()
     timelineController.cancelPending()
-    clearSpaRouteChromeHold()
+    spaController.clearChrome()
     delete document.documentElement.dataset.lsbRoutePhase
-    unbindWindow()
-    unbindWindowInteractions()
-    unbindAsideResize()
-    stopOnlineWatch()
-    stopExtrasWatch()
-    destroyAsideViews()
-    unmountCanvas()
-    unmountShellWindows()
-    mediaController.reset()
-    restoreAsideCards()
-    restoreAsidePersistentCards()
-    restoreUserCard()
-    restoreTopExtras()
-    restoreThemeToggle()
-    restoreSearch()
+    h.unbindWindow(); h.unbindWindowInteractions(); h.unbindAsideResize()
+    h.stopOnlineWatch(); h.stopExtrasWatch(); h.destroyAsideViews()
+    h.unmountCanvas(); h.unmountShellWindows(); mediaController.reset()
+    h.restoreAsideCards(); h.restoreAsidePersistentCards(); h.restoreUserCard()
+    h.restoreTopExtras(); h.restoreThemeToggle(); h.restoreSearch()
     document.getElementById('lsb-shell')?.remove()
-    markNative(false)
-
+    h.markNative(false)
     const root = document.documentElement
     root.removeAttribute('data-lsb-shell-mode')
+    root.removeAttribute('data-lsb-navigation')
     root.classList.remove(
       'lsb-skin-shell-on', 'lsb-skin-shell-home', 'lsb-skin-shell-topic', 'lsb-skin-shell-user', 'lsb-skin-shell-windowed',
       'lsb-skin-glass-on', 'lsb-skin-video-on', 'lsb-skin-image-on', 'lsb-canvas-mode',
       'lsb-canvas-reduced-motion', 'lsb-canvas-reduced-transparency',
-      'lsb-canvas-boot', 'lsb-shell-boot',
+      'lsb-canvas-boot', 'lsb-shell-boot', 'lsb-canvas-navigating',
+      'lsb-canvas-page-home', 'lsb-canvas-page-forum', 'lsb-canvas-page-topic', 'lsb-canvas-page-user', 'lsb-canvas-page-settings', 'lsb-canvas-page-page',
     )
-    for (const name of ['home', 'forum', 'topic', 'user', 'settings', 'page']) root.classList.remove(`lsb-canvas-page-${name}`)
     for (const prop of shellTokenProps) root.style.removeProperty(prop)
     shellTokenProps.clear()
     root.style.removeProperty('--lsb-shell-font-family')
@@ -130,136 +67,135 @@ export function createSkinRuntimeController({
     document.getElementById('lsb-shell-boot-frame')?.remove()
     mountedUiMode = null
   }
-
   function teardownShell() {
-    window.clearTimeout(refreshTimer)
-    refreshTimer = 0
+    window.clearTimeout(refreshTimer); refreshTimer = 0
     unbindUiModeResize()
-    unbindCloudflareChallengeWatch()
-    unbindSpa()
-    unbindHomeInfiniteScroll()
+    cloudflareChallengeObserver?.disconnect?.(); cloudflareChallengeObserver = null
+    spaController.unbind()
+    h.unbindHomeInfiniteScroll()
     onlineController.stop()
     unmountShellLayer()
     viewCacheController.clear()
     spaController.resetView()
   }
-
   function refreshShell() {
     refreshTimer = 0
+    const restoreScroll = (pos) => { if (pos) h.scrollCurrentRootTo(pos.x, pos.y) }
     if (!configController.config.shell) {
-      const scrollPosition = pendingUiModeScroll
-      pendingUiModeScroll = null
-      teardownShell()
-      if (scrollPosition) scrollCurrentRootTo(scrollPosition.x, scrollPosition.y)
+      const pos = pendingUiModeScroll; pendingUiModeScroll = null
+      teardownShell(); h.restyle(); restoreScroll(pos)
       return
     }
-
     bindCloudflareChallengeWatch()
     if (isChallengeDocument(document)) {
-      const scrollPosition = pendingUiModeScroll
-      pendingUiModeScroll = null
-      unbindUiModeResize()
-      unbindSpa()
-      unbindHomeInfiniteScroll()
-      onlineController.stop()
-      unmountShellLayer({ preserveBootStyle: true })
-      if (scrollPosition) scrollCurrentRootTo(scrollPosition.x, scrollPosition.y)
+      const pos = pendingUiModeScroll; pendingUiModeScroll = null
+      unbindUiModeResize(); spaController.unbind(); h.unbindHomeInfiniteScroll(); onlineController.stop()
+      unmountShellLayer({ preserveBootStyle: true }); restoreScroll(pos)
       return
     }
-
     bindUiModeResize()
     const mode = effectiveUiMode()
-    const targetMode = mode === 'ios27' || asideWide() ? mode : null
+    const targetMode = mode === 'ios27' || h.asideWide() ? mode : null
     const modeChanged = mountedUiMode !== targetMode
-    const scrollPosition = pendingUiModeScroll || (modeChanged
-      ? { x: currentScrollX(), y: currentScrollY() }
-      : null)
+    const pos = pendingUiModeScroll || (modeChanged ? { x: h.currentScrollX(), y: h.currentScrollY() } : null)
     pendingUiModeScroll = null
-    const hadLayer = mountedUiMode !== null || !!document.getElementById('lsb-shell')
-    if (modeChanged && hadLayer) unmountShellLayer()
-
+    if (modeChanged && (mountedUiMode !== null || !!document.getElementById('lsb-shell'))) unmountShellLayer()
     if (!targetMode) {
-      unbindHomeInfiniteScroll()
-      restyle()
-      refreshNativeRouteEnhancements()
-      bindSpa()
-      if (scrollPosition) scrollCurrentRootTo(scrollPosition.x, scrollPosition.y)
+      h.unbindHomeInfiniteScroll(); h.restyle(); h.refreshNativeRouteEnhancements(); spaController.bind(); restoreScroll(pos)
       return
     }
-
-    restyle()
-    markNative(true)
-    bindAsideResize()
+    h.restyle(); h.markNative(true); h.bindAsideResize()
     try {
-      const mounted = targetMode === 'ios27' ? mountCanvas() : fillShell()
+      const mounted = targetMode === 'ios27' ? h.mountCanvas({ nativeMarked: true }) : h.fillShell({ skipPostSync: true })
       if (!(mounted instanceof Element)) throw new Error(`${targetMode} shell did not mount`)
       mountedUiMode = targetMode
-      // Canvas mounting also needs to bind the initial homepage scroll root;
-      // waiting for a later route refresh leaves the first page inert.
-      syncHomeInfiniteScroll()
-      refreshNativeRouteEnhancements()
-      bindSpa()
-      syncShellMedia()
-      if (scrollPosition) scrollCurrentRootTo(scrollPosition.x, scrollPosition.y)
+      h.syncHomeInfiniteScroll(); h.refreshNativeRouteEnhancements(); spaController.bind(); h.syncShellMedia()
+      restoreScroll(pos)
     } catch (error) {
-      unbindHomeInfiniteScroll()
-      unmountShellLayer()
-      bindSpa()
-      if (scrollPosition) scrollCurrentRootTo(scrollPosition.x, scrollPosition.y)
-      if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-        console.warn('[LSB skin] shell mount failed; restored native page', error)
-      }
+      h.unbindHomeInfiniteScroll(); unmountShellLayer(); spaController.bind(); restoreScroll(pos)
+      console?.warn?.('[LSB skin] shell mount failed; restored native page', error)
     }
   }
-
   function scheduleRefresh(fromRoute) {
     if (fromRoute && spaController.filled) return
     window.clearTimeout(refreshTimer)
     refreshTimer = window.setTimeout(refreshShell, 50)
   }
-
-  function applyAll() {
-    restyle()
-    refreshShell()
+  function schedulePluginSync() {
+    if (!configController.config.shell) return
+    const shell = document.getElementById('lsb-shell')
+    if (!shell?.isConnected || mountedUiMode === null) { scheduleRefresh(false); return }
+    if (pluginSyncQueued) return
+    pluginSyncQueued = true
+    const run = () => {
+      pluginSyncQueued = false
+      if (!configController.config.shell) return
+      const curShell = document.getElementById('lsb-shell')
+      if (!curShell?.isConnected || mountedUiMode === null) return
+      if (mountedUiMode === 'legacy') {
+        h.syncLegacyTools?.()
+        h.syncAsideViews?.(curShell)
+      } else if (mountedUiMode === 'ios27') {
+        if (canvasHostController.activeSheet === 'plugin-features-sheet' || canvasHostController.activeSheet === 'plugin-settings-sheet') {
+          scheduleRefresh(false)
+        }
+      }
+    }
+    if (typeof window.queueMicrotask === 'function') window.queueMicrotask(run)
+    else Promise.resolve().then(run)
   }
-
   function onConfigChanged() {
-    const previousMode = effectiveUiMode()
-    const previousShell = configController.config.shell
-    const scrollPosition = { x: currentScrollX(), y: currentScrollY() }
+    const prevMode = effectiveUiMode()
+    const prevShell = configController.config.shell
+    const pos = { x: h.currentScrollX(), y: h.currentScrollY() }
     configController.reload()
-    if (effectiveUiMode() !== previousMode || configController.config.shell !== previousShell) pendingUiModeScroll = scrollPosition
+    const nextMode = effectiveUiMode()
+    const nextShell = !!configController.config.shell
+    const modeChanged = nextMode !== prevMode || nextShell !== prevShell
+    if (modeChanged) pendingUiModeScroll = pos
     readCanvasState()
-    applyAll()
+    const targetMode = nextShell ? (nextMode === 'ios27' || h.asideWide() ? nextMode : null) : null
+    if (!modeChanged && nextShell && targetMode !== null && mountedUiMode === targetMode && document.getElementById('lsb-shell')?.isConnected && !isChallengeDocument(document)) {
+      h.restyle()
+      if (targetMode === 'ios27') h.canvasSyncAppearance?.()
+      else h.syncLegacyTools?.()
+      spaController.bind(); h.syncShellMedia()
+    } else refreshShell()
     getSettingsController().syncMenu()
   }
-
   function onNativeNode() {
     if (!configController.config.shell) return
-    adoptSearch(shellSearchHost())
-    adoptThemeToggle(document.querySelector('[data-lsb-shell-theme]'))
-    adoptUserCard(document.querySelector('[data-lsb-shell-me]'))
+    const shell = document.getElementById('lsb-shell')
+    if (!shell) return
+    h.markNative(true)
+    h.adoptSearch(h.shellSearchHost())
+    h.adoptThemeToggle(shell.querySelector('[data-lsb-shell-theme]'))
+    h.adoptUserCard(shell.querySelector('[data-lsb-shell-me]'))
     if (mountedUiMode === 'ios27') {
-      const outlet = findRouteOutlet()
-      canvasMountProfile(outlet)
-      const site = canvasSurface('site-card')
-      if (canvasHostController.activeSheet === 'site-card' || site?.dataset.surfaceMode === 'rail') canvasSyncSiteSidebar(site)
+      h.canvasMountProfile(h.findRouteOutlet())
+      const site = h.canvasSurface('site-card')
+      if (canvasHostController.activeSheet === 'site-card' || site?.dataset.surfaceMode === 'rail') h.canvasSyncSiteSidebar(site)
+    } else if (mountedUiMode === 'legacy') {
+      h.adoptAsideCards?.(shell.querySelector('[data-lsb-shell-site]'))
+      h.watchOnlineCard?.()
     }
   }
-
   function dispose() {
+    h.disposeMarkers?.()
     mediaController.dispose()
     getSettingsController().clearMenu()
     teardownShell()
     const root = document.documentElement
-    for (const c of [...root.classList].filter((x) => x.startsWith('lsb-skin-'))) root.classList.remove(c)
+    for (const c of [...root.classList]) if (c.startsWith('lsb-skin-')) root.classList.remove(c)
     document.getElementById('lsb-skin-style')?.remove()
   }
-
-  function cancelRefresh() {
-    window.clearTimeout(refreshTimer)
-    refreshTimer = 0
+  return {
+    applyAll: refreshShell,
+    scheduleRefresh,
+    schedulePluginSync,
+    cancelRefresh() { window.clearTimeout(refreshTimer); refreshTimer = 0 },
+    onConfigChanged,
+    onNativeNode,
+    dispose,
   }
-
-  return { applyAll, scheduleRefresh, cancelRefresh, onConfigChanged, onNativeNode, dispose }
 }

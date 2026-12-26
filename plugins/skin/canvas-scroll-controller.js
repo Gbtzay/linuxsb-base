@@ -4,61 +4,86 @@ export function createSkinCanvasScrollController({
   syncScrollBridge, updateProfileScroll, applyPageClass, applySurfaceModes,
 }) {
   const { Element } = window
-  let canvasScrollBound = false
-  let canvasScrollLast = 0
-  let canvasScrollRaf = 0
-  let canvasScrollHandler = null
-  let canvasResizeHandler = null
-  let canvasScrollTarget = null
-
+  let canvasScrollBound = false, canvasScrollLast = 0, canvasScrollRaf = 0
+  let canvasScrollHandler = null, canvasResizeHandler = null, canvasScrollTarget = null
+  const canvasScrollY = () => canvasScrollTarget instanceof Element ? Number(canvasScrollTarget.scrollTop || 0)
+    : Number(window.scrollY || document.documentElement?.scrollTop || 0)
   function canvasScrollSync() {
     canvasScrollRaf = 0
-    const y = canvasScrollY()
-    const status = getSurface('top-status')
+    const y = canvasScrollY(), status = getSurface('top-status')
     if (!status) return
     const previous = canvasScrollLast
-    const down = y > previous + 2
-    const up = y < previous - 2
     canvasScrollLast = y
-    if (down || up) status.dataset.compact = down && y > 48 ? 'true' : 'false'
+    if (y > previous + 4 || y < previous - 4 || y <= 48) {
+      const nextCompact = y > previous + 4 && y > 56 ? 'true' : 'false'
+      if (status.dataset.compact !== nextCompact) status.dataset.compact = nextCompact
+    }
     updateProfileScroll(y, previous)
   }
-
-  function canvasHomeScrollRoot() {
-    const root = document.documentElement
-    const canvasMode = root.classList.contains('lsb-canvas-mode')
-    if (!root.classList.contains('lsb-skin-shell-on')) return null
-    if (!root.classList.contains('lsb-skin-shell-home')) return null
-    if (canvasMode) {
-      if (!root.classList.contains('lsb-canvas-page-home')) return null
-      if (getViewport().width < 700) return null
-    } else if (!isAsideWide()) {
-      return null
+  function findNonDescending(root, className) {
+    let found = null
+    const walk = (el) => {
+      if (found) return
+      const tag = el.tagName
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG' || tag === 'svg') return
+      if (tag === 'UL' && el.classList.contains('post-list')) return
+      if (tag === 'LI' && el.classList.contains('post-item')) return
+      if (el.classList.contains(className)) { found = el; return }
+      for (let c = el.firstElementChild; c; c = c.nextElementSibling) walk(c)
     }
-    const panel = canvasMode
-      ? document.querySelector('.lsb-canvas-content-root > .home-shell .main-panel')
-      : document.querySelector('body > main.wrap .home-shell .main-panel')
-    return panel instanceof Element ? panel : null
+    for (let c = root.firstElementChild; c && !found; c = c.nextElementSibling) walk(c)
+    return found
   }
-
-  function canvasScrollRoot() {
-    return canvasHomeScrollRoot() || (getContentScroller() instanceof Element ? getContentScroller() : null)
+  function findMainPanel(container) {
+    for (let child = container.firstElementChild; child; child = child.nextElementSibling) {
+      if (child.classList.contains('home-shell')) {
+        const mp = findNonDescending(child, 'main-panel')
+        if (mp instanceof Element) return mp
+      } else if (child.classList.contains('forum-enhancements-page-content')) {
+        const mp = findMainPanel(child)
+        if (mp) return mp
+      }
+    }
+    return null
   }
-
+  function canvasPanelScrollRoot() {
+    const root = document.documentElement, cl = root.classList
+    const canvasMode = cl.contains('lsb-canvas-mode')
+    if (!cl.contains('lsb-skin-shell-on')) return null
+    const home = cl.contains('lsb-skin-shell-home'), topic = cl.contains('lsb-skin-shell-topic')
+    if (!home && !topic) return null
+    if (canvasMode) {
+      if (!cl.contains(home ? 'lsb-canvas-page-home' : 'lsb-canvas-page-topic') || getViewport().width < 700) return null
+      for (let child = document.body?.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.classList.contains('lsb-canvas-content-root')) {
+          const mp = findMainPanel(child)
+          if (mp) return mp
+        }
+      }
+      const cr = document.body ? findNonDescending(document.body, 'lsb-canvas-content-root') : null
+      return cr ? findMainPanel(cr) : null
+    }
+    if (!isAsideWide()) return null
+    for (let child = document.body?.firstElementChild; child; child = child.nextElementSibling) {
+      if (child.tagName === 'MAIN' && child.classList.contains('wrap')) {
+        const hs = findNonDescending(child, 'home-shell')
+        const mp = hs ? findNonDescending(hs, 'main-panel') : null
+        if (mp instanceof Element) return mp
+      }
+    }
+    return null
+  }
+  const canvasHomeScrollRoot = () => document.documentElement.classList.contains('lsb-skin-shell-home') ? canvasPanelScrollRoot() : null
+  const canvasScrollRoot = () => canvasPanelScrollRoot() || (getContentScroller() instanceof Element ? getContentScroller() : null)
   function canvasSyncScrollTarget() {
     const next = canvasScrollRoot()
     syncScrollBridge(next)
     if (next === canvasScrollTarget) return
-    const previousTarget = canvasScrollTarget
-    const carryX = !(previousTarget instanceof Element) && next instanceof Element
-      ? Number(window.scrollX || document.documentElement?.scrollLeft || 0)
-      : 0
-    const carryY = !(previousTarget instanceof Element) && next instanceof Element
-      ? Number(window.scrollY || document.documentElement?.scrollTop || 0)
-      : 0
-    if (previousTarget instanceof Element && canvasScrollHandler) {
-      previousTarget.removeEventListener('scroll', canvasScrollHandler)
-    }
+    const prev = canvasScrollTarget
+    const carry = !(prev instanceof Element) && next instanceof Element
+    const carryX = carry ? Number(window.scrollX || document.documentElement?.scrollLeft || 0) : 0
+    const carryY = carry ? Number(window.scrollY || document.documentElement?.scrollTop || 0) : 0
+    if (prev instanceof Element && canvasScrollHandler) prev.removeEventListener('scroll', canvasScrollHandler)
     canvasScrollTarget = next
     if (canvasScrollTarget instanceof Element) {
       if (carryX > 0 && Number(canvasScrollTarget.scrollLeft || 0) === 0) canvasScrollTarget.scrollLeft = carryX
@@ -67,54 +92,32 @@ export function createSkinCanvasScrollController({
     }
     canvasScrollLast = canvasScrollY()
   }
-
-  function canvasScrollY() {
-    if (canvasScrollTarget instanceof Element) return Number(canvasScrollTarget.scrollTop || 0)
-    return Number(window.scrollY || document.documentElement?.scrollTop || 0)
-  }
-
   function canvasScheduleScroll() {
-    if (canvasScrollRaf) return
-    const raf = window.requestAnimationFrame || ((fn) => window.setTimeout(fn, 0))
-    canvasScrollRaf = raf(canvasScrollSync)
+    if (!canvasScrollRaf) canvasScrollRaf = (window.requestAnimationFrame || ((fn) => window.setTimeout(fn, 0)))(canvasScrollSync)
   }
-
   function canvasBindWindow() {
     if (canvasScrollBound) return
     canvasScrollBound = true
     canvasScrollHandler = canvasScheduleScroll
-    canvasResizeHandler = () => {
-      applyPageClass()
-      applySurfaceModes()
-      canvasScheduleScroll()
-    }
+    canvasResizeHandler = () => { applyPageClass(); applySurfaceModes(); canvasScheduleScroll() }
     window.addEventListener('scroll', canvasScrollHandler, { passive: true })
     window.addEventListener('resize', canvasResizeHandler)
     canvasSyncScrollTarget()
     canvasScrollLast = canvasScrollY()
     updateProfileScroll(canvasScrollLast, canvasScrollLast)
   }
-
   function canvasUnbindWindow() {
     if (!canvasScrollBound) return
     canvasScrollBound = false
     if (canvasScrollHandler) window.removeEventListener('scroll', canvasScrollHandler)
     if (canvasResizeHandler) window.removeEventListener('resize', canvasResizeHandler)
     canvasScrollTarget?.removeEventListener('scroll', canvasScrollHandler)
-    canvasScrollHandler = null
-    canvasResizeHandler = null
-    canvasScrollTarget = null
-    if (canvasScrollRaf) {
-      const cancel = window.cancelAnimationFrame || window.clearTimeout
-      cancel(canvasScrollRaf)
-      canvasScrollRaf = 0
-    }
+    canvasScrollHandler = canvasResizeHandler = canvasScrollTarget = null
+    if (canvasScrollRaf) { (window.cancelAnimationFrame || window.clearTimeout)(canvasScrollRaf); canvasScrollRaf = 0 }
   }
-
   return {
-    homeRoot: canvasHomeScrollRoot, syncTarget: canvasSyncScrollTarget,
+    homeRoot: canvasHomeScrollRoot, root: canvasScrollRoot, syncTarget: canvasSyncScrollTarget,
     schedule: canvasScheduleScroll, bind: canvasBindWindow, unbind: canvasUnbindWindow,
-    get bound() { return canvasScrollBound },
-    get target() { return canvasScrollTarget },
+    get bound() { return canvasScrollBound }, get target() { return canvasScrollTarget },
   }
 }

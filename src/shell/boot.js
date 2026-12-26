@@ -1,275 +1,237 @@
-/**
- * 氢壳首屏占位：基座 @run-at document-start 时立刻建立中性的单画布状态。
- * 避免整页进帖时正文先出来、铬要等皮肤 setup（还要扫楼）才出现。
- *
- * frame 只保留一个 canvas 节点；真壳盖上来时直接复用同一层。
- */
 import { rawGet } from '../store.js'
 
 export const SHELL_BOOT_STYLE_ID = 'lsb-shell-boot-style'
 export const SHELL_BOOT_CLASS = 'lsb-canvas-boot'
 export const SHELL_BOOT_FRAME_ID = 'lsb-shell-boot-frame'
 export const SHELL_NAVIGATING_CLASS = 'lsb-canvas-navigating'
-const CLOUDFLARE_CHALLENGE_ATTR = 'data-lsb-cloudflare-challenge'
-const CLOUDFLARE_CHALLENGE_OBSERVER_KEY = '__lsbCloudflareChallengeObserver'
-const CLOUDFLARE_CHALLENGE_MARKERS = '#challenge-stage, #challenge-form, #challenge-running, #cf-challenge-running, .cf-browser-verification, [data-cf-challenge]'
-const CLOUDFLARE_TITLE_COPY = /(?:just a moment|attention required|checking your browser|checking if (?:the )?site connection is secure)/i
-const CLOUDFLARE_BODY_COPY = /(?:checking your browser|verify (?:that )?you are human|enable javascript and cookies to continue|performing (?:a )?security (?:check|verification)|complete (?:the )?security check|请完成.{0,12}验证|请进行.{0,12}验证|正在验证|人机验证)/i
-const SHELL_NAVIGATING_ATTR = 'data-lsb-navigation'
-const NAVIGATION_GUARD_KEY = '__lsbShellNavigationGuard'
+const CF_ATTR = 'data-lsb-cloudflare-challenge'
+const CF_OBS_KEY = '__lsbCloudflareChallengeObserver'
+const CF_DATA_KEY = '__lsbCloudflareDataCfIndex'
+const CF_TITLE = /(?:just a moment|attention required|checking your browser|checking if (?:the )?site connection is secure)/i
+const CF_BODY = /(?:checking your browser|verify (?:that )?you are human|enable javascript and cookies to continue|performing (?:a )?security (?:check|verification)|complete (?:the )?security check|请完成.{0,12}验证|请进行.{0,12}验证|正在验证|人机验证)/i
+const NAV_ATTR = 'data-lsb-navigation'
+const NAV_GUARD_KEY = '__lsbShellNavigationGuard'
 
 const BOOT_CSS = `
-html.lsb-canvas-boot{
-  background:var(--bg,#f4f5f7);
-}
+html.lsb-canvas-boot{background:var(--bg,#f4f5f7)}
 #lsb-shell-boot-frame{pointer-events:none}
-#lsb-shell-boot-frame > [data-boot="canvas"]{
-  position:fixed;inset:0;z-index:7990;
-  background:var(--bg,#f4f5f7);
-}
-html.lsb-canvas-boot .forum-enhancements-left-fixed{display:none!important}
-html.lsb-canvas-boot > body > .top,
-html.lsb-canvas-boot .forum-more-region{display:none!important}
-html.lsb-canvas-boot aside.sidebar:not(#mobile-menu-drawer):not(.mobile-menu-drawer){display:none!important}
-html.lsb-canvas-boot .forum-layout.forum-layout-has-sidebar{
-  display:block!important;grid-template-columns:1fr!important;
-}
-html.lsb-canvas-boot main.wrap{
-  max-width:none!important;margin-left:0!important;margin-right:0!important;width:auto!important;
-}
-html.lsb-canvas-boot .lsb-launcher{display:none!important}
-html.lsb-canvas-navigating .forum-enhancements-left-fixed{display:none!important}
-html.lsb-canvas-navigating > body > .top,
-html.lsb-canvas-navigating .forum-more-region{display:none!important}
-html.lsb-canvas-navigating aside.sidebar:not(#mobile-menu-drawer):not(.mobile-menu-drawer){display:none!important}
-html.lsb-canvas-navigating .lsb-launcher{display:none!important}
+#lsb-shell-boot-frame > [data-boot="canvas"]{position:fixed;inset:0;z-index:7990;background:var(--bg,#f4f5f7)}
+html.lsb-canvas-boot .forum-enhancements-left-fixed,html.lsb-canvas-boot > body > .top,html.lsb-canvas-boot .forum-more-region,html.lsb-canvas-boot aside.sidebar:not(#mobile-menu-drawer):not(.mobile-menu-drawer),html.lsb-canvas-boot .lsb-launcher{display:none!important}
+html.lsb-canvas-boot .forum-layout.forum-layout-has-sidebar{display:block!important;grid-template-columns:1fr!important}
+html.lsb-canvas-boot main.wrap{max-width:none!important;margin-left:0!important;margin-right:0!important;width:auto!important}
+html.lsb-canvas-navigating .forum-enhancements-left-fixed,html.lsb-canvas-navigating > body > .top,html.lsb-canvas-navigating .forum-more-region,html.lsb-canvas-navigating aside.sidebar:not(#mobile-menu-drawer):not(.mobile-menu-drawer),html.lsb-canvas-navigating .lsb-launcher{display:none!important}
 `
 
-function bootVideoCss() {
-  const cfg = rawGet('lsb_base:skin:__config') || {}
-  const url = String(cfg.backgroundVideoUrl || '').trim()
-  if (cfg.backgroundVideoEnabled !== true || !/^https:\/\//i.test(url)) return ''
-  try {
-    if (new URL(url).protocol !== 'https:') return ''
-  } catch {
-    return ''
-  }
+function bootVideoCss(cfg) {
+  const conf = cfg || rawGet('lsb_base:skin:__config') || {}
+  const url = String(conf.backgroundVideoUrl || '').trim()
+  if (conf.backgroundVideoEnabled !== true || !/^https:\/\//i.test(url)) return ''
+  try { if (new URL(url).protocol !== 'https:') return '' } catch { return '' }
   return `\nhtml.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-size:cover;background-position:center;background-attachment:fixed}`
 }
 
 function isVisibleChallengeCopy(node, doc) {
   const view = doc.defaultView
-  for (let current = node; current?.nodeType === 1; current = current.parentElement) {
-    if (current.hidden || current.getAttribute?.('aria-hidden') === 'true') return false
-    const style = view?.getComputedStyle?.(current)
-    if (style && (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || style.opacity === '0')) return false
-    if (current === doc.body || !current.parentElement) break
+  for (let cur = node; cur?.nodeType === 1; cur = cur.parentElement) {
+    if (cur.hidden || cur.getAttribute?.('aria-hidden') === 'true') return false
+    const st = view?.getComputedStyle?.(cur)
+    if (st && (st.display === 'none' || st.visibility === 'hidden' || st.visibility === 'collapse' || st.opacity === '0')) return false
+    if (cur === doc.body || !cur.parentElement) break
   }
   return true
 }
 
+function scanCfSubtree(root, set, verSet) {
+  const stack = [root]
+  while (stack.length) {
+    const cur = stack.pop()
+    if (cur.hasAttributes?.()) {
+      if (cur.hasAttribute('data-cf-challenge')) set.add(cur)
+      if (cur.classList?.contains('cf-browser-verification')) verSet.add(cur)
+    }
+    for (let c = cur.firstElementChild; c; c = c.nextElementSibling) stack.push(c)
+  }
+}
+
+function applyDataCfRecords(state, records) {
+  const { set, verSet } = state
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i]
+    if (rec.type === 'attributes') {
+      if (rec.attributeName === 'data-cf-challenge') {
+        if (rec.target.hasAttribute('data-cf-challenge')) set.add(rec.target); else set.delete(rec.target)
+      } else if (rec.attributeName === 'class') {
+        if (rec.target.classList?.contains('cf-browser-verification')) verSet.add(rec.target); else verSet.delete(rec.target)
+      }
+      continue
+    }
+    if (rec.type === 'childList') {
+      const next = records[i + 1]
+      if (rec.removedNodes.length === 1 && rec.addedNodes.length === 0 && next?.type === 'childList'
+        && next.addedNodes.length === 1 && next.removedNodes.length === 0 && rec.removedNodes[0] === next.addedNodes[0]) { i++; continue }
+      if (rec.removedNodes.length > 0) {
+        for (const el of set) if (!el.isConnected) set.delete(el)
+        for (const el of verSet) if (!el.isConnected) verSet.delete(el)
+      }
+      for (const node of rec.addedNodes) {
+        if (node.nodeType === 1 && node.id !== 'lsb-shell' && node.id !== SHELL_BOOT_FRAME_ID) scanCfSubtree(node, set, verSet)
+      }
+    }
+  }
+}
+
+function hasDynamicChallengeMarker(doc) {
+  let state = doc[CF_DATA_KEY]
+  if (!state) {
+    const Observer = doc.defaultView?.MutationObserver
+    if (!doc.documentElement || typeof Observer !== 'function') {
+      return (doc.getElementsByClassName?.('cf-browser-verification')?.length > 0) || !!doc.querySelector?.('[data-cf-challenge]')
+    }
+    const set = new Set(), verSet = new Set()
+    scanCfSubtree(doc.documentElement, set, verSet)
+    state = { set, verSet, observer: null }
+    state.observer = new Observer((records) => applyDataCfRecords(state, records))
+    state.observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-cf-challenge', 'class'] })
+    doc[CF_DATA_KEY] = state
+    return set.size > 0 || verSet.size > 0
+  }
+  const pending = state.observer.takeRecords()
+  if (pending.length) applyDataCfRecords(state, pending)
+  return state.set.size > 0 || state.verSet.size > 0
+}
+
+function hasChallengeMarker(doc) {
+  if (!doc) return false
+  if (doc.getElementById?.('challenge-stage') || doc.getElementById?.('challenge-form') || doc.getElementById?.('challenge-running') || doc.getElementById?.('cf-challenge-running')) return true
+  return hasDynamicChallengeMarker(doc)
+}
+
 function isCloudflareChallengePage(doc) {
-  if (!doc?.querySelector?.(CLOUDFLARE_CHALLENGE_MARKERS)) return false
-  if (CLOUDFLARE_TITLE_COPY.test(String(doc.title || ''))) return true
-  const copyNodes = doc.querySelectorAll('h1, h2, h3, p, [role="heading"], #challenge-error-text, #challenge-body-text, [data-cf-challenge-message]')
-  for (const node of copyNodes) {
-    if (isVisibleChallengeCopy(node, doc) && CLOUDFLARE_BODY_COPY.test(node.textContent || '')) return true
+  if (!hasChallengeMarker(doc)) return false
+  if (CF_TITLE.test(String(doc.title || ''))) return true
+  for (const node of doc.querySelectorAll('h1, h2, h3, p, [role="heading"], #challenge-error-text, #challenge-body-text, [data-cf-challenge-message]')) {
+    if (isVisibleChallengeCopy(node, doc) && CF_BODY.test(node.textContent || '')) return true
   }
   return false
 }
 
+function readBootConfig() {
+  if (rawGet('lsb_base:__core:disabled:skin') === true) return null
+  const cfg = rawGet('lsb_base:skin:__config')
+  return cfg && cfg.shell !== false && cfg.uiMode === 'ios27' ? cfg : null
+}
+
+function ensureBootStyle(doc, cfg = null) {
+  const root = doc.documentElement
+  if (!root) return null
+  let style = doc.getElementById(SHELL_BOOT_STYLE_ID)
+  if (!style) {
+    style = doc.createElement('style'); style.id = SHELL_BOOT_STYLE_ID
+    const parent = doc.head || root
+    parent.insertBefore(style, parent.firstChild)
+  }
+  const content = BOOT_CSS + bootVideoCss(cfg)
+  if (style.textContent !== content) style.textContent = content
+  return style
+}
+
 function releaseBootVisualsForChallenge(doc) {
   ensureBootStyle(doc)
-  const root = doc.documentElement
-  if (root?.classList.contains(SHELL_BOOT_CLASS)) root.classList.remove(SHELL_BOOT_CLASS)
-  const frame = doc.getElementById(SHELL_BOOT_FRAME_ID)
-  if (frame) frame.remove()
+  doc.documentElement?.classList.remove(SHELL_BOOT_CLASS)
+  doc.getElementById(SHELL_BOOT_FRAME_ID)?.remove()
 }
 
 function bindCloudflareChallengeObserver(doc) {
-  if (!doc?.documentElement || doc[CLOUDFLARE_CHALLENGE_OBSERVER_KEY]) return
+  if (!doc?.documentElement || doc[CF_OBS_KEY]) return
   const Observer = doc.defaultView?.MutationObserver
   if (typeof Observer !== 'function') return
-  const observer = new Observer(() => {
-    if (!shouldShellBoot()) return
-    const root = doc.documentElement
-    const wasChallenge = root.getAttribute(CLOUDFLARE_CHALLENGE_ATTR) === 'true'
+  const observer = new Observer((records) => {
+    const root = doc.documentElement, was = root.getAttribute(CF_ATTR) === 'true'
+    if (!was) {
+      const relevant = records.some((r) => (r.type === 'childList' && r.addedNodes.length > 0) || (r.type === 'attributes' && ['id', 'class', 'data-cf-challenge'].includes(r.attributeName)))
+      if (!relevant || !hasChallengeMarker(doc)) return
+    }
+    if (!readBootConfig()) return
     if (isCloudflareChallengePage(doc)) {
-      if (!wasChallenge) root.setAttribute(CLOUDFLARE_CHALLENGE_ATTR, 'true')
+      if (!was) root.setAttribute(CF_ATTR, 'true')
       releaseBootVisualsForChallenge(doc)
       return
     }
-    if (wasChallenge) {
-      root.removeAttribute(CLOUDFLARE_CHALLENGE_ATTR)
-      applyShellBoot(doc)
-    }
+    if (was) { root.removeAttribute(CF_ATTR); applyShellBoot(doc) }
   })
-  observer.observe(doc.documentElement, {
-    childList: true,
-    subtree: true,
-    characterData: true,
-    attributes: true,
-    attributeFilter: ['id', 'class', 'hidden', 'style', 'aria-hidden', 'data-cf-challenge'],
-  })
-  doc[CLOUDFLARE_CHALLENGE_OBSERVER_KEY] = observer
+  observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['id', 'class', 'hidden', 'style', 'aria-hidden', 'data-cf-challenge'] })
+  doc[CF_OBS_KEY] = observer
 }
 
 function unbindCloudflareChallengeObserver(doc) {
-  const observer = doc?.[CLOUDFLARE_CHALLENGE_OBSERVER_KEY]
-  if (!observer) return
-  observer.disconnect()
-  try { delete doc[CLOUDFLARE_CHALLENGE_OBSERVER_KEY] } catch { /* document may be sealed by the host */ }
-}
-
-function shouldShellBoot() {
-  if (rawGet('lsb_base:__core:disabled:skin') === true) return false
-  const cfg = rawGet('lsb_base:skin:__config')
-  if (cfg && cfg.shell === false) return false
-  if (cfg?.uiMode !== 'ios27') return false
-  return true
-}
-
-function ensureBootFrame(doc) {
-  const root = doc.documentElement
-  if (!root || doc.getElementById(SHELL_BOOT_FRAME_ID)) return
-  const frame = doc.createElement('div')
-  frame.id = SHELL_BOOT_FRAME_ID
-  frame.setAttribute('aria-hidden', 'true')
-  frame.innerHTML = '<div data-boot="canvas"></div>'
-  root.appendChild(frame)
+  if (doc?.[CF_OBS_KEY]) { doc[CF_OBS_KEY].disconnect(); try { delete doc[CF_OBS_KEY] } catch { /* sealed */ } }
+  const dataCf = doc?.[CF_DATA_KEY]
+  if (dataCf) { dataCf.observer?.disconnect(); dataCf.set?.clear(); dataCf.verSet?.clear(); try { delete doc[CF_DATA_KEY] } catch { /* sealed */ } }
 }
 
 function isTopicNavigation(anchor, doc) {
   const ElementCtor = doc.defaultView?.Element
   if (!ElementCtor || !(anchor instanceof ElementCtor)) return false
-  const eventTarget = anchor
-  if (
-    eventTarget.hasAttribute('download')
-    || (eventTarget.target && eventTarget.target !== '_self')
-    || /\bexternal\b/i.test(eventTarget.rel || '')
-    || eventTarget.matches('[data-method], [data-confirm]')
-  ) return false
+  if (anchor.hasAttribute('download') || (anchor.target && anchor.target !== '_self') || /\bexternal\b/i.test(anchor.rel || '') || anchor.matches('[data-method], [data-confirm]')) return false
   const view = doc.defaultView
   let target
-  try {
-    target = new URL(eventTarget.getAttribute('href') || eventTarget.href, view?.location?.href || 'https://linux.sb/')
-  } catch {
-    return false
-  }
-  if (!view?.location || target.origin !== view.location.origin) return false
-  if (!/^\/topic\/\d+(?:\/|$)/.test(target.pathname)) return false
-  return target.href !== view.location.href
-}
-
-function armNavigation(doc) {
-  const root = doc.documentElement
-  if (!root) return
-  root.classList.add(SHELL_NAVIGATING_CLASS)
-  root.setAttribute(SHELL_NAVIGATING_ATTR, 'leaving')
-}
-
-function disarmNavigation(doc) {
-  const root = doc.documentElement
-  if (!root) return
-  root.classList.remove(SHELL_NAVIGATING_CLASS)
-  root.removeAttribute(SHELL_NAVIGATING_ATTR)
+  try { target = new URL(anchor.getAttribute('href') || anchor.href, view?.location?.href || 'https://linux.sb/') } catch { return false }
+  return !!view?.location && target.origin === view.location.origin && /^\/topic\/\d+(?:\/|$)/.test(target.pathname) && target.href !== view.location.href
 }
 
 function bindNavigationGuard(doc) {
-  if (!doc || doc[NAVIGATION_GUARD_KEY]) return
+  if (!doc || doc[NAV_GUARD_KEY]) return
   const onClick = (event) => {
-    if (event.defaultPrevented || event.button !== 0) return
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    const target = event.target
-    const anchor = target?.closest?.('a[href]')
-    if (anchor && isTopicNavigation(anchor, doc)) {
-      armNavigation(doc)
-      const clearIfCancelled = () => {
-        if (event.defaultPrevented) disarmNavigation(doc)
-      }
-      if (typeof queueMicrotask === 'function') queueMicrotask(clearIfCancelled)
-      else Promise.resolve().then(clearIfCancelled)
-    }
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const anchor = event.target?.closest?.('a[href]')
+    if (!anchor || !isTopicNavigation(anchor, doc)) return
+    doc.documentElement?.classList.add(SHELL_NAVIGATING_CLASS)
+    doc.documentElement?.setAttribute(NAV_ATTR, 'leaving')
+    const clear = () => { if (event.defaultPrevented) { doc.documentElement?.classList.remove(SHELL_NAVIGATING_CLASS); doc.documentElement?.removeAttribute(NAV_ATTR) } }
+    if (typeof queueMicrotask === 'function') queueMicrotask(clear); else Promise.resolve().then(clear)
   }
   doc.addEventListener('click', onClick, true)
-  doc[NAVIGATION_GUARD_KEY] = onClick
-}
-
-function unbindNavigationGuard(doc) {
-  const onClick = doc?.[NAVIGATION_GUARD_KEY]
-  if (!onClick) return
-  doc.removeEventListener('click', onClick, true)
-  try { delete doc[NAVIGATION_GUARD_KEY] } catch { /* document may be sealed by a host */ }
-}
-
-function ensureBootStyle(doc) {
-  const root = doc.documentElement
-  if (!root) return null
-  if (!doc.getElementById(SHELL_BOOT_STYLE_ID)) {
-    const el = doc.createElement('style')
-    el.id = SHELL_BOOT_STYLE_ID
-    const parent = doc.head || root
-    parent.insertBefore(el, parent.firstChild)
-  }
-  const style = doc.getElementById(SHELL_BOOT_STYLE_ID)
-  const content = BOOT_CSS + bootVideoCss()
-  if (style && style.textContent !== content) style.textContent = content
-  return style
-}
-
-function clearBootVisuals(doc) {
-  doc.getElementById(SHELL_BOOT_STYLE_ID)?.remove()
-  doc.getElementById(SHELL_BOOT_FRAME_ID)?.remove()
-  doc.documentElement?.classList.remove(SHELL_BOOT_CLASS)
+  doc[NAV_GUARD_KEY] = onClick
 }
 
 export function clearShellBoot(doc = document) {
-  unbindNavigationGuard(doc)
+  if (doc?.[NAV_GUARD_KEY]) { doc.removeEventListener('click', doc[NAV_GUARD_KEY], true); try { delete doc[NAV_GUARD_KEY] } catch { /* sealed */ } }
   unbindCloudflareChallengeObserver(doc)
-  clearBootVisuals(doc)
-  doc.documentElement?.removeAttribute(CLOUDFLARE_CHALLENGE_ATTR)
-  doc.documentElement?.classList.remove(SHELL_NAVIGATING_CLASS)
-  doc.documentElement?.removeAttribute(SHELL_NAVIGATING_ATTR)
+  doc.getElementById(SHELL_BOOT_STYLE_ID)?.remove()
+  doc.getElementById(SHELL_BOOT_FRAME_ID)?.remove()
+  doc.documentElement?.classList.remove(SHELL_BOOT_CLASS, SHELL_NAVIGATING_CLASS)
+  doc.documentElement?.removeAttribute(CF_ATTR)
+  doc.documentElement?.removeAttribute(NAV_ATTR)
 }
 
-/** 按当前存储决定注入或撤掉。幂等，可在 document-start（尚无 body）调用。 */
 export function applyShellBoot(doc = document) {
   const root = doc.documentElement
   if (!root) return
-  if (!shouldShellBoot()) {
-    clearShellBoot(doc)
-    return
-  }
-  bindNavigationGuard(doc)
-  bindCloudflareChallengeObserver(doc)
-  if (isCloudflareChallengePage(doc)) {
-    root.setAttribute(CLOUDFLARE_CHALLENGE_ATTR, 'true')
-    releaseBootVisualsForChallenge(doc)
-    return
-  }
-  root.removeAttribute(CLOUDFLARE_CHALLENGE_ATTR)
-  /* plugin:activated is emitted after skin.setup has mounted the real canvas.
-     Keep the navigation guard, but never recreate the opaque document-start
-     layer after that canvas already owns the page. */
-  const shell = doc.getElementById('lsb-shell')
-  if (shell?.getAttribute('data-lsb-canvas-shell') === 'true') {
+  const cfg = readBootConfig()
+  if (!cfg) { clearShellBoot(doc); return }
+  bindNavigationGuard(doc); bindCloudflareChallengeObserver(doc)
+  if (isCloudflareChallengePage(doc)) { root.setAttribute(CF_ATTR, 'true'); releaseBootVisualsForChallenge(doc); return }
+  root.removeAttribute(CF_ATTR)
+  if (doc.getElementById('lsb-shell')?.getAttribute('data-lsb-canvas-shell') === 'true') {
     root.classList.remove(SHELL_BOOT_CLASS)
     doc.getElementById(SHELL_BOOT_FRAME_ID)?.remove()
-    /* Keep the style sheet: its navigating rules are still used by the
-       document-start guard when the next full-page topic navigation begins. */
-    ensureBootStyle(doc)
+    ensureBootStyle(doc, cfg)
     return
   }
   root.classList.add(SHELL_BOOT_CLASS)
-  ensureBootStyle(doc)
-  ensureBootFrame(doc)
+  ensureBootStyle(doc, cfg)
+  if (!doc.getElementById(SHELL_BOOT_FRAME_ID)) {
+    const frame = doc.createElement('div')
+    frame.id = SHELL_BOOT_FRAME_ID; frame.setAttribute('aria-hidden', 'true'); frame.innerHTML = '<div data-boot="canvas"></div>'
+    root.appendChild(frame)
+  }
 }
 
-/** 皮肤关壳 / 停用时同步撤占位，不依赖皮肤 teardown 是否已升级。 */
 export function watchShellBoot(bus) {
   if (!bus?.on) return
   const sync = () => applyShellBoot()
+  const syncSkin = (p) => { if (!p || !p.id || p.id === 'skin') applyShellBoot() }
   bus.on('config:changed:skin', sync, { owner: '__shell-boot' })
-  bus.on('plugin:disabled', sync, { owner: '__shell-boot' })
-  bus.on('plugin:activated', sync, { owner: '__shell-boot' })
+  bus.on('plugin:disabled', syncSkin, { owner: '__shell-boot' })
+  bus.on('plugin:activated', syncSkin, { owner: '__shell-boot' })
 }

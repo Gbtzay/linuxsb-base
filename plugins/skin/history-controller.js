@@ -1,51 +1,37 @@
 // History state and temporary scroll-anchoring ownership for shell navigation.
 export function createSkinHistoryController({ window, document, getScrollRoot, readScroll, scrollTo }) {
   const history = window.history
-  let index = 0
-  let rollbackIndex = null
-  let bound = false
-  let previousRestoration
-  let ownsRestoration = false
-  let restoreCleanup = null
-
-  function readIndex() {
-    const value = Number(history.state?.lsbShellSpaIndex)
-    return Number.isSafeInteger(value) && value >= 0 ? value : null
+  const positions = new Map()
+  const ANCHOR_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'pagehide']
+  const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'])
+  let index = 0, rollbackIndex = null, bound = false, previousRestoration, ownsRestoration = false, restoreCleanup = null
+  let activeHref = window.location.href, renderedIndex = 0
+  const readIndex = () => {
+    const v = Number(history.state?.lsbShellSpaIndex)
+    return Number.isSafeInteger(v) && v >= 0 ? v : null
   }
-
-  function entryState(url, nextIndex, x, y) {
-    const prior = history.state && typeof history.state === 'object' ? history.state : {}
-    return {
-      ...prior,
-      lsbShellSpa: true,
-      lsbShellSpaIndex: nextIndex,
-      lsbShellSpaUrl: url,
-      lsbScrollX: Number(x) || 0,
-      lsbScrollY: Number(y) || 0,
-    }
-  }
-
+  const entryState = (url, nextIndex, x, y) => ({
+    ...(history.state && typeof history.state === 'object' ? history.state : {}),
+    lsbShellSpa: true, lsbShellSpaIndex: nextIndex, lsbShellSpaUrl: url,
+    lsbScrollX: Number(x) || 0, lsbScrollY: Number(y) || 0,
+  })
   function rememberScroll() {
     const nextIndex = readIndex() ?? index
     const { x, y } = readScroll()
     try {
       history.replaceState(entryState(window.location.href, nextIndex, x, y), '', window.location.href)
-      index = nextIndex
-    } catch { /* history unavailable must not block content navigation */ }
+      index = renderedIndex = nextIndex
+      activeHref = window.location.href
+      positions.delete(index)
+    } catch { /* history unavailable */ }
   }
-
   function bind() {
     if (bound) return
     bound = true
-    try {
-      previousRestoration = history.scrollRestoration
-      history.scrollRestoration = 'manual'
-      ownsRestoration = true
-    } catch { /* unsupported history property */ }
+    try { previousRestoration = history.scrollRestoration; history.scrollRestoration = 'manual'; ownsRestoration = true } catch { /* unsupported */ }
     index = readIndex() ?? 0
     rememberScroll()
   }
-
   function apply(target, mode) {
     if (mode === 'none') return
     const currentIndex = readIndex() ?? index
@@ -54,86 +40,70 @@ export function createSkinHistoryController({ window, document, getScrollRoot, r
       const state = entryState(target.href, nextIndex, 0, 0)
       if (mode === 'replace') history.replaceState(state, '', target.href)
       else history.pushState(state, '', target.href)
-      index = nextIndex
-    } catch { /* content can still render when the address bar cannot be updated */ }
+      for (const key of positions.keys()) if (key === nextIndex || (mode !== 'replace' && key > nextIndex)) positions.delete(key)
+      index = renderedIndex = nextIndex
+      activeHref = target.href
+    } catch { /* address bar update optional */ }
   }
-
   function acceptPop(canLeave) {
     const targetIndex = readIndex()
     if (rollbackIndex !== null) {
       const expected = rollbackIndex
       rollbackIndex = null
-      if (targetIndex === expected) {
-        index = expected
-        return false
-      }
+      if (targetIndex === expected) { index = expected; return false }
     }
     if (!canLeave()) {
       rollbackIndex = index
-      try {
-        history.go(targetIndex === null ? 1 : index - targetIndex)
-      } catch { rollbackIndex = null }
+      try { history.go(targetIndex === null ? 1 : index - targetIndex) } catch { rollbackIndex = null }
       return false
+    }
+    if (targetIndex !== null && targetIndex !== renderedIndex) {
+      positions.delete(renderedIndex)
+      positions.set(renderedIndex, { ...readScroll(), href: activeHref })
+      if (positions.size > 64) positions.delete(positions.keys().next().value)
     }
     if (targetIndex !== null) index = targetIndex
     return true
   }
-
-  function cancelRestore() {
-    restoreCleanup?.()
-  }
-
+  const cancelRestore = () => restoreCleanup?.()
   function protectScrollAnchor() {
-    const root = getScrollRoot() || document.scrollingElement || document.documentElement
-    if (!root?.style) return
-    const style = root.style
-    const prior = style.getPropertyValue('overflow-anchor')
-    const priority = style.getPropertyPriority('overflow-anchor')
+    const style = (getScrollRoot() || document.scrollingElement || document.documentElement)?.style
+    if (!style) return
+    const prior = style.getPropertyValue('overflow-anchor'), priority = style.getPropertyPriority('overflow-anchor')
     style.setProperty('overflow-anchor', 'none', 'important')
-    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'pagehide']
-    const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'])
-    let active = true
-    let timer = 0
+    let active = true, timer = 0
+    const onInput = (event) => { if (event.type !== 'keydown' || SCROLL_KEYS.has(event.key)) cleanup() }
     const cleanup = () => {
       if (!active) return
       active = false
       window.clearTimeout(timer)
-      for (const event of events) window.removeEventListener(event, onInput, true)
+      for (const ev of ANCHOR_EVENTS) window.removeEventListener(ev, onInput, true)
       if (style.getPropertyValue('overflow-anchor') === 'none' && style.getPropertyPriority('overflow-anchor') === 'important') {
         if (prior) style.setProperty('overflow-anchor', prior, priority)
         else style.removeProperty('overflow-anchor')
       }
       if (restoreCleanup === cleanup) restoreCleanup = null
     }
-    function onInput(event) {
-      if (event.type !== 'keydown' || scrollKeys.has(event.key)) cleanup()
-    }
     restoreCleanup = cleanup
-    for (const event of events) window.addEventListener(event, onInput, { capture: true, passive: true })
-    // Covers the native toolbar's following frames and the 180ms content entrance.
-    // No repeated scroll writes: user intent and subsequent layout keep their ownership.
+    for (const ev of ANCHOR_EVENTS) window.addEventListener(ev, onInput, { capture: true, passive: true })
     timer = window.setTimeout(cleanup, 250)
   }
-
   function restoreScroll(mode) {
     cancelRestore()
-    const savedAxis = (key) => {
-      const value = Number(history.state?.[key])
-      return Number.isFinite(value) && value >= 0 ? value : 0
+    const pos = positions.get(readIndex())
+    const retained = pos?.href === window.location.href ? pos : null
+    const axis = (key) => {
+      const v = Number(retained ? retained[key === 'lsbScrollX' ? 'x' : 'y'] : history.state?.[key])
+      return Number.isFinite(v) && v >= 0 ? v : 0
     }
     if (mode === 'none') protectScrollAnchor()
     try {
-      scrollTo(mode === 'none' ? savedAxis('lsbScrollX') : 0, mode === 'none' ? savedAxis('lsbScrollY') : 0)
-    } catch {
-      cancelRestore()
-    }
+      scrollTo(mode === 'none' ? axis('lsbScrollX') : 0, mode === 'none' ? axis('lsbScrollY') : 0)
+      renderedIndex = readIndex() ?? index
+      activeHref = window.location.href
+    } catch { cancelRestore() }
   }
-
-  function cancel() {
-    rollbackIndex = null
-    cancelRestore()
-  }
-
+  const cancel = () => { rollbackIndex = null; cancelRestore() }
   function dispose() {
     cancel()
     if (ownsRestoration) {
@@ -142,11 +112,10 @@ export function createSkinHistoryController({ window, document, getScrollRoot, r
           if (previousRestoration === undefined) delete history.scrollRestoration
           else history.scrollRestoration = previousRestoration
         }
-      } catch { /* read-only history property */ }
+      } catch { /* read-only */ }
     }
-    ownsRestoration = false
-    bound = false
+    ownsRestoration = bound = false
+    positions.clear()
   }
-
   return { bind, rememberScroll, apply, acceptPop, restoreScroll, cancelRestore, cancel, dispose }
 }

@@ -1,81 +1,94 @@
 const SKIN_SEARCH_FORMS = 'form.search-form, form.meilisearch-search-top-form, form[role="search"][aria-label="站内搜索"]'
-const SKIN_TOP_SEARCH_FORMS = 'body > .top form.search-form, body > .top form.meilisearch-search-top-form, body > .top form[role="search"][aria-label="站内搜索"]'
-
 /** Moves native nodes without cloning their fields or taking over submission. */
 export function createSkinSearchController({ document }) {
   const { Element, HTMLElement } = document.defaultView
-  let node = null
-  let home = null
-  let panel = null
-
-  function host() {
-    return document.querySelector('#lsb-shell [data-canvas-search-host]') || document.querySelector('.lsb-shell-search-host')
+  let node = null, home = null, panel = null
+  function findBodyTop() {
+    for (let el = document.body?.firstElementChild; el; el = el.nextElementSibling) { if (el.classList.contains('top')) return el }
+    return null
   }
-
+  function findSearchFormIn(root) {
+    if (!root) return null
+    if (root === document) {
+      if (!document.body) return null
+      let found = null
+      const walk = (el) => {
+        if (found) return
+        const tag = el.tagName
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG' || tag === 'svg' || (tag === 'DIV' && el.id === 'lsb-shell')) return
+        if (tag === 'UL' && el.classList.contains('post-list')) return
+        if (tag === 'LI' && el.classList.contains('post-item')) return
+        if (tag === 'FORM') {
+          const cl = el.classList
+          if (cl.contains('search-form') || cl.contains('meilisearch-search-top-form')
+            || (el.getAttribute('role') === 'search' && el.getAttribute('aria-label') === '站内搜索')) { found = el; return }
+        }
+        for (let c = el.firstElementChild; c; c = c.nextElementSibling) walk(c)
+      }
+      walk(document.body)
+      return found
+    }
+    for (const f of root.getElementsByTagName('form')) {
+      const cl = f.classList
+      if (cl.contains('search-form') || cl.contains('meilisearch-search-top-form')
+        || (f.getAttribute('role') === 'search' && f.getAttribute('aria-label') === '站内搜索')) return f
+    }
+    return null
+  }
+  function findSearchLinkInDoc() {
+    if (!document.body) return null
+    let found = null
+    const walk = (el) => {
+      if (found) return
+      const tag = el.tagName
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG' || tag === 'svg' || (tag === 'DIV' && el.id === 'lsb-shell')) return
+      if (tag === 'UL' && el.classList.contains('post-list')) return
+      if (tag === 'LI' && el.classList.contains('post-item')) return
+      if (tag === 'A' && el.classList.contains('search-page-link')) { found = el; return }
+      for (let c = el.firstElementChild; c; c = c.nextElementSibling) walk(c)
+    }
+    walk(document.body)
+    return found
+  }
+  function host() {
+    return document.getElementById('lsb-shell')?.querySelector('[data-canvas-search-host]')
+      || document.getElementsByClassName('lsb-shell-search-host')[0] || null
+  }
   function ownHosted(element, target) {
     if (node !== element) node?.classList.remove('lsb-shell-search')
-    node = element
-    panel = target
+    node = element; panel = target
     node.classList.add('lsb-shell-search')
   }
-
   function reconcileReplacement() {
-    // The site may replace a placeholder before our mutation callback runs.
-    const replacement = node && !node.isConnected
-      ? panel?.querySelector(SKIN_SEARCH_FORMS) || panel?.querySelector('a.search-page-link') : null
+    const replacement = node && !node.isConnected ? panel?.querySelector(SKIN_SEARCH_FORMS) || panel?.querySelector('a.search-page-link') : null
     if (replacement) ownHosted(replacement, panel)
   }
-
   function adopt(targetHost) {
     if (!(targetHost instanceof Element)) return
     const canvas = targetHost.matches('[data-canvas-search-host]')
     const target = canvas ? targetHost.querySelector('[data-canvas-search-panel]') : targetHost
     if (!(target instanceof Element)) return
     reconcileReplacement()
-    if (node?.matches(SKIN_SEARCH_FORMS) && panel?.contains(node)) {
-      const moving = panel !== target
-      ownHosted(node, target)
-      if (moving) target.append(node)
-      if (canvas) targetHost.hidden = false
-      return
-    }
-    const hostedForm = target.querySelector(SKIN_SEARCH_FORMS)
-    if (hostedForm) {
-      ownHosted(hostedForm, target)
-      if (canvas) targetHost.hidden = false
-      return
-    }
-    const nativeForm = document.querySelector(SKIN_TOP_SEARCH_FORMS) || document.querySelector(SKIN_SEARCH_FORMS)
+    const mount = (el, move = false) => { ownHosted(el, target); if (move) target.append(el); if (canvas) targetHost.hidden = false }
+    if (node?.matches(SKIN_SEARCH_FORMS) && panel?.contains(node)) return mount(node, panel !== target)
+    const hostedForm = target.firstElementChild ? target.querySelector(SKIN_SEARCH_FORMS) : null
+    if (hostedForm) return mount(hostedForm)
+    const top = findBodyTop()
+    const nativeForm = findSearchFormIn(top) || findSearchFormIn(document)
     if (nativeForm && !target.contains(nativeForm)) {
-      const fallback = target.querySelector('a.search-page-link')
-      if (fallback) {
-        fallback.classList.remove('lsb-shell-search')
-        fallback.remove()
-      }
+      const fallback = target.firstElementChild ? target.querySelector('a.search-page-link') : null
+      if (fallback) { fallback.classList.remove('lsb-shell-search'); fallback.remove() }
       if (nativeForm !== node) home = { parent: nativeForm.parentNode, next: nativeForm.nextSibling }
-      ownHosted(nativeForm, target)
-      target.append(nativeForm)
-      if (canvas) targetHost.hidden = false
-      return
+      return mount(nativeForm, true)
     }
-    const hostedLink = target.querySelector('a.search-page-link')
-    if (hostedLink) {
-      ownHosted(hostedLink, target)
-      if (canvas) targetHost.hidden = false
-      return
-    }
-    const link = node?.matches('a.search-page-link') && panel?.contains(node)
-      ? node : document.querySelector('body > .top .search-page-link') || document.querySelector('a.search-page-link')
-    if (!(link instanceof Element) || targetHost.contains(link)) {
-      if (canvas) targetHost.hidden = true
-      return
-    }
+    const hostedLink = target.firstElementChild ? target.querySelector('a.search-page-link') : null
+    if (hostedLink) return mount(hostedLink)
+    const link = node?.matches('a.search-page-link') && panel?.contains(node) ? node
+      : top?.getElementsByClassName('search-page-link')[0] || findSearchLinkInDoc()
+    if (!(link instanceof Element) || targetHost.contains(link)) { if (canvas) targetHost.hidden = true; return }
     if (link !== node) home = { parent: link.parentNode, next: link.nextSibling }
-    ownHosted(link, target)
-    target.append(link)
-    if (canvas) targetHost.hidden = false
+    mount(link, true)
   }
-
   function restore() {
     reconcileReplacement()
     if (node) {
@@ -84,11 +97,8 @@ export function createSkinSearchController({ document }) {
       else if (home.next?.parentNode === home.parent) home.parent.insertBefore(node, home.next)
       else home.parent.append(node)
     }
-    node = null
-    home = null
-    panel = null
+    node = home = panel = null
   }
-
   function setOpen(targetHost, open, restoreFocus = false) {
     if (!(targetHost instanceof Element)) return false
     const trigger = targetHost.querySelector('[data-canvas-search-trigger]')
@@ -103,6 +113,5 @@ export function createSkinSearchController({ document }) {
     else if (restoreFocus) trigger.focus?.()
     return next
   }
-
   return { host, adopt, restore, setOpen }
 }

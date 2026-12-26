@@ -1,23 +1,20 @@
 // Owns bounded live view fragments and background homepage refreshes.
-export function createSkinViewCache({ window, document, request, getContext, parse, isTopic, cacheKey }) {
-  const VIEW_CACHE_MAX = 5
-  const HOME_STASH_REFRESH_MS = 30000
+export function createSkinViewCache({ window, document, request, online, getContext, parse, isTopic, cacheKey }) {
+  const VIEW_CACHE_MAX = 5, HOME_STASH_REFRESH_MS = 30000
   const viewCache = new Map()
-  let homeStashTimer = 0
-  let homeStashInflight = null
-  let homeSeedInflight = null
-  let homeStashGen = 0
-  let homeStashPending = false
-
-  function rememberView(key, entry) {
-    if (viewCache.has(key)) viewCache.delete(key)
-    viewCache.set(key, entry)
-    while (viewCache.size > VIEW_CACHE_MAX) {
-      const oldest = viewCache.keys().next().value
-      viewCache.delete(oldest)
-    }
+  let homeStashTimer = 0, homeStashInflight = null, homeSeedInflight = null, homeStashGen = 0, homeStashPending = false
+  const requestHome = (signal) => {
+    const opts = { queue: false, timeout: 15000, retry: 0, signal }
+    return online ? online.requestHome(opts) : request('/', opts)
   }
-
+  function rememberView(key, entry) {
+    viewCache.delete(key)
+    viewCache.set(key, entry)
+    while (viewCache.size > VIEW_CACHE_MAX) viewCache.delete(viewCache.keys().next().value)
+  }
+  const rememberHome = (parsed) => rememberView('/', {
+    frag: parsed.frag, title: parsed.title, head: parsed.head, scrollX: 0, scrollY: 0, live: false, attrs: parsed.attrs,
+  })
   function takeView(key) {
     if (isTopic(key)) return null
     const entry = viewCache.get(key)
@@ -25,121 +22,65 @@ export function createSkinViewCache({ window, document, request, getContext, par
     viewCache.delete(key)
     return entry
   }
-
-  function wantsHomeStashRefresh() {
-    return getContext().enabled && getContext().viewKey !== '/' && viewCache.has('/')
-  }
-
+  const wantsHomeStashRefresh = () => getContext().enabled && getContext().viewKey !== '/' && viewCache.has('/')
   function stopHomeStashRefresh() {
-    if (homeStashTimer) {
-      window.clearTimeout(homeStashTimer)
-      homeStashTimer = 0
-    }
+    if (homeStashTimer) { window.clearTimeout(homeStashTimer); homeStashTimer = 0 }
     homeStashPending = false
     homeStashGen += 1
-    const operation = homeStashInflight
+    const op = homeStashInflight
     homeStashInflight = null
-    operation?.controller.abort()
+    op?.controller.abort()
   }
-
   function scheduleHomeStashRefresh() {
-    if (!wantsHomeStashRefresh()) {
-      stopHomeStashRefresh()
-      return
-    }
+    if (!wantsHomeStashRefresh()) { stopHomeStashRefresh(); return }
     if (homeStashTimer || homeStashInflight) return
-    homeStashTimer = window.setTimeout(() => {
-      homeStashTimer = 0
-      void refreshStashedHome()
-    }, HOME_STASH_REFRESH_MS)
+    homeStashTimer = window.setTimeout(() => { homeStashTimer = 0; void refreshStashedHome() }, HOME_STASH_REFRESH_MS)
   }
-
   async function refreshStashedHome() {
     if (!wantsHomeStashRefresh()) return
-    if (document.visibilityState === 'hidden') {
-      homeStashPending = true
-      return
-    }
+    if (document.visibilityState === 'hidden') { homeStashPending = true; return }
     homeStashPending = false
     if (homeStashInflight) return homeStashInflight.promise
     const gen = homeStashGen
-    const operation = { controller: new window.AbortController(), promise: null }
-    homeStashInflight = operation
-    operation.promise = (async () => {
+    const op = { controller: new window.AbortController(), promise: null }
+    homeStashInflight = op
+    op.promise = (async () => {
       try {
-        const res = await request('/', { queue: false, timeout: 15000, retry: 0, signal: operation.controller.signal })
-        if (gen !== homeStashGen || homeStashInflight !== operation) return
-        if (!res.ok || !wantsHomeStashRefresh()) return
-        const parsed = parse(res.text)
-        if (!parsed || gen !== homeStashGen || !wantsHomeStashRefresh()) return
-        rememberView('/', {
-          frag: parsed.frag,
-          title: parsed.title,
-          head: parsed.head,
-          scrollX: 0,
-          scrollY: 0,
-          live: false,
-          attrs: parsed.attrs,
-        })
-      } catch {
-        /* 后台刷新失败则还回仍用旧存档 */
-      } finally {
-        if (homeStashInflight === operation) {
+        const res = await requestHome(op.controller.signal)
+        if (gen !== homeStashGen || homeStashInflight !== op || !res.ok || !wantsHomeStashRefresh()) return
+        const parsed = parse(res.pageDoc || res.text)
+        if (parsed && gen === homeStashGen && wantsHomeStashRefresh()) rememberHome(parsed)
+      } catch { /* fallback to existing cache */ } finally {
+        if (homeStashInflight === op) {
           homeStashInflight = null
           if (gen === homeStashGen) scheduleHomeStashRefresh()
         }
       }
     })()
-    return operation.promise
+    return op.promise
   }
-
-  function onHomeStashVisible() {
-    if (document.visibilityState !== 'visible' || !homeStashPending) return
-    homeStashPending = false
-    void refreshStashedHome()
-  }
-
   function seedHomeView() {
-    const here = cacheKey(getContext().href)
-    if (!getContext().enabled || here === '/' || viewCache.has('/')) return
+    if (!getContext().enabled || cacheKey(getContext().href) === '/' || viewCache.has('/')) return
     if (homeSeedInflight) return homeSeedInflight.promise
-    const operation = { controller: new window.AbortController(), promise: null }
-    homeSeedInflight = operation
-    const current = () => homeSeedInflight === operation && getContext().enabled
-      && !viewCache.has('/') && getContext().viewKey !== '/'
-    operation.promise = (async () => {
+    const op = { controller: new window.AbortController(), promise: null }
+    homeSeedInflight = op
+    const current = () => homeSeedInflight === op && getContext().enabled && !viewCache.has('/') && getContext().viewKey !== '/'
+    op.promise = (async () => {
       try {
-        const res = await request('/', { queue: false, timeout: 15000, retry: 0, signal: operation.controller.signal })
+        const res = await requestHome(op.controller.signal)
         if (!res.ok || !current()) return
-        const parsed = parse(res.text)
+        const parsed = parse(res.pageDoc || res.text)
         if (!parsed || !current()) return
-        rememberView('/', {
-          frag: parsed.frag,
-          title: parsed.title,
-          head: parsed.head,
-          scrollX: 0,
-          scrollY: 0,
-          live: false,
-          attrs: parsed.attrs,
-        })
+        rememberHome(parsed)
         scheduleHomeStashRefresh()
-      } catch {
-        /* 预取失败则点首页仍 GET */
-      } finally {
-        if (homeSeedInflight === operation) homeSeedInflight = null
-      }
+      } catch { /* fallback to GET */ } finally { if (homeSeedInflight === op) homeSeedInflight = null }
     })()
-    return operation.promise
+    return op.promise
   }
-
-  function stop() {
-    stopHomeStashRefresh()
-    const operation = homeSeedInflight
-    homeSeedInflight = null
-    operation?.controller.abort()
+  return {
+    remember: rememberView, take: takeView, seed: seedHomeView, schedule: scheduleHomeStashRefresh,
+    onVisible: () => { if (document.visibilityState === 'visible' && homeStashPending) { homeStashPending = false; void refreshStashedHome() } },
+    stop: () => { stopHomeStashRefresh(); const op = homeSeedInflight; homeSeedInflight = null; op?.controller.abort() },
+    clear: () => viewCache.clear(),
   }
-
-  return { remember: rememberView, take: takeView, seed: seedHomeView,
-    schedule: scheduleHomeStashRefresh, onVisible: onHomeStashVisible, stop,
-    clear: () => viewCache.clear() }
 }
