@@ -29,6 +29,19 @@ afterEach(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
   } finally { for (const w of windows) if (w.document) w.close() }
 })
+// Observe the actual transition instead of racing the shell refresh timer.
+function waitForAttributeChange(w, element, name, value, timeout = 2000) {
+  return new Promise((resolve, reject) => {
+    const observer = new w.MutationObserver(() => {
+      if (element.getAttribute(name) !== value) return
+      observer.disconnect(); clearTimeout(timer); resolve()
+    })
+    const timer = setTimeout(() => {
+      observer.disconnect(); reject(new Error('Timed out waiting for attribute change: ' + name + '=' + value))
+    }, timeout)
+    observer.observe(element, { attributes: true, attributeFilter: [name] })
+  })
+}
 function makeDom(kind, width = 1200, skinConfig = null, canvasState = null, prepare = null) {
   const path = kind === 'home' ? '/' : kind === 'forum' ? '/forum/1' : kind === 'topic' ? '/topic/1' : kind === 'user' ? '/user/1' : '/settings'
   const dom = new JSDOM(fixtures[kind], { url: `https://linux.sb${path}`, runScripts: 'outside-only' })
@@ -925,9 +938,10 @@ test('单画布动效使用平滑减速曲线、双帧入场与完整减少动�
   assert.equal(sheet.getAttribute('data-canvas-surface-state'), 'open', '双 rAF 后应平滑切入 open 状态')
   const title = w.document.querySelector('[data-canvas-status-title]')
   title.textContent = '旧标题'
+  const entered = waitForAttributeChange(w, title, 'data-route-transition', 'in')
   w.history.replaceState({}, '', '/?sort=post')
   w.dispatchEvent(new w.PopStateEvent('popstate'))
-  await wait(20)
+  await entered
   assert.equal(title.getAttribute('data-route-transition'), 'in', '路由标题切换应在下一帧触发入场动画')
   title.dispatchEvent(new w.Event('animationend'))
   assert.equal(title.hasAttribute('data-route-transition'), false, '动画结束后应清理路由过渡属性')
