@@ -7,7 +7,7 @@
 
 export const EXTRA_PLUGIN_ID = 'points-title-workbench-extra'
 export const EXTRA_PLUGIN_NAME = '积分-称号工作台'
-export const EXTRA_VERSION = '2.4.16'
+export const EXTRA_VERSION = '2.4.19'
 
 export const LEGACY_PLUGIN_IDS = Object.freeze({
   QUOTES: 'title-quotes',

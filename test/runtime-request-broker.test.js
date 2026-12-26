@@ -277,3 +277,15 @@ test('请求在 abort、超时或路由 scope 失效时不泄露凭据', async (
   )
   assert.equal(calls, 1)
 })
+
+test('禁止重定向的请求与普通请求隔离并透传上传选项', async () => {
+  const { calls, transport } = heldTransport()
+  const broker = new RequestBroker({ origin: 'https://linux.sb', transport })
+  const owner = context('editor', ['read', 'net'])
+  const pending = [broker.request({ owner, path: '/file' }), broker.request({ owner, path: '/file', redirect: 'error' }),
+    broker.request({ owner, path: 'https://images.example/upload', external: true, method: 'POST', redirect: 'error', body: new FormData() })]
+  calls.forEach((call) => call.resolve(response()))
+  await Promise.all(pending)
+  assert.deepEqual(calls.map(({ options }) => options.redirect), [undefined, 'error', 'error'])
+  assert.equal(calls.at(-1).options.body.has('_csrf'), false)
+})

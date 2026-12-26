@@ -18,8 +18,8 @@ const expectedFiles = ['linuxsb-base.user.js', 'linuxsb-suite.user.js'].sort()
 const actualFiles = existsSync(dir) ? readdirSync(dir).sort() : []
 check(JSON.stringify(actualFiles) === JSON.stringify(expectedFiles), `dist-dev/ 应只包含 ${expectedFiles.join(' 与 ')}`)
 check(!existsSync(join(dir, 'linuxsb-lts.user.js')), 'dist-dev/ 不得包含开发版 LTS')
-check(ORDER.length === 20, `开发 Oxygen 应有 20 个模块，当前 ${ORDER.length}`)
-check(ORDER_RELEASE.length === 19, `正式 Oxygen 应有 19 个模块，当前 ${ORDER_RELEASE.length}`)
+check(ORDER.length === 23, `开发 Oxygen 应有 23 个模块，当前 ${ORDER.length}`)
+check(ORDER_RELEASE.length === 22, `正式 Oxygen 应有 22 个模块，当前 ${ORDER_RELEASE.length}`)
 check(JSON.stringify(AI_MODULES) === JSON.stringify(['ai-summary']), '开发 Oxygen 的 AI_MODULES 应仅包含 ai-summary')
 let base = ''
 let suite = ''

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSB·界面精修
 // @namespace    https://linux.sb/
-// @version      2.0.82
+// @version      2.0.83
 // @description  旧三段式与 iOS 27 单画布双模式界面：连续正文、工具浮层、外观与布局自定义。需要 LINUX.SB 基座。
 // @author       you
 // @match        https://linux.sb/*
@@ -15,7 +15,7 @@
   const manifest = {
     id: 'skin',
     name: '界面精修',
-    version: '2.0.82',
+    version: '2.0.83',
     description: '旧三段式与 iOS 27 单画布双模式，保留正文排版与站内安全链',
     author: 'you',
     requires: { base: '^0.2.3' },
@@ -3244,6 +3244,8 @@
     function nativeThreadParentFromContent(row, replyRows, inferred = null, contentEl = undefined, contentLinks = undefined, parts = null) {
       const content = contentEl === undefined ? row.getElementsByClassName('post-content')[0] || null : contentEl
       if (!content) return null
+      const currentTopic = topicUrl(window.location.href)
+      if (!currentTopic) return null
       const baseHref = document.baseURI || window.location.href
       const baseHasParam = baseHref.indexOf('floor=') !== -1 || baseHref.indexOf('replyid=') !== -1 || baseHref.indexOf('reply_id=') !== -1
       const links = contentLinks || content.getElementsByTagName('a')
@@ -3256,6 +3258,7 @@
           && rawHref.indexOf('floor=') === -1 && rawHref.indexOf('replyid=') === -1 && rawHref.indexOf('reply_id=') === -1) continue
         try {
           const url = new window.URL(link.href, window.location.href)
+          if (url.origin !== currentTopic.origin || url.pathname !== currentTopic.pathname) continue
           const floor = nativeThreadFloor(url.searchParams.get('floor'))
           if (floor) return { floor, link }
           const replyId = nativeThreadFloor(url.searchParams.get('replyid') || url.searchParams.get('reply_id'))

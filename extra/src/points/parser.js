@@ -61,7 +61,7 @@ export function categoryLabel(code) {
 
 const CAT_CHECKIN_RE = /签到|打卡|连签|checkin|daily/i
 const CAT_FORGE_RE = /熔炼|合成|锻造|回收|配方|forge|craft|recycle|recipe/i
-const CAT_GACHA_RE = /抽卡|抽取|抽奖|扭蛋|十连|单抽|卡池|gacha|draw|pull/i
+const CAT_GACHA_RE = /抽卡|抽取|抽奖|扭蛋|十连|百连|单抽|卡池|gacha|draw|pull/i
 const CAT_MARKET_RE = /市场|挂单|交易|买入|卖出|购买|出售|成交|称号买卖|market|trade|listing|buy|sell/i
 const CAT_REWARD_RE = /打赏|投币|悬赏|红包|发卡|点赞|赞赏|奖励|分红|reward|tip|coin|donate|bounty/i
 const CAT_POST_RE = /发帖|主题|回帖|回复|评论|精华|创作者|帖子|topic|reply|post|comment/i
@@ -71,6 +71,7 @@ export function classifyPointsCategory(reason, delta = 0) {
   if (!reason) return POINTS_CATEGORY.OTHER
   const s = typeof reason === 'string' ? reason : String(reason)
   if (!s) return POINTS_CATEGORY.OTHER
+  if (/^(?:每日)?(?:有奖广告|侧边栏广告)/.test(s)) return POINTS_CATEGORY.SYSTEM
   if (CAT_CHECKIN_RE.test(s)) return POINTS_CATEGORY.CHECKIN
   if (CAT_FORGE_RE.test(s)) return POINTS_CATEGORY.FORGE
   if (CAT_GACHA_RE.test(s)) return POINTS_CATEGORY.GACHA
@@ -601,6 +602,12 @@ function appendParsedRow(buf, ts, delta, balance, reason, categoryOverride) {
   buf.reasons[idx] = reason
   buf.length = idx + 1
   return true
+}
+
+export function ledgerRowsToBuffer(rows) {
+  const buffer = createLedgerEventBuffer(rows.length)
+  for (const row of rows) appendParsedRow(buffer, row.t, row.delta, row.balance, row.reason, row.category)
+  return sortAndIndexLedgerBuffer(buffer)
 }
 
 function parseCategoryAttr(val) {

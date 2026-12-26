@@ -2,9 +2,9 @@
 // @name         LINUX.SB Extra · 全家桶极速版（基座 + 界面精修 + 积分-称号工作台）
 // @name:en      LINUX.SB Extra · All-in-One Accelerated Suite (Base + Skin + Oxygen + 100x Workbench)
 // @namespace    https://linux.sb/
-// @version      2.4.16
-// @description  全家桶单脚本极速版：内置最大化加速版氢基座 + 界面精修（旧三段式/iOS 27 单画布双模式）+ 全部 19 个氧正式模块 + 100x 积分-称号工作台（行情 K 线/大盘/浮窗、UR 合成规划、熔炼筛选与积分趋势）。一份脚本开箱即用，不含 AI 模块。
-// @description:en  All-in-one accelerated single script bundling the maximally accelerated Hydrogen base + dual-mode Skin (3-column legacy / iOS 27 canvas) + all 19 release Oxygen modules + 100x Points-Title Workbench. Zero AI modules.
+// @version      2.4.19
+// @description  全家桶单脚本极速版：内置最大化加速版氢基座 + 界面精修（旧三段式/iOS 27 单画布双模式）+ 全部 22 个氧正式模块 + 100x 积分-称号工作台（行情 K 线/大盘/浮窗、UR 合成规划、熔炼筛选与积分趋势）。一份脚本开箱即用，不含 AI 模块。
+// @description:en  All-in-one accelerated single script bundling the maximally accelerated Hydrogen base + dual-mode Skin (3-column legacy / iOS 27 canvas) + all 22 release Oxygen modules + 100x Points-Title Workbench. Zero AI modules.
 // @author       xB70sR71
 // @license      MIT
 // @run-at       document-start
@@ -27,27 +27,30 @@
 // @noframes
 // ==/UserScript==
 //
-// ── 全家桶内置模块（加速基座 v2.4.16 + 氧 v2.0.93 × 19 + Extra 100x 工作台）──
+// ── 全家桶内置模块（加速基座 v2.4.19 + 氧 v2.0.96 × 22 + Extra 100x 工作台）──
 // · LSB·楼层统计（示例插件：服务提供方） v1.0.1
 // · LSB·高频发言标记（示例插件：服务消费方） v1.0.1
 // · LSB·断点续读 v1.0.7
-// · LSB·阅读中心 v1.0.3
+// · LSB·阅读中心 v1.1.1
 // · LSB·已读置灰 v1.0.7
 // · LSB·红包发卡 v1.0.0
 // · LSB·首页回位 v1.0.2
 // · LSB·主楼预览 v1.1.3
 // · LSB·未读哨兵 v1.0.17
-// · LSB·机会监控 v1.0.2
+// · LSB·机会监控 v1.1.0
+// · LSB·饼友备注与过滤 v1.0.1
+// · LSB·正文工具 v1.0.0
+// · LSB·编辑器模板 v1.0.0
 // · LSB·签到日历 v1.0.4
 // · LSB·积分趋势 v1.0.3
 // · LSB·熔炼材料筛选 v1.0.0
 // · LSB·配置迁移 v1.0.0
-// · LSB·个人存档 v1.0.0
+// · LSB·个人存档 v1.1.0
 // · LSB·年度报告 v1.0.1
-// · LSB·界面精修 v2.0.82
+// · LSB·界面精修 v2.0.83
 // · LSB·实时流 v1.2.28
 // · LSB·性能探针 v1.0.0
-// · 积分-称号工作台 v2.4.16
+// · 积分-称号工作台 v2.4.19
 //
 
 (() => {
@@ -58,7 +61,7 @@
   };
 
   // extra/src/contracts.js
-  var EXTRA_PLUGIN_ID = "points-title-workbench-extra", EXTRA_PLUGIN_NAME = "积分-称号工作台", EXTRA_VERSION = "2.4.16", LEGACY_PLUGIN_IDS = Object.freeze({
+  var EXTRA_PLUGIN_ID = "points-title-workbench-extra", EXTRA_PLUGIN_NAME = "积分-称号工作台", EXTRA_VERSION = "2.4.19", LEGACY_PLUGIN_IDS = Object.freeze({
     QUOTES: "title-quotes",
     PLANNER: "title-forge-planner",
     WORKBENCH: "points-title-workbench",
@@ -2240,7 +2243,7 @@
     transport(path, opts = {}) {
       return this.raw(path, opts);
     }
-    async raw(path, { method = "GET", body = null, headers = {}, external = !1, retry, timeout = 2e4, backoff, queue, signal, onChunk } = {}) {
+    async raw(path, { method = "GET", body = null, headers = {}, external = !1, retry, timeout = 2e4, backoff, queue, signal, onChunk, redirect } = {}) {
       throwIfAborted(signal);
       let url = this._url(path), isExternal = !this._sameOrigin(url);
       if (isExternal && !external) throw new Error(`跨域请求被拒绝：${url}（需 external:true 且脚本已 @connect）`);
@@ -2252,7 +2255,7 @@
         for (let i = 0; i <= retry; i++) {
           throwIfAborted(signal);
           try {
-            let res = isExternal && this.gmRequest ? await this._viaGm(url, { method, body, headers, timeout, signal, onChunk: notify }) : await this._viaFetch(url, { method, body, headers, timeout, signal, onChunk: notify });
+            let options = { method, body, headers, timeout, signal, onChunk: notify, redirect }, res = isExternal && this.gmRequest ? await this._viaGm(url, options) : await this._viaFetch(url, options);
             if (throwIfAborted(signal), res.status === 429 || res.status === 503) {
               if (i === retry) return res;
               this.log(`限流 ${res.status}，退避重试 ${i + 1}/${retry}`), await abortableDelay(bo.rate * (i + 1), signal), lastErr = new Error(`HTTP ${res.status}`);
@@ -2269,13 +2272,13 @@
       };
       return useQueue ? this._gate(attempt, signal) : attempt();
     }
-    async _viaFetch(url, { method, body, headers, timeout, signal, onChunk }) {
+    async _viaFetch(url, { method, body, headers, timeout, signal, onChunk, redirect }) {
       throwIfAborted(signal);
       let ctrl = new AbortController(), stop = () => ctrl.abort();
       signal?.addEventListener("abort", stop, { once: !0 });
       let timer = setTimeout(stop, timeout);
       try {
-        let res = await withAbort(fetch(url, { method, body, headers, credentials: "same-origin", redirect: "follow", signal: ctrl.signal }), ctrl.signal), text2 = "";
+        let res = await withAbort(fetch(url, { method, body, headers, credentials: "same-origin", redirect: redirect === "error" ? "error" : "follow", signal: ctrl.signal }), ctrl.signal), text2 = "";
         if (onChunk && res.ok && res.body?.getReader && typeof TextDecoder == "function") {
           let reader = res.body.getReader(), decoder = new TextDecoder();
           try {
@@ -2294,12 +2297,14 @@
           if (text2.length > 1e6) throw new Error("流式响应超过长度上限");
           onChunk(text2);
         }
-        return throwIfAborted(ctrl.signal), { status: res.status, ok: res.ok, url: res.url, text: text2 };
+        throwIfAborted(ctrl.signal);
+        let type = res.headers?.get?.("content-type");
+        return { status: res.status, ok: res.ok, url: res.url, text: text2, ...type ? { headers: { "content-type": type } } : {} };
       } finally {
         clearTimeout(timer), signal?.removeEventListener("abort", stop);
       }
     }
-    _viaGm(url, { method, body, headers, timeout, signal, onChunk }) {
+    _viaGm(url, { method, body, headers, timeout, signal, onChunk, redirect }) {
       throwIfAborted(signal);
       let data = body && typeof body != "string" && (typeof FormData > "u" || !(body instanceof FormData)) ? JSON.stringify(body) : body;
       return new Promise((resolve, reject) => {
@@ -2338,13 +2343,16 @@
             timeout,
             anonymous: !0,
             responseType: "text",
-            onprogress: progress,
-            onreadystatechange: progress,
+            ...redirect === "error" ? { redirect } : {},
+            ...redirect === "error" ? {} : { onprogress: progress, onreadystatechange: progress },
             onload: (r) => {
-              if (!settled) {
-                if (!r || !r.status) return fail(r?.error || "status 0，多半是域名未放行");
-                progress(r), finish(resolve, { status: r.status, ok: r.status >= 200 && r.status < 300, url, text: r.responseText });
-              }
+              if (settled) return;
+              if (!r || !r.status) return fail(r?.error || "status 0，多半是域名未放行");
+              if (redirect === "error" && (r.status >= 300 && r.status < 400 || r.finalUrl && r.finalUrl !== url))
+                return finish(reject, new Error("请求目标发生重定向"));
+              progress(r);
+              let type = /^content-type:[ \t]*([^\r\n]+)/im.exec(r.responseHeaders || "")?.[1].trim();
+              finish(resolve, { status: r.status, ok: r.status >= 200 && r.status < 300, url, text: r.responseText, ...type ? { headers: { "content-type": type } } : {} });
             },
             onerror: (r) => fail(r?.error || r?.status || "网络失败或被油猴拦截"),
             ontimeout: () => finish(reject, new Error(`GM 请求超时: ${url}`)),
@@ -2626,7 +2634,7 @@
     return s === "text" ? REP_TEXT : s === "json" ? REP_JSON : s === "document" ? REP_DOC : /* @__PURE__ */ new Set();
   }
   function readKey(url, options, route) {
-    if (options.method !== "GET" || options.external || options.body != null || options.onChunk != null) return null;
+    if (options.method !== "GET" || options.external || options.body != null || options.onChunk != null || options.redirect === "error") return null;
     let h = options.headers, bo = options.backoff, queueFlag = options.queue == null || options.queue ? 1 : 0;
     if ((!h || Object.keys(h).length === 0) && !bo)
       return `${url}${route ?? ""}${options.timeout}${options.retry}${queueFlag}`;
@@ -2776,6 +2784,7 @@
           external,
           signal: controller.signal,
           timeout,
+          ...intent.redirect === "error" ? { redirect: "error" } : {},
           retry: intent.retryPolicy?.retries ?? intent.retry ?? (IDEMPOTENT.has(method) ? 2 : 0),
           backoff: intent.backoff,
           queue: intent.queue,
@@ -4143,7 +4152,7 @@
   };
 
   // src/core/core-version.js
-  var VERSION = "2.4.16";
+  var VERSION = "2.4.19";
 
   // src/core/permissions.js
   var PERMISSIONS = {
@@ -8057,11 +8066,11 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   function categoryName(code) {
     return POINTS_CATEGORY_NAMES[code] ?? "other";
   }
-  var CAT_CHECKIN_RE = /签到|打卡|连签|checkin|daily/i, CAT_FORGE_RE = /熔炼|合成|锻造|回收|配方|forge|craft|recycle|recipe/i, CAT_GACHA_RE = /抽卡|抽取|抽奖|扭蛋|十连|单抽|卡池|gacha|draw|pull/i, CAT_MARKET_RE = /市场|挂单|交易|买入|卖出|购买|出售|成交|称号买卖|market|trade|listing|buy|sell/i, CAT_REWARD_RE = /打赏|投币|悬赏|红包|发卡|点赞|赞赏|奖励|分红|reward|tip|coin|donate|bounty/i, CAT_POST_RE = /发帖|主题|回帖|回复|评论|精华|创作者|帖子|topic|reply|post|comment/i, CAT_SYSTEM_RE = /邀请|附件|下载|活动|公告|补偿|系统|迁移|惩罚|扣除|管理|invite|attach|download|system|admin/i;
+  var CAT_CHECKIN_RE = /签到|打卡|连签|checkin|daily/i, CAT_FORGE_RE = /熔炼|合成|锻造|回收|配方|forge|craft|recycle|recipe/i, CAT_GACHA_RE = /抽卡|抽取|抽奖|扭蛋|十连|百连|单抽|卡池|gacha|draw|pull/i, CAT_MARKET_RE = /市场|挂单|交易|买入|卖出|购买|出售|成交|称号买卖|market|trade|listing|buy|sell/i, CAT_REWARD_RE = /打赏|投币|悬赏|红包|发卡|点赞|赞赏|奖励|分红|reward|tip|coin|donate|bounty/i, CAT_POST_RE = /发帖|主题|回帖|回复|评论|精华|创作者|帖子|topic|reply|post|comment/i, CAT_SYSTEM_RE = /邀请|附件|下载|活动|公告|补偿|系统|迁移|惩罚|扣除|管理|invite|attach|download|system|admin/i;
   function classifyPointsCategory(reason, delta = 0) {
     if (!reason) return POINTS_CATEGORY.OTHER;
     let s = typeof reason == "string" ? reason : String(reason);
-    return s ? CAT_CHECKIN_RE.test(s) ? POINTS_CATEGORY.CHECKIN : CAT_FORGE_RE.test(s) ? POINTS_CATEGORY.FORGE : CAT_GACHA_RE.test(s) ? POINTS_CATEGORY.GACHA : CAT_MARKET_RE.test(s) ? POINTS_CATEGORY.MARKET : CAT_REWARD_RE.test(s) ? POINTS_CATEGORY.REWARD : CAT_POST_RE.test(s) ? POINTS_CATEGORY.POST : CAT_SYSTEM_RE.test(s) ? POINTS_CATEGORY.SYSTEM : POINTS_CATEGORY.OTHER : POINTS_CATEGORY.OTHER;
+    return s ? /^(?:每日)?(?:有奖广告|侧边栏广告)/.test(s) ? POINTS_CATEGORY.SYSTEM : CAT_CHECKIN_RE.test(s) ? POINTS_CATEGORY.CHECKIN : CAT_FORGE_RE.test(s) ? POINTS_CATEGORY.FORGE : CAT_GACHA_RE.test(s) ? POINTS_CATEGORY.GACHA : CAT_MARKET_RE.test(s) ? POINTS_CATEGORY.MARKET : CAT_REWARD_RE.test(s) ? POINTS_CATEGORY.REWARD : CAT_POST_RE.test(s) ? POINTS_CATEGORY.POST : CAT_SYSTEM_RE.test(s) ? POINTS_CATEGORY.SYSTEM : POINTS_CATEGORY.OTHER : POINTS_CATEGORY.OTHER;
   }
   function createLedgerEventBuffer(initialCap = 128) {
     let cap = Math.max(16, initialCap | 0);
@@ -20933,14 +20942,53 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let manifest2 = {
         id: "reading-center",
         name: "阅读中心",
-        version: "1.0.3",
+        version: "1.1.1",
         description: "统一最近阅读、稍后阅读与继续阅读",
         author: "you",
         requires: { base: "^2.4.2" },
         permissions: ["read", "storage", "ui", "events"]
-      }, CAP = 500, BATCH = 50, validId2 = (v) => Number.isSafeInteger(Number(v)) && Number(v) > 0;
+      }, CAP = 500, BATCH = 50, validId2 = (v) => Number.isSafeInteger(Number(v)) && Number(v) > 0, hasObservedReplies = (record) => record.latest > record.baseline;
       function setup(api) {
-        let alive = !0, generation2 = 0, view = null, viewRefs = null, history = [], sourceStatus = "unavailable", activeTab = "recent", query = "", limit = BATCH, laterRaw = null, laterParsed = null, EMPTY_LATER = Object.freeze({}), buttons = /* @__PURE__ */ new Set(), timeCache = /* @__PURE__ */ new Map(), esc2 = api.util.esc, pad22 = (n) => n < 10 ? "0" + n : "" + n;
+        let alive = !0, generation2 = 0, view = null, viewRefs = null, history = [], sourceStatus = "unavailable", activeTab = "recent", query = "", limit = BATCH, laterRaw = null, laterParsed = null, onlyObserved = !1, EMPTY_LATER = Object.freeze({}), holdRows = /* @__PURE__ */ new Map(), holdRaw = null, holdParsed = EMPTY_LATER, readHolds = () => {
+          let raw = api.store.get("held-topics", EMPTY_LATER);
+          return raw === holdRaw || (holdRaw = raw, holdParsed = Object.fromEntries(Object.entries(raw && typeof raw == "object" ? raw : {}).filter(([id, x]) => validId2(id) && x && typeof x.title == "string" && Number.isSafeInteger(x.baseline) && x.baseline >= 0 && Number.isSafeInteger(x.latest) && x.latest >= x.baseline && Number.isFinite(x.addedAt)))), holdParsed;
+        };
+        function changeHold(id, record) {
+          let holds = { ...readHolds() };
+          if (record) {
+            if (!holds[id] && Object.keys(holds).length >= CAP) return api.ui.toast("已收起 500 帖，请先恢复一些条目。");
+            holds[id] = record;
+          } else delete holds[id];
+          api.store.set("held-topics", holds);
+          for (let [li, entry] of holdRows)
+            entry.id === id && li.classList.toggle("lsb-reading-held", !!holds[id] && holds[id].latest === holds[id].baseline);
+          paint();
+        }
+        function trackListItem(li, host, item) {
+          if (!item || !validId2(item.id) || !Number.isSafeInteger(item.replies) || item.replies < 0) return;
+          let id = Number(item.id), record = readHolds()[id], entry = holdRows.get(li);
+          if (entry && entry.id !== id && (entry.button.remove(), holdRows.delete(li), entry = null), !entry) {
+            let button = document.createElement("button");
+            button.type = "button", button.className = "lsb-reading-toggle", button.dataset.readingHold = String(id), button.textContent = "收起至有新回复", button.addEventListener("click", (event) => {
+              event.preventDefault(), event.stopPropagation();
+              let current = api.parse.listItem(li);
+              !current || Number(current.id) !== id || !Number.isSafeInteger(current.replies) || current.replies < 0 || changeHold(id, { title: String(current.title || "#" + id).slice(0, 500), baseline: current.replies, latest: current.replies, addedAt: Date.now() });
+            }), host.append(button), entry = { id, button }, holdRows.set(li, entry);
+          }
+          record && item.replies > record.latest ? changeHold(id, { ...record, latest: item.replies }) : li.classList.toggle("lsb-reading-held", !!record && record.latest === record.baseline);
+        }
+        function refreshHolds() {
+          let holds = readHolds();
+          for (let [li, entry] of holdRows) {
+            if (!li.isConnected) {
+              li.getRootNode?.().nodeType !== 11 && holdRows.delete(li);
+              continue;
+            }
+            let record = holds[entry.id];
+            li.classList.toggle("lsb-reading-held", !!record && record.latest === record.baseline);
+          }
+        }
+        let buttons = /* @__PURE__ */ new Set(), timeCache = /* @__PURE__ */ new Map(), esc2 = api.util.esc, pad22 = (n) => n < 10 ? "0" + n : "" + n;
         function loadLater() {
           let raw = api.store.get("later", null);
           if (!raw || typeof raw != "object" || Array.isArray(raw)) return EMPTY_LATER;
@@ -20974,13 +21022,20 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           let d = new Date(ts), val = Number.isFinite(d.getTime()) ? `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad22(d.getHours())}:${pad22(d.getMinutes())}:${pad22(d.getSeconds())}` : String(d);
           return timeCache.size > 1024 && timeCache.clear(), timeCache.set(ts, val), val;
         }
-        function rows(later) {
-          let byId = new Map(history.map((x) => [x.topicId, x])), list = activeTab === "recent" ? history : Object.entries(later).map(([id, x]) => ({ ...byId.get(Number(id)), topicId: Number(id), title: byId.get(Number(id))?.title || x.title, addedAt: x.addedAt })).sort((a, b) => b.addedAt - a.addedAt || b.topicId - a.topicId), needle = query.trim().toLowerCase();
+        function rows(later, tracked) {
+          let byId = new Map(history.map((x) => [x.topicId, x])), list = activeTab === "recent" ? history : activeTab === "held" ? tracked.filter(([, record]) => !onlyObserved || hasObservedReplies(record)).map(([id, x]) => ({ ...byId.get(Number(id)), ...x, topicId: Number(id) })).sort((a, b) => b.addedAt - a.addedAt) : Object.entries(later).map(([id, x]) => ({ ...byId.get(Number(id)), topicId: Number(id), title: byId.get(Number(id))?.title || x.title, addedAt: x.addedAt })).sort((a, b) => b.addedAt - a.addedAt || b.topicId - a.topicId), needle = query.trim().toLowerCase();
           return needle ? list.filter((x) => `${x.title} ${x.topicId}`.toLowerCase().includes(needle)) : list;
         }
         function paint() {
           if (!alive || !view?.isConnected) return;
-          let later = loadLater(), list = rows(later), statusEl = viewRefs?.status || view.querySelector("[data-reading-status]"), nextStatus = sourceStatus === "ok" ? `${history.length} 帖有阅读记录 · ${Object.keys(later).length} / ${CAP} 帖稍后阅读` : sourceStatus === "error" ? "阅读记录暂时无法读取，请刷新重试；稍后阅读仍可使用。" : "未启用断点续读，暂不能显示最近阅读；稍后阅读仍可使用。";
+          let later = loadLater(), tracked = activeTab === "held" ? Object.entries(readHolds()) : [], list = rows(later, tracked);
+          if (viewRefs.heldFilter.hidden = activeTab !== "held", activeTab === "held") {
+            let observedCount = tracked.filter(([, record]) => hasObservedReplies(record)).length;
+            viewRefs.observed.setAttribute("aria-pressed", String(onlyObserved));
+            let count = "已观察到新回复：" + observedCount + " / " + tracked.length;
+            viewRefs.heldCount.textContent !== count && (viewRefs.heldCount.textContent = count);
+          }
+          let statusEl = viewRefs?.status || view.querySelector("[data-reading-status]"), nextStatus = sourceStatus === "ok" ? `${history.length} 帖有阅读记录 · ${Object.keys(later).length} / ${CAP} 帖稍后阅读` : sourceStatus === "error" ? "阅读记录暂时无法读取，请刷新重试；稍后阅读仍可使用。" : "未启用断点续读，暂不能显示最近阅读；稍后阅读仍可使用。";
           statusEl.textContent !== nextStatus && (statusEl.textContent = nextStatus);
           for (let b of viewRefs?.tabs || view.querySelectorAll("[data-reading-tab]")) {
             let sel = b.dataset.readingTab === activeTab;
@@ -20989,8 +21044,12 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           let rowsEl = viewRefs?.rows || view.querySelector("[data-reading-rows]");
           rowsEl.innerHTML = list.length ? list.slice(0, limit).map((x) => {
             let pos = Number.isSafeInteger(x.floor) ? `读到 #${x.floor} · 第 ${x.page || 1} 页` : "尚无阅读位置", saved = !!later[x.topicId], url = href(x);
+            if (activeTab === "held") {
+              let status = hasObservedReplies(x) ? "净增 " + (x.latest - x.baseline) + " 条回复" : "等待新回复";
+              return '<article class="lsb-reading-row" data-reading-topic="' + x.topicId + '"><div class="lsb-reading-main"><a class="lsb-reading-title" href="' + url + '">' + esc2(x.title) + "</a><p>" + status + " · " + pos + '</p></div><div class="lsb-reading-actions"><button type="button" class="lsb-btn" data-reading-unhold>停止追踪并恢复</button></div></article>';
+            }
             return `<article class="lsb-reading-row" data-reading-topic="${x.topicId}"><div class="lsb-reading-main"><a class="lsb-reading-title" href="${url}">${esc2(x.title || `帖子 #${x.topicId}`)}</a><p>${pos} · ${esc2(formatTime(activeTab === "later" ? x.addedAt : x.updatedAt))}</p></div><div class="lsb-reading-actions"><a class="lsb-btn" href="${url}">${x.floor > 0 ? "继续阅读" : "打开帖子"}</a><button type="button" class="lsb-btn" ${saved ? "data-reading-remove" : "data-reading-save"}>${saved ? "移出稍后阅读" : "稍后阅读"}</button></div></article>`;
-          }).join("") : `<p class="lsb-empty">${query.trim() ? "没有匹配的帖子。" : activeTab === "later" ? "还没有稍后阅读。在帖子标题旁或最近阅读中点击「稍后阅读」。" : sourceStatus === "ok" ? "还没有阅读记录，打开一篇帖子开始阅读。" : "启用「断点续读」后可查看已有记录。"}</p>`;
+          }).join("") : `<p class="lsb-empty">${query.trim() ? "没有匹配的帖子。" : activeTab === "held" ? onlyObserved ? "暂未观察到追踪帖的新回复。" : "没有收起的帖子。在列表点击「收起至有新回复」。" : activeTab === "later" ? "还没有稍后阅读。在帖子标题旁或最近阅读中点击「稍后阅读」。" : sourceStatus === "ok" ? "还没有阅读记录，打开一篇帖子开始阅读。" : "启用「断点续读」后可查看已有记录。"}</p>`;
           let more = viewRefs?.more || view.querySelector("[data-reading-more]");
           more.hidden = list.length <= limit, more.textContent = `加载更多（已显示 ${Math.min(limit, list.length)} / ${list.length}）`;
         }
@@ -21007,19 +21066,29 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           !alive || ticket !== generation2 || (history = records, sourceStatus = status, paintButtons(), paint(), view?.isConnected && (view.dataset.ready = "true"));
         }
         function render(host) {
-          view = document.createElement("section"), view.dataset.readingCenter = "", view.className = "lsb-reading-center", query = "", limit = BATCH, view.innerHTML = '<header><h2>阅读中心</h2><p>找回读过的帖子，也留一些给下次。</p></header><div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div><label class="lsb-reading-search">搜索本地记录<input type="search" placeholder="标题或主题 ID" aria-label="搜索本地阅读记录"></label><p class="lsb-reading-status" data-reading-status role="status" aria-live="polite">正在读取本地记录…</p><div data-reading-rows></div><button type="button" class="lsb-btn" data-reading-more hidden>加载更多</button><p class="lsb-reading-note">稍后阅读仅保存在本地，不会加入站点收藏。阅读记录的保留时间由「断点续读」设置决定。</p>', viewRefs = { status: view.querySelector("[data-reading-status]"), tabs: [...view.querySelectorAll("[data-reading-tab]")], rows: view.querySelector("[data-reading-rows]"), more: view.querySelector("[data-reading-more]") }, view.addEventListener("input", (e) => {
+          view = document.createElement("section"), view.dataset.readingCenter = "", view.className = "lsb-reading-center", query = "", limit = BATCH, onlyObserved = !1, view.innerHTML = '<header><h2>阅读中心</h2><p>找回读过的帖子，也留一些给下次。</p></header><div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="held">收起的帖子</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div><div class="lsb-reading-held-filter" data-reading-held-filter hidden><button type="button" class="lsb-btn" data-reading-observed aria-pressed="false">只看已观察到的新回复</button><span data-reading-held-count role="status"></span></div><label class="lsb-reading-search">搜索本地记录<input type="search" placeholder="标题或主题 ID" aria-label="搜索本地阅读记录"></label><p class="lsb-reading-status" data-reading-status role="status" aria-live="polite">正在读取本地记录…</p><div data-reading-rows></div><button type="button" class="lsb-btn" data-reading-more hidden>加载更多</button><p class="lsb-reading-note">稍后阅读仅保存在本地，不会加入站点收藏。阅读记录的保留时间由「断点续读」设置决定。</p>', viewRefs = {
+            status: view.querySelector("[data-reading-status]"),
+            tabs: [...view.querySelectorAll("[data-reading-tab]")],
+            rows: view.querySelector("[data-reading-rows]"),
+            more: view.querySelector("[data-reading-more]"),
+            heldFilter: view.querySelector("[data-reading-held-filter]"),
+            observed: view.querySelector("[data-reading-observed]"),
+            heldCount: view.querySelector("[data-reading-held-count]")
+          }, view.addEventListener("input", (e) => {
             alive && e.target.type === "search" && (query = e.target.value, limit = BATCH, paint());
           }), view.addEventListener("click", (e) => {
             if (!alive) return;
             let btn = e.target.closest("button");
             if (btn?.hasAttribute("data-reading-tab"))
               activeTab = btn.dataset.readingTab, limit = BATCH, paint();
+            else if (btn === viewRefs?.observed && activeTab === "held")
+              onlyObserved = !onlyObserved, limit = BATCH, paint();
             else if (btn?.hasAttribute("data-reading-refresh")) refresh();
             else if (btn?.hasAttribute("data-reading-more"))
               limit += BATCH, paint();
             else if (btn) {
               let row = btn.closest("[data-reading-topic]");
-              row && saveLater(Number(row.dataset.readingTopic), row.querySelector("a").textContent, btn.hasAttribute("data-reading-remove"));
+              row && btn.hasAttribute("data-reading-unhold") ? changeHold(Number(row.dataset.readingTopic), null) : row && saveLater(Number(row.dataset.readingTopic), row.querySelector("a").textContent, btn.hasAttribute("data-reading-remove"));
             }
             e.target.closest("a[href]") && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && view.closest(".lsb-panel")?.querySelector(".lsb-panel-close")?.click();
           }), host.append(view), refresh();
@@ -21050,9 +21119,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         }
         function decorateList(li) {
           if (!alive || !li.isConnected) return;
-          let host = li.getElementsByClassName("post-title-row")[0] || li.getElementsByClassName("post-body")[0] || li;
-          if (hasToggleChild(host)) return;
-          let cached = api.snapshot?._listByEl?.get(li);
+          let host = li.getElementsByClassName("post-title-row")[0] || li.getElementsByClassName("post-body")[0] || li, cached = api.snapshot?._listByEl?.get(li);
+          if (trackListItem(li, host, cached ?? api.parse.listItem(li)), hasToggleChild(host)) return;
           if (cached?.id) {
             addButton(host, cached.id, cached.title, !0);
             return;
@@ -21099,22 +21167,29 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         }, onVisible = () => {
           document.hidden || onFocus();
         };
-        document.addEventListener("click", onToggle), window.addEventListener("focus", onFocus), document.addEventListener("visibilitychange", onVisible), api.dom.each(api.sel.listItems, decorateList), api.on("route:changed", syncPage), api.on("plugin:resume-reading:changed", () => {
+        document.addEventListener("click", onToggle), window.addEventListener("focus", onFocus), document.addEventListener("visibilitychange", onVisible), api.dom.each(api.sel.listItems, decorateList), api.on("route:changed", () => {
+          refreshHolds(), syncPage();
+        }), api.on("live-feed:list-row-updated", ({ id } = {}) => {
+          for (let [li, entry] of holdRows) li.isConnected && entry.id === Number(id) && trackListItem(li, entry.button.parentElement, api.parse.listItem(li));
+        }), api.on("plugin:resume-reading:changed", () => {
           view?.isConnected && refresh();
         });
         for (let ev of ["plugin:activated", "plugin:disabled"]) api.on(ev, ({ id } = {}) => {
           id === "resume-reading" && view?.isConnected && refresh();
         });
         api.store.watch(() => {
-          alive && (paintButtons(), paint());
+          alive && (paintButtons(), refreshHolds(), paint());
         }), api.ui.tab({ name: "阅读中心", order: 59, render }), api.handle("reading-center:open", () => {
           alive && api.ui.openPanel("reading-center");
         }), api.handle("reading-center:debug", () => ({ refresh, state: () => ({ activeTab, sourceStatus, recentCount: history.length, laterCount: Object.keys(loadLater()).length }) })), api.ui.style(
-          ".lsb-reading-center{color:var(--text,#222);min-width:0}.lsb-reading-center h2{margin:0 0 6px;font-size:22px}.lsb-reading-center header p,.lsb-reading-status,.lsb-reading-note,.lsb-reading-main p{color:var(--text,#222);opacity:.72;font-size:12px;line-height:1.6}.lsb-reading-toolbar,.lsb-reading-toolbar [role=tablist],.lsb-reading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.lsb-reading-toolbar{justify-content:space-between;margin:18px 0 14px}.lsb-reading-search{display:block;font-size:12px}.lsb-reading-search input{display:block;box-sizing:border-box;width:100%;min-width:0;padding:10px;margin-top:6px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--panel,#fff);color:inherit;font:inherit;font-size:14px}.lsb-reading-row{padding:16px 0;border-bottom:1px solid var(--line,#ddd)}.lsb-reading-title{font-size:15px;font-weight:600;line-height:1.6;overflow-wrap:anywhere;color:inherit;text-decoration:none}.lsb-reading-title:hover{text-decoration:underline}.lsb-reading-main p{margin:6px 0 10px}.lsb-reading-actions .lsb-btn,.lsb-reading-toolbar .lsb-btn{min-height:36px}.lsb-reading-note{margin:18px 0 0}.lsb-reading-center [hidden]{display:none!important}.lsb-reading-toggle{font:inherit;font-size:11px;line-height:1.5;flex:0 0 auto;margin:4px 0 4px 8px;padding:4px 8px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--panel,#fff);color:var(--muted,#666);cursor:pointer}.lsb-reading-toggle[aria-pressed=true]{color:var(--brand,#38867c);border-color:currentColor}[data-reading-topic-actions] .lsb-reading-toggle{margin-left:0}@media(max-width:600px){.lsb-panel:has([data-reading-center]) .lsb-panel-body{flex-direction:column}.lsb-panel:has([data-reading-center]) .lsb-tabs{display:flex;flex:0 0 auto;border-right:0;border-bottom:1px solid var(--line,#ddd);max-width:100%;gap:4px}.lsb-panel:has([data-reading-center]) .lsb-tab{flex:0 0 auto;width:auto;white-space:nowrap;min-height:44px}.lsb-reading-toolbar .lsb-btn,.lsb-reading-actions .lsb-btn,.lsb-reading-toggle{min-height:44px}.lsb-reading-toolbar{gap:12px}.lsb-reading-actions{gap:6px}.lsb-reading-toggle{margin-left:0}}"
+          ".lsb-reading-held{display:none!important}.lsb-reading-center{color:var(--text,#222);min-width:0}.lsb-reading-center h2{margin:0 0 6px;font-size:22px}.lsb-reading-center header p,.lsb-reading-status,.lsb-reading-note,.lsb-reading-main p{color:var(--text,#222);opacity:.72;font-size:12px;line-height:1.6}.lsb-reading-toolbar,.lsb-reading-toolbar [role=tablist],.lsb-reading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.lsb-reading-held-filter{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px;font-size:12px}.lsb-reading-held-filter .lsb-btn{min-height:44px}.lsb-reading-held-filter .lsb-btn[aria-pressed=true]{color:var(--brand,#38867c);border-color:currentColor}.lsb-reading-toolbar{justify-content:space-between;margin:18px 0 14px}.lsb-reading-search{display:block;font-size:12px}.lsb-reading-search input{display:block;box-sizing:border-box;width:100%;min-width:0;padding:10px;margin-top:6px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--panel,#fff);color:inherit;font:inherit;font-size:14px}.lsb-reading-row{padding:16px 0;border-bottom:1px solid var(--line,#ddd)}.lsb-reading-title{font-size:15px;font-weight:600;line-height:1.6;overflow-wrap:anywhere;color:inherit;text-decoration:none}.lsb-reading-title:hover{text-decoration:underline}.lsb-reading-main p{margin:6px 0 10px}.lsb-reading-actions .lsb-btn,.lsb-reading-toolbar .lsb-btn{min-height:36px}.lsb-reading-note{margin:18px 0 0}.lsb-reading-center [hidden]{display:none!important}.lsb-reading-toggle{font:inherit;font-size:11px;line-height:1.5;flex:0 0 auto;margin:4px 0 4px 8px;padding:4px 8px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--panel,#fff);color:var(--muted,#666);cursor:pointer}.lsb-reading-toggle[aria-pressed=true]{color:var(--brand,#38867c);border-color:currentColor}[data-reading-topic-actions] .lsb-reading-toggle{margin-left:0}@media(max-width:600px){.lsb-panel:has([data-reading-center]) .lsb-panel-body{flex-direction:column}.lsb-panel:has([data-reading-center]) .lsb-tabs{display:flex;flex:0 0 auto;border-right:0;border-bottom:1px solid var(--line,#ddd);max-width:100%;gap:4px}.lsb-panel:has([data-reading-center]) .lsb-tab{flex:0 0 auto;width:auto;white-space:nowrap;min-height:44px}.lsb-reading-toolbar .lsb-btn,.lsb-reading-actions .lsb-btn,.lsb-reading-toggle{min-height:44px}.lsb-reading-toolbar{gap:12px}.lsb-reading-actions{gap:6px}.lsb-reading-toggle{margin-left:0}}"
         ), decorateTopic(), api.onDispose(() => {
           alive = !1, generation2++, document.removeEventListener("click", onToggle), window.removeEventListener("focus", onFocus), document.removeEventListener("visibilitychange", onVisible);
           for (let b of buttons) b.remove();
-          buttons.clear(), document.querySelectorAll("[data-reading-topic-actions]").forEach((h) => h.remove()), view?.remove(), view = null, document.getElementById("lsb-style-reading-center")?.remove();
+          buttons.clear();
+          for (let [li, entry] of holdRows)
+            li.classList.remove("lsb-reading-held"), entry.button.remove();
+          holdRows.clear(), document.querySelectorAll("[data-reading-topic-actions]").forEach((h) => h.remove()), view?.remove(), view = null, document.getElementById("lsb-style-reading-center")?.remove();
         });
       }
       let w = typeof unsafeWindow < "u" ? unsafeWindow : window;
@@ -21810,7 +21885,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let manifest2 = {
         id: "forum-watch",
         name: "机会监控",
-        version: "1.0.2",
+        version: "1.1.0",
         description: "版块新帖关键词命中提醒；多标签选主去重",
         author: "you",
         requires: { base: "^0.1.0" },
@@ -21820,57 +21895,81 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           keywords: { type: "textarea", label: "关键词（每行一个，不区分大小写）", default: "", rows: 4 },
           intervalMin: { type: "number", label: "巡检间隔 (分钟)", default: 5 },
           jitterMs: { type: "number", label: "选主随机延迟 (ms)", default: 1e3 },
+          silentFirst: { type: "switch", label: "首次巡检只建立基线，从下次新帖开始提醒", default: !1 },
+          skipPinned: { type: "switch", label: "跳过置顶主题", default: !1 },
           notifyDesktop: { type: "switch", label: "桌面通知", default: !1 },
           watchRedPacket: { type: "switch", label: "盯红包（列表标记为活着）", default: !1 },
           watchVirtualCard: { type: "switch", label: "盯发卡（列表标记为活着）", default: !1 }
         }
       };
       function setup(api) {
-        let cfg = api.config(), timer = null, inflight = null, lastErr = null, nextAt = null, probeData = {}, JITTER = Number.isFinite(Number(cfg.jitterMs)) ? Math.max(0, Number(cfg.jitterMs)) : 1200;
-        api.on("config:changed:forum-watch", () => {
-          cfg = api.config(), election.isLeader && scheduleNext();
-        });
-        let forumIds = () => (cfg.forums || "").split(/[,，\s]+/).map(Number).filter((x) => x > 0), keywords = () => (cfg.keywords || "").split(/\n+/).map((s) => s.trim().toLowerCase()).filter(Boolean), seenGet = () => api.store.get("seen", {}) || {}, seenSet = (m) => api.store.set("seen", m), hitsGet = () => api.store.get("hits", []) || [], pushHits = (items) => api.store.set("hits", [...items, ...hitsGet()].slice(0, 200)), election = api.election({
-          onPromote: () => cycle(),
-          onDemote: () => {
-            timer && clearTimeout(timer), timer = null, nextAt = null;
-          },
-          jitter: JITTER
-        });
-        function scheduleNext() {
-          timer && clearTimeout(timer), nextAt = Date.now() + cfg.intervalMin * 6e4, timer = setTimeout(() => cycle(), cfg.intervalMin * 6e4), timer.unref?.();
+        let cfg = api.config(), timer = null, inflight = null, nextAt = null, disposed = !1, refreshPanel = null, probeData = {}, status = /* @__PURE__ */ new Map(), recapture = /* @__PURE__ */ new Set(), forumIds = () => [...new Set(String(cfg.forums || "").split(/[,，\s]+/).map(Number).filter((x) => Number.isSafeInteger(x) && x > 0))], keywords = () => String(cfg.keywords || "").split(/\n+/).map((s) => s.trim().toLowerCase()).filter(Boolean), lastError = () => [...status.values()].filter((s) => s.error).map((s) => `版块 ${s.id} · ${s.error}`).join("，") || null;
+        function inbox() {
+          let state = api.store.get("inbox");
+          return state?.seen && Array.isArray(state.hits) ? state : { seen: api.store.get("seen") || {}, hits: api.store.get("hits") || [] };
         }
-        api.onDispose(() => {
-          timer && clearTimeout(timer), timer = null;
+        let hitsGet = () => inbox().hits;
+        function cancel() {
+          clearTimeout(timer), timer = nextAt = null, inflight?.controller.abort(), inflight = null;
+        }
+        let election = api.election({
+          onPromote: () => cycle(),
+          onDemote: cancel,
+          jitter: Number.isFinite(Number(cfg.jitterMs)) ? Math.max(0, Number(cfg.jitterMs)) : 1200
         });
-        async function cycle(force = !1) {
-          return inflight || election.role === "follower" && !force || (inflight = (async () => {
-            try {
-              let kws = keywords(), watchingMarks = !!(cfg.watchRedPacket || cfg.watchVirtualCard);
-              if (!kws.length && !watchingMarks) return;
-              let seen = seenGet(), dirty = !1;
-              for (let fid of forumIds()) {
-                let doc = await api.net.doc(api.routes.forum(fid, { sort: "post" }));
-                probeData.fetches = (probeData.fetches || 0) + 1;
+        function reload() {
+          cancel(), cfg = api.config(), status.clear(), election.isLeader && cycle(), refreshPanel?.();
+        }
+        api.on("config:changed:forum-watch", () => {
+          api.tabs.post("settings"), reload();
+        }), api.tabs.on("settings", reload), api.tabs.on("hits", () => refreshPanel?.()), api.onDispose(() => {
+          disposed = !0, cancel(), refreshPanel = null;
+        });
+        function commitForum(fid, items, kws) {
+          let state = inbox(), firstRun = !Object.hasOwn(state.seen, fid), per = { ...state.seen[fid] }, fresh = [], inInbox = new Set(state.hits.map((hit) => String(hit.tid))), now = Date.now();
+          for (let it of items) {
+            if (!it.id || cfg.skipPinned && it.pinned) continue;
+            let known = Object.hasOwn(per, it.id);
+            per[it.id] = now;
+            let id = String(it.id);
+            if (known || inInbox.has(id) && !recapture.has(id) || cfg.silentFirst && firstRun) continue;
+            let reasons = [], kw = kws.find((k) => String(it.title).toLowerCase().includes(k));
+            kw && reasons.push(kw), cfg.watchRedPacket && it.marks?.redPacket === "live" && reasons.push("红包"), cfg.watchVirtualCard && it.marks?.virtualCard === "live" && reasons.push("发卡"), reasons.length && (inInbox.add(id), recapture.delete(id), fresh.push({ tid: it.id, title: it.title, forumId: fid, reasons, kw: reasons.join(" · "), author: it.authorName, ts: now }));
+          }
+          let recent = Object.entries(per).sort((a, b) => b[1] - a[1]).slice(0, 400);
+          api.store.set("inbox", { seen: { ...state.seen, [fid]: Object.fromEntries(recent) }, hits: [...fresh, ...state.hits].slice(0, 200) }), probeData.lastFresh = fresh.length, status.set(fid, { id: fid, ts: now, items: items.length, fresh: fresh.length, silent: firstRun && cfg.silentFirst }), fresh.length && (api.tabs.post("hits"), announce(fresh));
+        }
+        async function scan(signal, ids, kws) {
+          if (!(!kws.length && !cfg.watchRedPacket && !cfg.watchVirtualCard))
+            for (let fid of ids) {
+              if (signal.aborted) return;
+              try {
+                let doc = await api.net.doc(api.routes.forum(fid, { sort: "post" }), { signal });
+                if (signal.aborted) return;
                 let items = api.parse.list(doc);
-                probeData.lastItems = items.length, probeData.lastTitles = items.slice(0, 3).map((x) => x.title);
-                let per = seen[fid] || {}, fresh = [];
-                for (let it of items) {
-                  if (per[it.id]) continue;
-                  per[it.id] = it.lastActiveTs || Date.now();
-                  let reasons = [], kw = kws.find((k) => String(it.title).toLowerCase().includes(k));
-                  kw && reasons.push(kw), cfg.watchRedPacket && it.marks?.redPacket === "live" && reasons.push("红包"), cfg.watchVirtualCard && it.marks?.virtualCard === "live" && reasons.push("发卡"), reasons.length && fresh.push({ tid: it.id, title: it.title, forumId: fid, reasons, kw: reasons.join(" · "), author: it.authorName, ts: Date.now() });
-                }
-                let keys = Object.keys(per).sort((a, b) => per[b] - per[a]).slice(0, 400);
-                seen[fid] = Object.fromEntries(keys.map((k) => [k, per[k]])), dirty = !0, probeData.lastFresh = fresh.length, fresh.length && (pushHits(fresh), announce(fresh));
+                if (!items.length && !doc.querySelector("ul.post-list")) throw new Error("未识别到主题列表");
+                probeData.fetches = (probeData.fetches || 0) + 1, probeData.lastItems = items.length, probeData.lastTitles = items.slice(0, 3).map((x) => x.title), commitForum(fid, items, kws);
+              } catch (e) {
+                if (signal.aborted) return;
+                let error = String(e?.message || e);
+                status.set(fid, { id: fid, ts: Date.now(), error }), api.log("机会监控巡检失败", fid, error);
               }
-              dirty && seenSet(seen);
-            } catch (e) {
-              lastErr = String(e?.message || e), api.log("机会监控巡检失败", lastErr);
-            } finally {
-              inflight = null, election.isLeader && scheduleNext();
             }
-          })()), inflight;
+        }
+        function cycle(force = !1) {
+          if (disposed || !force && !election.isLeader) return Promise.resolve();
+          if (inflight) return inflight.promise;
+          clearTimeout(timer), nextAt = null;
+          let controller = new AbortController(), promise = scan(controller.signal, forumIds(), keywords()).finally(() => {
+            if (!controller.signal.aborted) {
+              if (inflight = null, election.isLeader) {
+                let delay = Math.min(1440, Math.max(1, Number(cfg.intervalMin) || 5)) * 6e4;
+                nextAt = Date.now() + delay, timer = setTimeout(() => cycle(), delay), timer.unref?.();
+              }
+              refreshPanel?.();
+            }
+          });
+          return inflight = { controller, promise }, refreshPanel?.(), promise;
         }
         function announce(items) {
           let first = items[0];
@@ -21884,29 +21983,513 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           name: "机会监控",
           order: 66,
           render(host) {
-            let hits = hitsGet(), head = document.createElement("div");
-            head.className = "lsb-row-desc", head.style.margin = "10px 0 6px", head.textContent = `角色：${election.role === "leader" ? "本标签巡检中" : election.role === "follower" ? "由其它标签巡检" : "待定"}${lastErr ? " · 最近错误：" + lastErr : ""}`, host.appendChild(head), host.insertAdjacentHTML("beforeend", hits.length ? hits.slice(0, 30).map((h) => `<div class="lsb-row"><div class="lsb-row-main"><a class="lsb-row-name" href="${api.routes.topic(h.tid)}">${api.util.esc(h.title)}</a><div class="lsb-row-desc">命中「${api.util.esc(h.kw)}」 · ${h.author ? api.util.esc(h.author) + " · " : ""}${new Date(h.ts).toLocaleString("zh-CN")}</div></div><a class="lsb-btn" href="${api.routes.topic(h.tid)}">查看</a></div>`).join("") : '<div class="lsb-empty">还没有命中记录。</div>');
+            let head = document.createElement("div"), entries = document.createElement("div");
+            head.className = "lsb-row-desc", head.style.margin = "10px 0 6px", host.append(head, entries), refreshPanel = () => {
+              if (!head.isConnected && !entries.isConnected && host.isConnected) return;
+              let hits = hitsGet(), lastErr = lastError();
+              head.textContent = `角色：${election.role === "leader" ? "本标签巡检中" : election.role === "follower" ? "由其它标签巡检" : "待定"}${lastErr ? " · 最近错误：" + lastErr : ""}`, entries.replaceChildren(), entries.insertAdjacentHTML("beforeend", hits.length ? hits.slice(0, 30).map((h) => `<div class="lsb-row"><div class="lsb-row-main"><a class="lsb-row-name" href="${api.routes.topic(h.tid)}">${api.util.esc(h.title)}</a><div class="lsb-row-desc">命中「${api.util.esc(h.kw)}」 · ${h.author ? api.util.esc(h.author) + " · " : ""}${new Date(h.ts).toLocaleString("zh-CN")}</div></div><a class="lsb-btn" href="${api.routes.topic(h.tid)}">查看</a></div>`).join("") : '<div class="lsb-empty">还没有命中记录。</div>');
+            }, refreshPanel();
             let bar = document.createElement("div"), test = document.createElement("button"), clear = document.createElement("button");
-            bar.style.cssText = "display:flex;gap:8px;margin-top:10px", test.className = "lsb-btn", test.textContent = "立即巡检", test.onclick = () => cycle(!0).then(() => api.ui.showTab("forum-watch")), clear.className = "lsb-btn", clear.textContent = "清空命中", clear.onclick = async () => {
-              await api.ui.confirm("清空全部命中记录？") && (api.store.set("hits", []), api.ui.showTab("forum-watch"));
+            bar.style.cssText = "display:flex;gap:8px;margin-top:10px", test.className = "lsb-btn", test.textContent = "立即巡检", test.onclick = () => cycle(!0), clear.className = "lsb-btn", clear.textContent = "清空命中", clear.onclick = async () => {
+              await api.ui.confirm("清空全部命中记录？") && (api.store.set("inbox", { ...inbox(), hits: [] }), api.tabs.post("hits"), refreshPanel?.());
             }, bar.append(test, clear), host.appendChild(bar);
           }
         }), api.handle("forum-watch:debug", () => ({
           role: () => election.role,
           election: () => election.state(),
           tick: () => cycle(!0),
-          lastError: () => lastErr,
+          lastError,
           hits: hitsGet,
           forget: (tid) => {
-            let m = seenGet();
-            for (let fid of Object.keys(m)) m[fid] && typeof m[fid] == "object" && delete m[fid][tid];
-            seenSet(m);
+            let state = inbox(), seen = Object.fromEntries(Object.entries(state.seen).map(([fid, ids]) => {
+              let copy2 = { ...ids };
+              return delete copy2[tid], [fid, copy2];
+            }));
+            state.hits.some((hit) => String(hit.tid) === String(tid)) && (recapture.add(String(tid)), recapture.size > 200 && recapture.delete(recapture.values().next().value)), api.store.set("inbox", { seen, hits: state.hits }), api.tabs.post("hits"), refreshPanel?.();
           },
           probe: () => ({ forums: forumIds(), kws: keywords(), watchRedPacket: !!cfg.watchRedPacket, watchVirtualCard: !!cfg.watchVirtualCard, ...probeData })
         })), {};
       }
       let w = typeof unsafeWindow < "u" ? unsafeWindow : window;
-      w.LSB && w.LSB.register && w.LSB.register(manifest2, setup), (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest: manifest2, setup });
+      w.LSB && w.LSB.register ? w.LSB.register(manifest2, setup) : (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest: manifest2, setup });
+    }(), function() {
+      "use strict";
+      let manifest2 = {
+        id: "social-tools",
+        name: "饼友备注与过滤",
+        version: "1.0.1",
+        description: "本地保存饼友备注，并按关键词折叠列表标题或帖子正文。",
+        author: "you",
+        requires: { base: "^2.4.17" },
+        permissions: ["read", "storage", "ui", "events"],
+        config: {
+          notes: { type: "switch", label: "显示饼友备注按钮", default: !0 },
+          keywords: { type: "textarea", label: "折叠关键词（每行一项）", default: "" },
+          bodies: { type: "switch", label: "同时检查正文", default: !1 }
+        }
+      };
+      function setup(api) {
+        let authorSelector = ".post-author[href], .post-meta a[href], a.avatar-profile-link[href]", targetSelector = ".post-content, li.post-item:not(.post-entry) .post-title", noteNodes = /* @__PURE__ */ new Map(), filters = /* @__PURE__ */ new Map(), opened = /* @__PURE__ */ new WeakSet(), uidOf = (anchor) => {
+          try {
+            let url = new URL(anchor.href);
+            return url.origin === location.origin ? url.pathname.match(/^\/user\/([1-9]\d*)\/?$/)?.[1] : null;
+          } catch {
+            return null;
+          }
+        }, owner = () => /^[1-9]\d*$/.test(String(api.me?.uid ?? "")) ? String(api.me.uid) : "", noteKey = (account, uid2) => "note:" + account + ":" + uid2;
+        function noteAnchor(anchor) {
+          let row = anchor.closest("li.post-item");
+          if (!row) return anchor;
+          let named = row.querySelector("a.post-author[href]");
+          if (named && uidOf(named)) return named;
+          let avatar = row.querySelector("a.avatar-profile-link[href]"), avatarUid = avatar && uidOf(avatar), meta = [...row.querySelectorAll(".post-meta a[href]")].filter((a) => uidOf(a));
+          return avatarUid ? meta.find((a) => uidOf(a) === avatarUid) || avatar : meta[0] || null;
+        }
+        function mountNote(anchor, button) {
+          if (anchor.matches("a.avatar-profile-link")) {
+            let row = anchor.closest("li.post-item"), host = row?.querySelector(".post-meta") || row?.querySelector(".post-title-row") || row?.querySelector(".post-body");
+            if (!host) return !1;
+            host.append(button);
+          } else anchor.after(button);
+          return !0;
+        }
+        function note(anchor, config) {
+          let uid2 = uidOf(anchor), account = owner();
+          if (!config.notes || !anchor.isConnected || !uid2 || !account || uid2 === account || noteAnchor(anchor) !== anchor) {
+            noteNodes.get(anchor)?.remove(), noteNodes.delete(anchor);
+            return;
+          }
+          let btn = noteNodes.get(anchor);
+          if (!btn) {
+            if (btn = document.createElement("button"), btn.type = "button", btn.className = "lsb-social-button lsb-social-note", btn.addEventListener("click", (event) => {
+              event.preventDefault(), event.stopPropagation();
+              let currentAccount = owner(), currentUid = uidOf(anchor);
+              if (!currentAccount || !currentUid || !api.config().notes) return;
+              let key = noteKey(currentAccount, currentUid), value = window.prompt("私有备注 · 留空可清除", api.store.get(key, ""));
+              value !== null && (value.trim() ? api.store.set(key, value.trim().slice(0, 200)) : api.store.del(key), refresh());
+            }), !mountNote(anchor, btn)) return;
+            noteNodes.set(anchor, btn);
+          }
+          let label = api.store.get(noteKey(account, uid2), ""), display = label ? "备注：" + label : "备注";
+          btn.textContent !== display && (btn.textContent = display), btn.title = "编辑这位饼友的本地私有备注";
+        }
+        function clearFilter(el) {
+          filters.get(el)?.button.remove(), filters.delete(el), el.classList.remove("lsb-social-collapsed");
+        }
+        function screen(el, config, words) {
+          if (!el.isConnected || opened.has(el) || el.matches(".post-content") && !config.bodies) return clearFilter(el);
+          let content = el.textContent.toLocaleLowerCase(), keyword = words.find((word) => content.includes(word));
+          if (!keyword) return clearFilter(el);
+          let entry = filters.get(el);
+          if (!entry) {
+            let button = document.createElement("button");
+            button.type = "button", button.className = "lsb-social-button", button.addEventListener("click", (event) => {
+              event.preventDefault(), event.stopPropagation(), opened.add(el), clearFilter(el);
+            }), el.before(button), entry = { button }, filters.set(el, entry);
+          }
+          let label = "已折叠：" + keyword + "（点击临时显示）";
+          entry.button.textContent !== label && (entry.button.textContent = label), el.classList.add("lsb-social-collapsed");
+        }
+        let wordsFor = (config) => String(config.keywords || "").split(/\r?\n/).map((word) => word.trim().toLocaleLowerCase()).filter(Boolean).slice(0, 80);
+        function refresh() {
+          let config = api.config(), words = wordsFor(config);
+          for (let [el, btn] of noteNodes) (!el.isConnected || !config.notes || !owner() || !uidOf(el) || noteAnchor(el) !== el || !btn.isConnected) && (btn.remove(), noteNodes.delete(el));
+          for (let el of filters.keys()) el.isConnected || clearFilter(el);
+          document.querySelectorAll(authorSelector).forEach((el) => note(el, config)), document.querySelectorAll(targetSelector).forEach((el) => screen(el, config, words));
+        }
+        api.ui.style(".lsb-social-button{font:inherit;color:inherit;margin-inline:4px;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lsb-social-note{display:inline-block;vertical-align:middle;font-size:.82em;line-height:1.25;padding:1px 4px;max-width:14ch;margin:0 3px;border:1px solid var(--line,#bbb);border-radius:4px;background:transparent;cursor:pointer;flex:0 0 auto;min-width:0}.lsb-social-collapsed{display:none!important}"), api.ui.configTab({ order: 42 }), api.dom.each(authorSelector, (el) => note(el, api.config())), api.dom.each(targetSelector, (el) => {
+          let config = api.config();
+          screen(el, config, wordsFor(config));
+        }), api.on("route:changed", () => {
+          opened = /* @__PURE__ */ new WeakSet(), refresh();
+        }), api.on("config:changed:social-tools", () => {
+          opened = /* @__PURE__ */ new WeakSet(), refresh();
+        }), api.onDispose(() => {
+          for (let btn of noteNodes.values()) btn.remove();
+          noteNodes.clear();
+          for (let el of filters.keys()) clearFilter(el);
+        }), refresh();
+      }
+      let w = typeof unsafeWindow < "u" ? unsafeWindow : window;
+      w.LSB?.register ? w.LSB.register(manifest2, setup) : (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest: manifest2, setup });
+    }(), function() {
+      "use strict";
+      let manifest2 = {
+        id: "content-tools",
+        name: "正文工具",
+        version: "1.0.0",
+        description: "外链目标与推广参数提示、净化副本、长代码收起和本页图集",
+        author: "you",
+        requires: { base: "^2.4.17" },
+        permissions: ["read", "storage", "ui", "events"],
+        config: {
+          links: { type: "select", label: "正文链接提示", default: "all", options: [
+            { value: "all", label: "显示站外域名和推广参数" },
+            { value: "promotion", label: "只提示含推广参数的链接" },
+            { value: "off", label: "关闭" }
+          ], desc: "点域名可检查链接或复制副本。原链接与站点跳转方式照常保留。" },
+          lines: { type: "number", label: "长代码默认显示行数", default: 18, desc: "设为 0 关闭折叠，可选 5 至 100 行。" },
+          gallery: { type: "switch", label: "在配图下方提供本页图集", default: !0 }
+        }
+      }, PROMOTION = /^(?:utm_.+|aff|affid|aff_id|affiliate|affiliate_id|ref|referral|referrer|ref_id|refcode|invite_code|gclid|fbclid|msclkid|spm|spm_id_from|share_source|share_medium)$/i, SIGNATURE = /(?:^|[-_])(?:sig|signature|sign|hmac|hash|token|auth|authorization|expires?|policy|credential|accesskeyid|key-pair-id|authkey|accesskey|secret|api[-_]?key|ossaccesskeyid)(?:$|[-_])|^(?:x-amz-|x-goog-|x-oss-|x-cos-|q-sign-|x-bce-)/i, TARGETS = ".post-content a[href], .post-content pre, .post-content img", SKIP = '.reply-pin-duplicate, .post-avatar, .avatar-profile-link, .post-ops, .post-content-stats, .post-content-title, .nb-editor, .nb-editor-preview, [contenteditable="true"]';
+      function webUrl(raw, base) {
+        if (!raw || /[\u0000-\u001f\u007f]/.test(raw)) return null;
+        try {
+          let url = new URL(raw, base);
+          return !/^https?:$/.test(url.protocol) || url.username || url.password ? null : url;
+        } catch {
+          return null;
+        }
+      }
+      function inspectLink(link) {
+        let url = webUrl(link.getAttribute("href"), document.baseURI);
+        if (!url) return null;
+        let viaSite = url.origin === location.origin;
+        if (viaSite) {
+          if (!link.matches("[data-link-jump-link]") || link.dataset.linkJumpBlocked === "1") return null;
+          let destination = url.searchParams.getAll("url");
+          if (destination.length !== 1 || (url = webUrl(destination[0]), !url || url.origin === location.origin)) return null;
+        }
+        let labels = /* @__PURE__ */ new Set(), signed = !1, remaining = url.search.slice(1).split("&").filter((pair) => {
+          let encoded = pair.split("=", 1)[0], key;
+          try {
+            key = decodeURIComponent(encoded.replace(/\+/g, " "));
+          } catch {
+            return signed = !0, !0;
+          }
+          return SIGNATURE.test(key) && (signed = !0), PROMOTION.test(key) ? (labels.add(key), !1) : !0;
+        }), original = url.href, cleaned = "";
+        return labels.size && !signed && (url.search = remaining.join("&"), cleaned = url.href), { host: url.host, original, cleaned, labels: [...labels], signed, viaSite };
+      }
+      function imageSource(img) {
+        if (!img.isConnected || img.closest(SKIP) || img.closest('[hidden], [aria-hidden="true"], details:not([open])') || img.matches(".avatar-img, .emoji, .emoticon, .sticker, [data-nb-editor-image-blur]:not([data-nb-editor-image-revealed])")) return null;
+        let url = webUrl(img.currentSrc || img.getAttribute("src"), document.baseURI);
+        if (!url || /(?:\.(?:svg|svgz)$|\/(?:emoji|emoticon|avatar|avatar_upload|sticker)(?:[\/_-]|$))/i.test(url.pathname)) return null;
+        let width = img.naturalWidth || Number(img.getAttribute("width")), height = img.naturalHeight || Number(img.getAttribute("height"));
+        return width && width < 80 || height && height < 60 ? null : url.href;
+      }
+      function album() {
+        let unique = /* @__PURE__ */ new Map();
+        for (let img of document.querySelectorAll(".post-content img")) {
+          let url = imageSource(img);
+          !url || unique.has(url) || typeof img.checkVisibility == "function" && !img.checkVisibility({ visibilityProperty: !0 }) || unique.set(url, { url, alt: img.alt || "", floor: img.closest(".post-entry")?.dataset.floor });
+        }
+        return [...unique.values()];
+      }
+      function node(name, text2, className) {
+        let el = document.createElement(name);
+        return text2 && (el.textContent = text2), className && (el.className = className), el;
+      }
+      function button(text2, action) {
+        let el = node("button", text2);
+        return el.type = "button", action && el.addEventListener("click", action), el;
+      }
+      function hint(kind, label, detail = label) {
+        let el = button();
+        return el.dataset.lsbContent = kind, el.dataset.label = label, el.title = detail, el.setAttribute("aria-label", detail), el;
+      }
+      function setup(api) {
+        let config = api.config(), modal = null, sourceButton = null, resizeImage = null;
+        function close(restoreFocus = !0) {
+          if (!modal) return;
+          let dialog = modal;
+          resizeImage && window.removeEventListener("resize", resizeImage), resizeImage = null, modal = null, dialog.close?.(), dialog.remove(), restoreFocus && sourceButton?.isConnected && sourceButton.focus({ preventScroll: !0 }), sourceButton = null;
+        }
+        function present(trigger, title, body, keyHandler) {
+          close(!1);
+          let dialog = node("dialog", "", "lsb-content-dialog");
+          dialog.setAttribute("aria-label", title), dialog.setAttribute("aria-modal", "true");
+          let head = node("div", "", "lsb-content-row"), exit = button("关闭", () => close());
+          head.append(node("strong", title), exit), dialog.append(head, body), dialog.addEventListener("cancel", (event) => {
+            event.preventDefault(), close();
+          }), dialog.addEventListener("click", (event) => {
+            event.target === dialog && close();
+          }), dialog.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+              event.preventDefault(), event.stopPropagation(), close();
+              return;
+            }
+            if (event.key === "Tab") {
+              let focusable = [...dialog.querySelectorAll('button:enabled, input, textarea, [tabindex="0"]')], first = focusable[0], last = focusable.at(-1);
+              event.shiftKey && event.target === first ? (event.preventDefault(), last.focus()) : !event.shiftKey && event.target === last && (event.preventDefault(), first.focus());
+            }
+            keyHandler?.(event);
+          }), document.body.append(dialog), modal = dialog, sourceButton = trigger, dialog.showModal ? dialog.showModal() : dialog.setAttribute("open", ""), exit.focus({ preventScroll: !0 });
+        }
+        function openLink(trigger) {
+          let link = trigger.previousElementSibling, info = link?.matches("a[href]") && inspectLink(link);
+          if (!info) return;
+          let body = node("div", "", "lsb-content-link"), status = node("div");
+          status.setAttribute("role", "status"), info.viaSite && body.append(node("p", "站点跳转链接中的目标地址")), info.labels.length && body.append(node("p", "可能的推广参数 · " + info.labels.join("、"))), info.signed && info.labels.length && body.append(node("p", "链接可能含签名，已保留全部参数。"));
+          function addCopy(label, value) {
+            let area = node("textarea");
+            area.rows = 2, area.readOnly = !0, area.spellcheck = !1, area.value = value, area.setAttribute("aria-label", label);
+            let copy2 = button("复制" + label, async () => {
+              try {
+                await navigator.clipboard.writeText(value), status.textContent = "已复制" + label;
+              } catch {
+                if (!area.isConnected) return;
+                area.focus(), area.select(), status.textContent = "链接已选中，请手动复制";
+              }
+            });
+            body.append(area, copy2);
+          }
+          addCopy("原链接", info.original), info.cleaned && addCopy("净化链接", info.cleaned), body.append(status), present(trigger, info.host, body);
+        }
+        function openGallery(trigger) {
+          let entries = album();
+          if (!entries.length) {
+            api.ui.toast("本页暂无可显示的图片");
+            return;
+          }
+          let initial = [...trigger.closest(".post-content").querySelectorAll("img")].map(imageSource).find(Boolean), index = Math.max(0, entries.findIndex((item) => item.url === initial)), body = node("div", "", "lsb-content-album"), stage = node("div", "", "lsb-content-stage");
+          stage.tabIndex = 0, stage.setAttribute("aria-label", "图片，使用左右键切换，按 0 还原缩放");
+          let image = node("img");
+          image.referrerPolicy = "no-referrer";
+          let caption = node("span");
+          caption.setAttribute("aria-live", "polite");
+          let controls = node("div", "", "lsb-content-row"), previous = button("上一张", () => move(-1)), next = button("下一张", () => move(1));
+          previous.disabled = next.disabled = entries.length === 1;
+          let zoom = 1, reset2 = button("100%", () => scale(1));
+          reset2.setAttribute("aria-label", "还原缩放");
+          function scale(factor) {
+            zoom = Math.max(0.5, Math.min(5, factor)), reset2.textContent = Math.round(zoom * 100) + "%";
+            let fit2 = Math.min(1, stage.clientWidth / image.naturalWidth, stage.clientHeight / image.naturalHeight);
+            fit2 && image.naturalWidth && (image.style.width = image.naturalWidth * fit2 * zoom + "px");
+          }
+          function move(step) {
+            index = (index + step + entries.length) % entries.length;
+            let item = entries[index];
+            caption.textContent = index + 1 + " / " + entries.length + (item.floor ? " · " + item.floor + " 楼" : ""), image.alt = item.alt || "第 " + (index + 1) + " 张图片", image.style.removeProperty("width"), image.src = item.url, stage.scrollTop = stage.scrollLeft = 0, zoom = 1, reset2.textContent = "100%";
+          }
+          image.onload = () => scale(zoom), image.onerror = () => {
+            caption.textContent = index + 1 + " / " + entries.length + " · 加载失败";
+          }, image.onclick = () => scale(zoom === 1 ? 2 : 1);
+          let resize = () => scale(zoom), zoomIn = button("放大", () => scale(zoom + 0.25)), zoomOut = button("缩小", () => scale(zoom - 0.25));
+          controls.append(previous, caption, next, zoomOut, reset2, zoomIn), stage.append(image), body.append(stage, controls), present(trigger, "本页图集", body, (event) => {
+            if (!(event.ctrlKey || event.altKey || event.metaKey)) {
+              switch (event.key) {
+                case "ArrowLeft":
+                  move(-1);
+                  break;
+                case "ArrowRight":
+                  move(1);
+                  break;
+                case "+":
+                case "=":
+                  scale(zoom + 0.25);
+                  break;
+                case "-":
+                  scale(zoom - 0.25);
+                  break;
+                case "0":
+                  scale(1);
+                  break;
+                default:
+                  return;
+              }
+              event.preventDefault(), event.stopPropagation();
+            }
+          }), window.addEventListener("resize", resize), resizeImage = resize, move(0);
+        }
+        function enhanceLink(link) {
+          let old = link.nextElementSibling, info = config.links !== "off" && !link.closest("code, pre, button") && inspectLink(link);
+          if (!info || config.links === "promotion" && !info.labels.length) {
+            old?.dataset.lsbContent === "link" && old.remove();
+            return;
+          }
+          let label = info.host + (info.labels.length ? " · 推广?" : " ↗");
+          if (old?.dataset.lsbContent === "link" && old.dataset.label === label) return;
+          let el = hint("link", label, "查看外链 " + info.host + (info.labels.length ? "，可能的推广参数 " + info.labels.join("、") : ""));
+          info.labels.length && (el.className = "lsb-content-promo"), old?.dataset.lsbContent === "link" ? old.replaceWith(el) : link.after(el);
+        }
+        function updateCode(pre, trigger, expanded) {
+          let label = expanded ? "收起代码" : "展开全部代码 · " + trigger.dataset.lines + " 行";
+          trigger.setAttribute("aria-expanded", String(expanded)), trigger.dataset.label = trigger.title = label, trigger.setAttribute("aria-label", label), pre.classList.toggle("lsb-content-limited", !expanded);
+        }
+        function enhanceCode(pre) {
+          let limit = Number(config.lines);
+          if (!Number.isFinite(limit) || limit <= 0) return;
+          let host = pre.closest(".code-copy-wrap") || pre;
+          if (host.nextElementSibling?.dataset.lsbContent === "code") return;
+          let max = Math.max(5, Math.min(100, Math.round(limit))), lines = pre.getElementsByClassName("code-line-number").length || pre.textContent.trimEnd().split(`
+`).length;
+          if (lines <= max) return;
+          let toggle = hint("code", "展开全部代码");
+          toggle.dataset.lines = String(lines), pre.style.setProperty("--lsb-content-lines", String(max)), updateCode(pre, toggle, !1), host.after(toggle);
+        }
+        function enhanceGallery(content) {
+          let existing = content.querySelector(':scope > [data-lsb-content="gallery"]');
+          config.gallery && [...content.querySelectorAll("img")].some(imageSource) ? existing || content.append(hint("gallery", "本页图集", "浏览本页去重图集")) : existing?.remove();
+        }
+        function enhance(el) {
+          if (!(!el.isConnected || el.closest(SKIP)) && (el.tagName === "A" && enhanceLink(el), el.tagName === "PRE" && enhanceCode(el), el.tagName === "IMG" && config.gallery)) {
+            let content = el.closest(".post-content");
+            content && imageSource(el) && !content.querySelector(':scope > [data-lsb-content="gallery"]') && content.append(hint("gallery", "本页图集", "浏览本页去重图集"));
+          }
+        }
+        function onClick(event) {
+          let trigger = event.target.closest?.("button[data-lsb-content]");
+          if (!(!trigger || !trigger.closest(".post-content")))
+            switch (trigger.dataset.lsbContent) {
+              case "link":
+                openLink(trigger);
+                break;
+              case "gallery":
+                openGallery(trigger);
+                break;
+              case "code": {
+                let block = trigger.previousElementSibling, pre = block?.matches("pre") ? block : block?.querySelector("pre");
+                if (!pre) return;
+                let expand = trigger.getAttribute("aria-expanded") !== "true", before = trigger.getBoundingClientRect().top;
+                updateCode(pre, trigger, expand), !expand && trigger.getBoundingClientRect().top < 0 && before >= 0 && trigger.scrollIntoView?.({ block: "nearest" });
+                break;
+              }
+            }
+        }
+        function reset() {
+          close(!1), document.querySelectorAll("[data-lsb-content]").forEach((el) => el.remove()), document.querySelectorAll(".post-content pre").forEach((pre) => {
+            pre.classList.remove("lsb-content-limited"), pre.style.removeProperty("--lsb-content-lines");
+          });
+        }
+        function watchedChanges(records) {
+          let sections = /* @__PURE__ */ new Set();
+          for (let { target } of records) {
+            if (!target.isConnected || target.closest(SKIP)) continue;
+            let content = target.closest(".post-content");
+            content && (target.tagName === "A" && enhanceLink(target), (target.tagName === "IMG" || target.tagName === "DETAILS") && sections.add(content));
+          }
+          config.gallery && sections.forEach(enhanceGallery);
+        }
+        api.ui.style(STYLES), api.ui.configTab({ order: 43 }), api.dom.each(TARGETS, enhance);
+        let observer = new MutationObserver(watchedChanges);
+        observer.observe(document.body, {
+          subtree: !0,
+          attributes: !0,
+          attributeFilter: ["href", "src", "open", "data-nb-editor-image-revealed", "data-nb-editor-image-blur"]
+        }), document.addEventListener("click", onClick), api.on("config:changed:content-tools", () => {
+          config = api.config(), reset(), document.querySelectorAll(TARGETS).forEach(enhance);
+        }), api.on("route:changed", () => close(!1)), api.handle("content-tools:debug", () => ({
+          hints: document.querySelectorAll('[data-lsb-content="link"]').length,
+          blocks: document.querySelectorAll('[data-lsb-content="code"]').length,
+          pictures: album().length,
+          dialogOpen: !!modal
+        })), api.onDispose(() => {
+          observer.disconnect(), document.removeEventListener("click", onClick), reset(), document.getElementById("lsb-style-content-tools")?.remove();
+        });
+      }
+      let STYLES = `
+    .post-content button[data-lsb-content],.lsb-content-dialog button {
+      appearance:none; display:inline-flex; align-items:center; justify-content:center; gap:5px;
+      min-width:0; max-width:100%; min-height:30px; padding:4px 10px; margin:0;
+      color:var(--text,#263f48); background:var(--bg,#f4f7f8); border:1px solid var(--line,#d5e0e2);
+      border-radius:var(--radius-sm,7px); font:inherit; font-size:13px; line-height:1.5;
+      cursor:pointer; white-space:normal; overflow-wrap:anywhere; box-sizing:border-box;
+    }
+    .post-content button[data-lsb-content]::before { content:attr(data-label) }
+    .post-content button[data-lsb-content="link"] {
+      vertical-align:baseline; min-height:0; margin-inline-start:5px; padding:1px 5px;
+      color:var(--brand,#08765e); font-size:.82em; line-height:1.45;
+    }
+    .post-content button[data-lsb-content="link"].lsb-content-promo { color:#87510d; background:#fff4db; border-color:#efd39c }
+    .post-content button[data-lsb-content="gallery"] { display:flex; margin-block:8px }
+    .post-content pre.lsb-content-limited {
+      max-height:calc(var(--lsb-content-lines) * 1.6em + 1.5em) !important;
+      max-height:calc(var(--lsb-content-lines) * 1lh + 1.5em) !important;
+      overflow-y:auto !important; overscroll-behavior:auto;
+    }
+    .post-content button[data-lsb-content="code"] { margin-block:2px 10px }
+    .post-content button[data-lsb-content]:focus-visible,.lsb-content-dialog :focus-visible {
+      outline:2px solid var(--brand,#08765e); outline-offset:2px;
+    }
+    .lsb-content-dialog {
+      position:fixed; inset:0; margin:auto; width:min(540px,94vw); max-width:96vw; max-height:92vh; max-height:92dvh;
+      padding:16px; color:var(--text,#203238); background:var(--panel,#fff); border:1px solid var(--line,#ddd);
+      border-radius:14px; box-shadow:0 24px 72px #091e3540; z-index:2147483646; font:inherit; box-sizing:border-box;
+      overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere;
+    }
+    .lsb-content-dialog::backdrop { background:#09141d9c }
+    .lsb-content-row { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:14px }
+    .lsb-content-dialog button:disabled { opacity:.5; cursor:default }
+    .lsb-content-link { display:grid; gap:10px; margin-top:12px; font-size:14px }
+    .lsb-content-link p { margin:0 }
+    .lsb-content-link textarea {
+      width:100%; font:inherit; color:inherit; border:1px solid var(--line,#ccc); border-radius:8px;
+      box-sizing:border-box; padding:9px; background:var(--bg,#f4f7f8); resize:vertical;
+    }
+    .lsb-content-dialog:has(.lsb-content-album) { width:min(1160px,96vw) }
+    .lsb-content-stage {
+      height:62vh; height:62dvh; overflow:auto; display:flex; align-items:flex-start; background:#11191c;
+      margin-block:12px; border-radius:8px; overscroll-behavior:contain;
+    }
+    .lsb-content-stage img { display:block; margin:auto; max-width:none; max-height:none; flex-shrink:0; cursor:zoom-in; height:auto; color:#fff }
+    .lsb-content-album .lsb-content-row { justify-content:center; gap:6px }
+    @media(max-width:540px) {
+      .lsb-content-dialog { padding:12px }
+      .lsb-content-dialog button,.post-content button[data-lsb-content="gallery"] { min-height:36px }
+      .lsb-content-album .lsb-content-row { display:grid; grid-template-columns:1fr 1fr 1fr; text-align:center }
+      .lsb-content-stage { height:55vh; height:55dvh }
+    }
+  `, w = typeof unsafeWindow < "u" ? unsafeWindow : window;
+      w.LSB?.register ? w.LSB.register(manifest2, setup) : (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest: manifest2, setup });
+    }(), function() {
+      "use strict";
+      let manifest2 = {
+        id: "editor-tools",
+        name: "编辑器模板",
+        version: "1.0.0",
+        description: "把常用回复模板插入当前光标处，不自动发布。",
+        author: "you",
+        requires: { base: "^2.4.17" },
+        permissions: ["read", "storage", "ui", "events"],
+        config: {
+          templates: { type: "textarea", label: "回复模板（每行一项，可用 \\n 换行）", default: "" },
+          shortcut: { type: "switch", label: "启用 Ctrl+Alt+T 打开模板列表", default: !0 }
+        }
+      };
+      function setup(api) {
+        let selector = 'form textarea[name="body"], form textarea[name="content"]', widgets = /* @__PURE__ */ new Map();
+        function add(field) {
+          if (!field.isConnected || widgets.has(field)) return;
+          let label = field.closest("label"), mount = label?.contains(field) && label.closest("form") === field.form ? label : field, box = document.createElement("div");
+          box.className = "lsb-editor-templates";
+          let trigger = document.createElement("button"), select = document.createElement("select"), insert = document.createElement("button");
+          trigger.type = "button", insert.type = "button", trigger.textContent = "回复模板", insert.textContent = "插入", trigger.setAttribute("aria-expanded", "false"), select.setAttribute("aria-label", "选择回复模板"), select.hidden = insert.hidden = !0;
+          let options = [];
+          function show() {
+            options = String(api.config().templates || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 40), select.replaceChildren(), (options.length ? options : ["请在插件设置中添加模板"]).forEach((text2, i) => {
+              let item = document.createElement("option");
+              item.value = String(i), item.textContent = text2.slice(0, 70), select.add(item);
+            }), insert.disabled = options.length === 0 || field.disabled || field.readOnly, select.hidden = insert.hidden = !1, trigger.setAttribute("aria-expanded", "true"), select.focus();
+          }
+          function hide(returnFocus) {
+            select.hidden = insert.hidden = !0, trigger.setAttribute("aria-expanded", "false"), returnFocus && field.focus();
+          }
+          trigger.addEventListener("click", () => select.hidden ? show() : hide(!0)), insert.addEventListener("click", () => {
+            let item = options[Number(select.value)];
+            !item || field.disabled || field.readOnly || !field.isConnected || (field.setRangeText(item.replace(/\\n/g, `
+`), field.selectionStart, field.selectionEnd, "end"), field.dispatchEvent(new Event("input", { bubbles: !0 })), hide(!0));
+          }), box.addEventListener("keydown", (event) => {
+            event.key === "Escape" && (event.preventDefault(), hide(!0));
+          }), box.append(trigger, select, insert), mount.after(box), widgets.set(field, { box, show, hide });
+        }
+        function key(event) {
+          if (event.isComposing || event.repeat || !event.ctrlKey || !event.altKey || event.shiftKey || event.metaKey || event.code !== "KeyT" || !api.config().shortcut) return;
+          let widget = widgets.get(event.target);
+          widget && (event.preventDefault(), widget.show());
+        }
+        api.ui.style(".lsb-editor-templates{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-block:6px}.lsb-editor-templates select{max-width:min(100%,34ch)}"), api.ui.configTab({ order: 44 }), api.dom.each(selector, add), document.querySelectorAll(selector).forEach(add), document.addEventListener("keydown", key), api.on("route:changed", () => {
+          for (let [field, widget] of widgets)
+            field.isConnected ? widget.hide(!1) : (widget.box.remove(), widgets.delete(field));
+          document.querySelectorAll(selector).forEach(add);
+        }), api.onDispose(() => {
+          document.removeEventListener("keydown", key);
+          for (let widget of widgets.values()) widget.box.remove();
+          widgets.clear();
+        });
+      }
+      let w = typeof unsafeWindow < "u" ? unsafeWindow : window;
+      w.LSB?.register ? w.LSB.register(manifest2, setup) : (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest: manifest2, setup });
     }(), function() {
       "use strict";
       let manifest2 = {
@@ -22335,120 +22918,306 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let manifest2 = {
         id: "my-archive",
         name: "个人存档",
-        version: "1.0.0",
-        description: "自己的主题/回复全量抓取 → 本地累积 → 导出 JSON/Markdown",
+        version: "1.1.0",
+        description: "按账号备份主题和回帖，在阅读中心直达原楼，导出 JSON / Markdown",
         author: "you",
-        requires: { base: "^0.1.0" },
+        requires: { base: "^2.4.2" },
         permissions: ["read", "storage", "ui", "events"],
         config: {
           includeReplies: { type: "switch", label: "同时备份回帖页", default: !0 },
           maxPages: { type: "number", label: "每类最多翻页数", default: 50 }
         }
-      };
+      }, validId2 = (n) => Number.isSafeInteger(n) && n > 0, labels = { topics: "主题", replies: "回帖" }, today = () => {
+        let d = /* @__PURE__ */ new Date(), pad = (n) => String(n).padStart(2, "0");
+        return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
+      }, archiveKey = (uid2) => "archive:" + uid2, stamp = (ts) => new Date(ts).toLocaleString("zh-CN"), mdLabel = (title) => String(title || "").replace(/\s+/g, " ").replace(/[\\[\]<>*_`]/g, "\\$&");
       function setup(api) {
-        let cfg = api.config(), lastDownload = null;
-        api.on("config:changed:my-archive", () => {
-          cfg = api.config();
-        });
-        let archGet = () => api.store.get("archive", null), today = () => {
-          let x = /* @__PURE__ */ new Date(), p = (n) => String(n).padStart(2, "0");
-          return x.getFullYear() + p(x.getMonth() + 1) + p(x.getDate());
-        };
-        function discoverPagination(doc, uid2, tab) {
-          let maxPage = 1, paramName = "p";
-          for (let a of doc.querySelectorAll(`a[href*="/user/${uid2}"]`)) {
-            let h = a.getAttribute("href") || "";
-            if (!h.includes(`tab=${tab}`)) continue;
-            let m = h.match(/[?&](p|page)=(\d+)/);
-            m && Number(m[2]) > maxPage && (maxPage = Number(m[2]), paramName = m[1]);
-          }
-          return { maxPage, paramName };
+        let active = !0, inflight = null, lastDownload = null, panel = null, currentUid = () => !api.me.guest && validId2(api.me.uid) ? api.me.uid : null;
+        function archGet() {
+          let uid2 = currentUid();
+          if (!uid2) return null;
+          let data = api.store.get(archiveKey(uid2));
+          return data?.uid === uid2 ? data : null;
         }
-        let pageUrl = (uid2, tab, p, param) => `/user/${uid2}?tab=${tab}${p > 1 ? `&${param}=${p}` : ""}`, summaryOf = (a) => ({
-          uid: a.uid,
-          topicCount: Object.keys(a.topics || {}).length,
-          replyCount: Object.keys(a.replies || {}).length + (a.repliesUnparsed || 0),
-          firstBackupAt: a.firstBackupAt,
-          lastBackupAt: a.lastBackupAt
-        });
-        async function backup({ silent = !1 } = {}) {
-          let me = api.me;
-          if (me.guest || me.uid == null) throw new Error("请先登录再备份");
-          let prev = archGet() || { topics: {}, replies: {} }, merged = { uid: me.uid, name: me.name, firstBackupAt: prev.firstBackupAt || Date.now(), lastBackupAt: Date.now(), topics: { ...prev.topics }, replies: { ...prev.replies } }, persist = () => {
-            merged.lastBackupAt = Date.now(), api.store.set("archive", merged);
-          }, pagesDone = 0, doc = await api.net.doc(api.routes.user(me.uid, "topics")), d1 = discoverPagination(doc, me.uid, "topics"), cap1 = Math.min(d1.maxPage, cfg.maxPages || 50);
-          for (let p = 1; p <= cap1; p++) {
-            p > 1 && (silent || api.ui.toast(`主题备份中 ${p}/${cap1}…`, { title: "个人存档" }), doc = await api.net.doc(pageUrl(me.uid, "topics", p, d1.paramName)));
-            for (let it of api.parse.list(doc))
-              merged.topics[it.id] = { id: it.id, title: it.title, forumId: it.forumId, forumName: it.forumName, replies: it.replies, lastTs: it.lastActiveTs, pinned: it.pinned };
-            pagesDone++, persist();
+        function assertCurrent(uid2) {
+          if (!active || api.signal?.aborted || !uid2 || currentUid() !== uid2) throw new Error("登录账号已变化或备份已停止。");
+        }
+        function editableArchive(uid2) {
+          assertCurrent(uid2);
+          let a = archGet();
+          return {
+            uid: uid2,
+            name: api.me.name || a?.name || null,
+            firstBackupAt: a?.firstBackupAt || Date.now(),
+            lastBackupAt: a?.lastBackupAt || null,
+            topics: { ...a?.topics },
+            replies: { ...a?.replies },
+            coverage: { ...a?.coverage }
+          };
+        }
+        function persist(a) {
+          assertCurrent(a.uid);
+          let key = archiveKey(a.uid);
+          if (a.lastBackupAt = Math.max(Date.now(), (Number(a.lastBackupAt) || 0) + 1), api.store.set(key, a), api.store.get(key)?.lastBackupAt !== a.lastBackupAt) throw new Error("本地空间不足，请先导出存档后重试。");
+        }
+        function announce(uid2) {
+          !active || !uid2 || (api.emit("changed", { uid: uid2 }), api.tabs.post("changed", { uid: uid2 }));
+        }
+        function summaryOf(a) {
+          return {
+            uid: a.uid,
+            topicCount: Object.keys(a.topics || {}).length,
+            replyCount: Object.keys(a.replies || {}).length,
+            firstBackupAt: a.firstBackupAt,
+            lastBackupAt: a.lastBackupAt
+          };
+        }
+        function participation() {
+          let a = archGet(), groups = /* @__PURE__ */ new Map();
+          for (let reply of Object.values(a?.replies || {})) {
+            if (!validId2(reply?.id) || typeof reply.title != "string") continue;
+            let topic = groups.get(reply.id);
+            topic || (topic = { topicId: reply.id, title: reply.title, postIds: [] }, groups.set(reply.id, topic)), validId2(reply.postId) && topic.postIds.push(reply.postId);
           }
-          if (cfg.includeReplies) {
-            doc = await api.net.doc(api.routes.user(me.uid, "replies"));
-            let d2 = discoverPagination(doc, me.uid, "replies"), cap2 = Math.min(Math.max(d2.maxPage, 1), cfg.maxPages || 50);
-            for (let p = 1; p <= cap2; p++) {
-              p > 1 && (silent || api.ui.toast(`回帖备份中 ${p}/${cap2}…`, { title: "个人存档" }), doc = await api.net.doc(pageUrl(me.uid, "replies", p, d2.paramName)));
-              let items = api.parse.list(doc);
-              if (items.length) for (let it of items) merged.replies[it.id] = { id: it.id, title: it.title, lastTs: it.lastActiveTs };
-              else if (p === 1) {
-                merged.repliesUnparsed = doc.querySelectorAll("ul.post-list > li").length, persist();
-                break;
+          let topics = [...groups.values()];
+          for (let r of topics) r.postIds.sort((a2, b) => b - a2);
+          return topics.sort((a2, b) => (b.postIds[0] || 0) - (a2.postIds[0] || 0) || b.topicId - a2.topicId), { uid: currentUid(), topics, lastBackupAt: a?.lastBackupAt || null, coverage: a?.coverage?.replies ? { ...a.coverage.replies } : null };
+        }
+        function userUrl(href, uid2, tab) {
+          try {
+            let url = new URL(href, new URL(api.routes.user(uid2, tab), location.origin)), tabs = url.searchParams.getAll("tab");
+            return url.origin !== location.origin || url.pathname !== "/user/" + uid2 || (tabs.length ? tabs.length !== 1 || tabs[0] !== tab : tab !== "topics") ? null : url;
+          } catch {
+            return null;
+          }
+        }
+        function readPageNumber(url) {
+          let params = url.searchParams, values = [...params.getAll("p"), ...params.getAll("page")];
+          return values.length ? values.length === 1 && /^\d+$/.test(values[0]) && validId2(Number(values[0])) ? Number(values[0]) : null : 1;
+        }
+        function discoverPagination(doc, uid2, tab, paging) {
+          for (let a of doc.querySelectorAll('a[href*="p="], a[href*="page="]')) {
+            let url = userUrl(a.getAttribute("href"), uid2, tab);
+            if (!url) continue;
+            let page = readPageNumber(url);
+            page > paging.total && (paging.total = page, paging.param = url.searchParams.has("page") ? "page" : "p");
+          }
+        }
+        async function fetchPage(uid2, tab, page, param) {
+          assertCurrent(uid2);
+          let path = api.routes.user(uid2, tab) + (page > 1 ? `&${param}=${page}` : ""), res = await api.net.raw(path, { purpose: "个人存档 · " + labels[tab] });
+          if (assertCurrent(uid2), !res.ok) throw new Error(`${labels[tab]}第 ${page} 页读取失败（HTTP ${res.status}）`);
+          let url = userUrl(res.url || path, uid2, tab);
+          if (!url || readPageNumber(url) !== page) throw new Error("备份地址已重定向，请检查登录账号。");
+          let doc = new DOMParser().parseFromString(res.text, "text/html"), activeTab = doc.querySelector(".tab-bar a.tab.active[href]"), activeUrl = activeTab && userUrl(activeTab.getAttribute("href"), uid2, tab);
+          if (activeTab && !activeUrl) throw new Error("用户或活动页签不匹配，已停止备份。");
+          if (!activeTab && !doc.querySelector("ul.post-list")) throw new Error("没有识别到个人列表，请检查登录状态。");
+          activeUrl && activeTab.setAttribute("href", activeUrl.pathname + activeUrl.search);
+          let profile = api.parse.snapshot(doc, url);
+          if (profile.me?.uid && profile.me.uid !== uid2 || profile.user?.uid && profile.user.uid !== uid2)
+            throw new Error("返回页面的账号与当前用户不匹配。");
+          return { doc, activeTab, items: profile.user?.items || [] };
+        }
+        function addRecords(a, tab, data) {
+          let { doc, activeTab, items } = data, saved = 0, rows = doc.querySelectorAll(".forum-main ul.post-list > li.post-item");
+          if (tab === "replies" && activeTab && api.parse.userReplies) {
+            for (let { topicId, postId, topicTitle } of api.parse.userReplies(doc, a.uid))
+              delete a.replies[topicId], a.replies[`${topicId}:${postId}`] = { id: topicId, postId, title: topicTitle }, saved++;
+            return Math.max(0, rows.length - saved);
+          }
+          let known = new Set(Object.values(a.replies).filter((x) => x?.postId).map((x) => x.id));
+          for (let it of items) {
+            if (!validId2(it.id) || !it.title) continue;
+            let url;
+            try {
+              url = new URL(it.url, location.origin);
+            } catch {
+              continue;
+            }
+            if (!(url.origin !== location.origin || url.pathname !== "/topic/" + it.id)) {
+              if (tab === "topics") {
+                if (it.authorId && it.authorId !== a.uid) continue;
+                a.topics[it.id] = {
+                  id: it.id,
+                  title: it.title,
+                  forumId: it.forumId,
+                  forumName: it.forumName,
+                  replies: it.replies,
+                  lastTs: it.lastActiveTs,
+                  pinned: it.pinned
+                };
+              } else if (url.searchParams.size === 0)
+                known.has(it.id) || (a.replies[it.id] = { id: it.id, title: it.title });
+              else {
+                let postId = Number(url.searchParams.get("replyid"));
+                if (url.searchParams.size !== 1 || !validId2(postId)) continue;
+                delete a.replies[it.id], known.add(it.id), a.replies[`${it.id}:${postId}`] = { id: it.id, postId, title: it.title };
               }
-              pagesDone++, persist();
+              saved++;
             }
           }
-          persist();
-          let summary = { ...summaryOf(merged), pagesDone };
-          return silent || api.ui.toast(`备份完成：主题 ${summary.topicCount} · 回帖 ${summary.replyCount}`, { title: "个人存档", type: "success" }), summary;
+          return Math.max(0, (rows.length || items.length) - saved);
+        }
+        async function runBackup(uid2, silent) {
+          let cfg = api.config(), cap = validId2(Number(cfg.maxPages)) ? Number(cfg.maxPages) : 50, categories = cfg.includeReplies ? ["topics", "replies"] : ["topics"], pagesDone = 0;
+          for (let tab of categories) {
+            let paging = { total: 1, param: "p" }, skipped = 0;
+            for (let page = 1; page <= Math.min(paging.total, cap); page++) {
+              panel?.uid === uid2 && (panel.status.textContent = `正在备份${labels[tab]} · 第 ${page} 页`);
+              let data = await fetchPage(uid2, tab, page, paging.param);
+              discoverPagination(data.doc, uid2, tab, paging);
+              let a = editableArchive(uid2);
+              !pagesDone && cfg.includeReplies && (a.coverage.replies = { pages: 0, total: null, complete: !1 }), skipped += addRecords(a, tab, data), a.coverage[tab] = { pages: page, total: paging.total, complete: page >= paging.total, skipped, checkedAt: Date.now() }, persist(a), pagesDone++;
+            }
+          }
+          assertCurrent(uid2);
+          let summary = { ...summaryOf(archGet()), pagesDone };
+          return silent || api.ui.toast(`已保存 ${summary.topicCount} 篇主题、${summary.replyCount} 条回帖记录`, { title: "个人存档", type: "success" }), summary;
+        }
+        function backup({ silent = !1 } = {}) {
+          let uid2 = currentUid();
+          if (!uid2) return Promise.reject(new Error("请先登录再备份"));
+          if (inflight?.uid === uid2) return inflight.job;
+          let job = runBackup(uid2, silent).finally(() => {
+            inflight?.job === job && (inflight = null), announce(uid2), active && panel?.uid === uid2 && api.ui.showTab("my-archive");
+          });
+          return inflight = { uid: uid2, job }, job;
+        }
+        function coverageOf(a, tab) {
+          let c = a.coverage?.[tab];
+          if (!c?.pages) return labels[tab] + "尚未核对";
+          let status = c.complete ? "" : "，仅部分页", skipped = c.skipped ? `，${c.skipped} 条跳过或重复` : "";
+          return `${labels[tab]} ${c.pages}/${c.total} 页${status}${skipped}`;
         }
         function toMarkdown(a) {
-          let s = summaryOf(a), fmt = (ts) => ts ? new Date(ts * 1e3).toLocaleDateString("zh-CN") : "", byTs = (x, y) => (y.lastTs || 0) - (x.lastTs || 0);
+          if (!a) return "";
+          let s = summaryOf(a), topics = Object.values(a.topics || {}).filter((t) => validId2(t?.id)).sort((x, y) => (y.lastTs || 0) - (x.lastTs || 0)), replies = Object.values(a.replies || {}).filter((t) => validId2(t?.id)).sort((x, y) => (y.postId || 0) - (x.postId || 0));
           return [
-            `# linux.sb 个人存档 · ${a.name || "uid " + a.uid}`,
+            `# linux.sb 个人存档 · ${mdLabel(a.name || "UID " + a.uid)}`,
             "",
-            `- 导出时间：${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")}`,
-            `- 首次备份：${new Date(s.firstBackupAt).toLocaleString("zh-CN")}`,
-            `- 主题 ${s.topicCount} 篇 · 回帖 ${s.replyCount} 条`,
+            `- 导出时间：${stamp(Date.now())}`,
+            `- 首次备份：${stamp(s.firstBackupAt)}`,
+            `- 主题 ${s.topicCount} 篇 · 回帖记录 ${s.replyCount} 条`,
+            `- ${coverageOf(a, "topics")} · ${coverageOf(a, "replies")}`,
             "",
             "## 主题",
             "",
-            ...Object.values(a.topics || {}).sort(byTs).map((t) => `- [${t.title}](${api.routes.topic(t.id)}) — ${t.forumName || ""}${t.replies != null ? ` · ${t.replies} 回复` : ""} · ${fmt(t.lastTs)}${t.pinned ? " · 📌" : ""}`),
+            ...topics.map((t) => {
+              let date2 = t.lastTs ? " · 最后活跃 " + new Date(t.lastTs * 1e3).toLocaleDateString("zh-CN") : "";
+              return `- [${mdLabel(t.title)}](${api.routes.topic(t.id)}) ${mdLabel(t.forumName)}${t.replies != null ? ` · ${t.replies} 回复` : ""}${date2}${t.pinned ? " · 📌" : ""}`;
+            }),
             "",
             "## 回帖",
             "",
-            ...a.repliesUnparsed ? [`原始条目 ${a.repliesUnparsed} 条（页面结构未解析，可从 JSON 档案补齐）`] : Object.values(a.replies || {}).sort(byTs).map((t) => `- [${t.title}](${api.routes.topic(t.id)}) · ${fmt(t.lastTs)}`)
+            ...replies.map((t) => {
+              let exact = validId2(t.postId) && api.routes.topicReply, url = exact ? api.routes.topicReply(t.id, t.postId) : api.routes.topic(t.id);
+              return `- [${mdLabel(t.title)}](${url}) · ${exact ? "回帖 ID " + t.postId : "旧记录，仅定位主题"}`;
+            })
           ].join(`
 `);
         }
-        function saveText(name, text2, mime) {
-          try {
-            let a = document.createElement("a");
-            return a.href = URL.createObjectURL(new Blob([text2], { type: mime })), a.download = name, a.click(), setTimeout(() => URL.revokeObjectURL(a.href), 4e3), !0;
-          } catch (e) {
-            return api.log("下载失败", e), lastDownload = { name, size: text2.length }, !1;
+        function renderLegacy(host, uid2, old) {
+          if (!old || Number(old.uid) !== uid2) return;
+          let candidates = [], current = archGet(), grouped = new Set(Object.values(current?.replies || {}).map((r) => r?.id));
+          for (let [tab, label] of Object.entries(labels))
+            for (let t of Object.values(old[tab] || {}))
+              !validId2(t?.id) || typeof t.title != "string" || (tab === "topics" ? current?.topics[t.id] : grouped.has(t.id)) || candidates.push({ tab, label, id: t.id, title: t.title.slice(0, 500) });
+          if (!candidates.length && !old.repliesUnparsed) return;
+          let box = document.createElement("details");
+          if (box.dataset.archiveLegacy = "", box.innerHTML = "<summary>核对旧档</summary><p>旧版曾在不同账号间合并记录。请只勾选属于当前账号的项目，原始副本仍保存在本机。</p>", old.repliesUnparsed) {
+            let note = document.createElement("p");
+            note.textContent = `旧档另有 ${Number(old.repliesUnparsed) || 0} 条未解析计数，请重新备份核对。`, box.append(note);
           }
+          let group = document.createElement("div");
+          group.style.cssText = "max-height:35vh;overflow:auto;overflow-wrap:anywhere";
+          let more = document.createElement("button"), recover = document.createElement("button");
+          more.type = recover.type = "button", more.className = recover.className = "lsb-btn", more.textContent = "再显示 50 条", recover.textContent = "并入已核对条目", recover.dataset.archiveRecover = "", recover.disabled = !0;
+          let shown = 0;
+          function load() {
+            let limit = Math.min(shown + 50, candidates.length);
+            for (; shown < limit; ) {
+              let entry = candidates[shown++], label = document.createElement("label"), checkbox = document.createElement("input");
+              checkbox.type = "checkbox", checkbox.value = entry.tab + ":" + entry.id, label.style.cssText = "display:block;padding:7px 0;cursor:pointer", label.append(checkbox, " " + entry.label + " · " + entry.title), group.append(label);
+            }
+            more.hidden = shown === candidates.length;
+          }
+          group.onchange = () => {
+            recover.disabled = !group.querySelector(":checked");
+          }, more.onclick = load, recover.onclick = () => {
+            if (!active || currentUid() !== uid2 || !box.isConnected || inflight?.uid === uid2) return;
+            let a = editableArchive(uid2), chosen = new Set([...group.querySelectorAll(":checked")].map((x) => x.value)), currentReplies = new Set(Object.values(a.replies).map((r) => r.id));
+            for (let { tab, id, title } of candidates)
+              chosen.has(tab + ":" + id) && (tab === "replies" && currentReplies.has(id) || (a[tab][id] ??= { id, title, recovered: !0 }));
+            try {
+              persist(a);
+            } catch (e) {
+              api.ui.toast(e.message, { type: "error" });
+              return;
+            }
+            announce(uid2), api.ui.showTab("my-archive");
+          }, load(), shown && box.append(group, more, recover), host.append(box);
         }
-        return api.ui.tab({
-          name: "个人存档",
-          order: 69,
-          render(host) {
-            let a = archGet();
-            host.innerHTML = a ? `<div class="lsb-row-desc">上次备份：${new Date(a.lastBackupAt).toLocaleString("zh-CN")} · 主题 ${Object.keys(a.topics || {}).length} 篇 · 回帖 ${Object.keys(a.replies || {}).length + (a.repliesUnparsed || 0)} 条</div>` : '<div class="lsb-empty">还没有备份过。</div>';
-            let bar = document.createElement("div");
-            bar.className = "lsb-actions", bar.style.cssText += ";border:0;padding:8px 0;flex-wrap:wrap";
-            let mkBtn = (label, primary, fn) => {
-              let b = document.createElement("button");
-              b.className = "lsb-btn" + (primary ? " is-primary" : ""), b.textContent = label, b.onclick = () => fn(b), bar.appendChild(b);
-            };
-            mkBtn("🔄 开始 / 增量备份", !0, (b) => {
-              b.disabled = !0, b.textContent = "抓取中…", backup().then(() => api.ui.showTab("my-archive")).catch((e) => api.ui.toast(e.message, { type: "error" })).finally(() => {
-                b.disabled = !1;
-              });
-            }), a && (mkBtn("⬇ JSON", !1, () => saveText(`linuxsb-my-${a.uid}-${today()}.json`, JSON.stringify(a, null, 2), "application/json")), mkBtn("⬇ Markdown", !1, () => saveText(`linuxsb-my-${a.uid}-${today()}.md`, toMarkdown(a), "text/markdown")), mkBtn("🗑 清空本地档", !1, async () => {
-              await api.ui.confirm("清空本地累积的存档？（不影响线上）") && (api.store.del("archive"), api.ui.showTab("my-archive"));
-            })), host.appendChild(bar);
+        function render(host) {
+          let uid2 = currentUid(), status = document.createElement("p"), bar = document.createElement("div");
+          panel = { uid: uid2, status };
+          let live = () => active && uid2 && uid2 === currentUid() && panel?.status === status, downloads = /* @__PURE__ */ new Map();
+          function disposeUrl(url) {
+            clearTimeout(downloads.get(url)), URL.revokeObjectURL(url), downloads.delete(url);
           }
-        }), api.handle("my-archive:summary", () => {
+          function save(ext) {
+            if (!live()) return;
+            let a2 = archGet();
+            if (!a2) return;
+            let name = `linuxsb-my-${uid2}-${today()}.${ext}`, contents = ext === "json" ? JSON.stringify(a2, null, 2) : toMarkdown(a2), type = ext === "json" ? "application/json" : "text/markdown";
+            try {
+              let link = document.createElement("a"), url = URL.createObjectURL(new Blob([contents], { type }));
+              downloads.set(url, setTimeout(() => disposeUrl(url), 4e3)), link.href = url, link.download = name, link.click();
+            } catch {
+              lastDownload = { name, size: contents.length }, api.ui.toast("下载失败，请检查浏览器下载设置。", { type: "error" });
+            }
+          }
+          function button(label, fn, primary = !1) {
+            let b = document.createElement("button");
+            return b.type = "button", b.className = primary ? "lsb-btn is-primary" : "lsb-btn", b.textContent = label, b.onclick = () => {
+              live() && fn(b);
+            }, bar.append(b), b;
+          }
+          status.className = "lsb-row-desc", status.setAttribute("role", "status"), bar.className = "lsb-actions", bar.style.cssText = "border:0;padding:8px 0;flex-wrap:wrap;justify-content:flex-start", host.append(status, bar);
+          let a = archGet(), busy = inflight?.uid === uid2;
+          if (!uid2) status.textContent = "请登录后打开本账号的存档。";
+          else if (busy) status.textContent = "正在备份，已读取的页面会逐页保存。";
+          else if (a) {
+            let s = summaryOf(a);
+            status.textContent = `UID ${uid2} · 主题 ${s.topicCount} 篇 · 回帖记录 ${s.replyCount} 条 · 上次保存 ${stamp(a.lastBackupAt)}`;
+            let info = document.createElement("p");
+            info.textContent = [coverageOf(a, "topics"), coverageOf(a, "replies")].join(" · "), host.insertBefore(info, bar);
+          } else status.textContent = `UID ${uid2} · 还没有备份过。`;
+          if (uid2) {
+            let start = button("开始 / 增量备份", (b) => {
+              b.disabled = !0, b.textContent = "正在备份…", bar.querySelector("[data-archive-clear]")?.setAttribute("disabled", ""), backup().catch((e) => {
+                active && currentUid() === uid2 && api.ui.toast(e.message, { type: "error" });
+              });
+            }, !0);
+            if (start.disabled = busy, a) {
+              button("下载 JSON", () => save("json")), button("下载 Markdown", () => save("md")), api.hasHandler("reading-center:open") && button("我回过的", () => api.request("reading-center:open", { tab: "replies" }).catch(() => {
+              }));
+              let clear = button("清空本账号存档", async () => {
+                !await api.ui.confirm(`清空 UID ${uid2} 的本地备份？线上内容与旧档副本将保留。`) || !live() || inflight?.uid === uid2 || (api.store.del(archiveKey(uid2)), announce(uid2), api.ui.showTab("my-archive"));
+              });
+              clear.dataset.archiveClear = "", clear.disabled = busy;
+            }
+            busy || renderLegacy(host, uid2, api.store.get("archive"));
+          }
+          return () => {
+            panel?.status === status && (panel = null);
+            for (let url of downloads.keys()) disposeUrl(url);
+          };
+        }
+        return api.ui.tab({ name: "个人存档", order: 69, render }), api.on("route:changed", () => {
+          panel && panel.uid !== currentUid() && api.ui.showTab("my-archive");
+        }), api.tabs.on("changed", ({ uid: uid2 } = {}) => {
+          uid2 === currentUid() && (panel && !inflight && api.ui.showTab("my-archive"), api.emit("changed", { uid: uid2 }));
+        }), api.handle("my-archive:participation", participation), api.handle("my-archive:summary", () => {
           let a = archGet();
           return a ? summaryOf(a) : { topicCount: 0, replyCount: 0, lastBackupAt: null, empty: !0 };
         }), api.handle("my-archive:debug", () => ({
@@ -22457,13 +23226,18 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           markdown: () => toMarkdown(archGet()),
           lastDownload: () => lastDownload,
           forget: (id) => {
-            let a = archGet();
-            delete a.topics[id], delete a.replies[id], api.store.set("archive", a);
+            if (!archGet() || !validId2(Number(id))) return;
+            let a = editableArchive(currentUid());
+            delete a.topics[id];
+            for (let [key, reply] of Object.entries(a.replies)) reply.id === Number(id) && delete a.replies[key];
+            persist(a), announce(a.uid);
           }
-        })), {};
+        })), api.onDispose(() => {
+          active = !1, panel = null;
+        }), {};
       }
       let w = typeof unsafeWindow < "u" ? unsafeWindow : window;
-      w.LSB && w.LSB.register && w.LSB.register(manifest2, setup), (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest: manifest2, setup });
+      w.LSB && w.LSB.register ? w.LSB.register(manifest2, setup) : (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest: manifest2, setup });
     }(), function() {
       "use strict";
       let manifest2 = {
@@ -22578,7 +23352,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let manifest2 = {
         id: "skin",
         name: "界面精修",
-        version: "2.0.82",
+        version: "2.0.83",
         description: "旧三段式与 iOS 27 单画布双模式，保留正文排版与站内安全链",
         author: "you",
         requires: { base: "^0.2.3" },
@@ -25404,12 +26178,16 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function nativeThreadParentFromContent(row, replyRows, inferred = null, contentEl = void 0, contentLinks = void 0, parts = null) {
           let content = contentEl === void 0 ? row.getElementsByClassName("post-content")[0] || null : contentEl;
           if (!content) return null;
+          let currentTopic = topicUrl(window2.location.href);
+          if (!currentTopic) return null;
           let baseHref = document2.baseURI || window2.location.href, baseHasParam = baseHref.indexOf("floor=") !== -1 || baseHref.indexOf("replyid=") !== -1 || baseHref.indexOf("reply_id=") !== -1, links = contentLinks || content.getElementsByTagName("a");
           for (let i = 0; i < links.length; i++) {
             let link = links[i], rawHref = link.getAttribute("href");
             if (!(rawHref === null || (!(rawHref.length === 0 || rawHref.charCodeAt(0) === 35) || !baseHasParam) && rawHref.indexOf("floor=") === -1 && rawHref.indexOf("replyid=") === -1 && rawHref.indexOf("reply_id=") === -1))
               try {
-                let url = new window2.URL(link.href, window2.location.href), floor = nativeThreadFloor(url.searchParams.get("floor"));
+                let url = new window2.URL(link.href, window2.location.href);
+                if (url.origin !== currentTopic.origin || url.pathname !== currentTopic.pathname) continue;
+                let floor = nativeThreadFloor(url.searchParams.get("floor"));
                 if (floor) return { floor, link };
                 let replyId = nativeThreadFloor(url.searchParams.get("replyid") || url.searchParams.get("reply_id")), parentFloor = replyId ? nativeThreadFloor(replyRows.get(replyId)?.dataset.floor) : "";
                 if (parentFloor) return { floor: parentFloor, link };
@@ -28801,12 +29579,12 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
       let manifest2 = {
         id: "suite",
         name: "重装套件",
-        version: "2.0.93",
+        version: "2.0.96",
         description: "全家桶总览：各模块状态卡片、快捷开关、跨模块关键指标",
         author: "you",
         requires: { base: "^2.4.1" },
         permissions: ["read", "ui", "events"]
-      }, MEMBERS = ["floor-stats", "hot-floor-badge", "resume-reading", "reading-center", "read-mark", "topic-marks", "home-return", "topic-preview", "unread-sentinel", "forum-watch", "checkin-calendar", "points-ledger", "title-forge-select", "data-migration", "my-archive", "annual-report", "skin", "live-feed", "perf-probe", "points-title-workbench-extra"], ERROR_KINDS = ["module-error", "plugin-error", "uncaught", "rejection"], STATE_LABELS2 = { active: "运行中", disabled: "已停用", error: "出错", skipped: "本页不适用", registered: "等待依赖" };
+      }, MEMBERS = ["floor-stats", "hot-floor-badge", "resume-reading", "reading-center", "read-mark", "topic-marks", "home-return", "topic-preview", "unread-sentinel", "forum-watch", "social-tools", "content-tools", "editor-tools", "checkin-calendar", "points-ledger", "title-forge-select", "data-migration", "my-archive", "annual-report", "skin", "live-feed", "perf-probe", "points-title-workbench-extra"], ERROR_KINDS = ["module-error", "plugin-error", "uncaught", "rejection"], STATE_LABELS2 = { active: "运行中", disabled: "已停用", error: "出错", skipped: "本页不适用", registered: "等待依赖" };
       function setup(api) {
         let W = typeof unsafeWindow < "u" ? unsafeWindow : window, today = () => {
           let x = /* @__PURE__ */ new Date(), p = (n) => String(n).padStart(2, "0");

@@ -2,9 +2,9 @@
 // @name         LINUX.SB 氧
 // @name:en      LINUX.SB Oxygen
 // @namespace    https://linux.sb/
-// @version      2.0.93
-// @description  linux.sb 正式功能套件：氢壳、实时流、未读哨兵、签到日历等 19 个非 AI 模块。
-// @description:en  Public feature pack for linux.sb with 19 non-AI modules. Requires LINUX.SB Hydrogen.
+// @version      2.0.96
+// @description  linux.sb 正式功能套件：氢壳、实时流、未读哨兵、签到日历等 22 个非 AI 模块。
+// @description:en  Public feature pack for linux.sb with 22 non-AI modules. Requires LINUX.SB Hydrogen.
 // @author       xB70sR71
 // @license      MIT
 // @match        https://linux.sb/*
@@ -18,20 +18,23 @@
 // · LSB·楼层统计（示例插件：服务提供方） v1.0.1
 // · LSB·高频发言标记（示例插件：服务消费方） v1.0.1
 // · LSB·断点续读 v1.0.7
-// · LSB·阅读中心 v1.0.3
+// · LSB·阅读中心 v1.1.1
 // · LSB·已读置灰 v1.0.7
 // · LSB·红包发卡 v1.0.0
 // · LSB·首页回位 v1.0.2
 // · LSB·主楼预览 v1.1.3
 // · LSB·未读哨兵 v1.0.17
-// · LSB·机会监控 v1.0.2
+// · LSB·机会监控 v1.1.0
+// · LSB·饼友备注与过滤 v1.0.1
+// · LSB·正文工具 v1.0.0
+// · LSB·编辑器模板 v1.0.0
 // · LSB·签到日历 v1.0.4
 // · LSB·积分趋势 v1.0.3
 // · LSB·熔炼材料筛选 v1.0.0
 // · LSB·配置迁移 v1.0.0
-// · LSB·个人存档 v1.0.0
+// · LSB·个人存档 v1.1.0
 // · LSB·年度报告 v1.0.1
-// · LSB·界面精修 v2.0.82
+// · LSB·界面精修 v2.0.83
 // · LSB·实时流 v1.2.28
 // · LSB·性能探针 v1.0.0
 //
@@ -453,23 +456,76 @@
 
 
 ;
-/* ══════════════ LSB·阅读中心 v1.0.3 (reading-center) ══════════════ */
+/* ══════════════ LSB·阅读中心 v1.1.1 (reading-center) ══════════════ */
 (function () {
   'use strict'
 
   const manifest = {
-    id: 'reading-center', name: '阅读中心', version: '1.0.3',
+    id: 'reading-center', name: '阅读中心', version: '1.1.1',
     description: '统一最近阅读、稍后阅读与继续阅读', author: 'you',
     requires: { base: '^2.4.2' }, permissions: ['read', 'storage', 'ui', 'events'],
   }
   const CAP = 500, BATCH = 50
   const validId = (v) => Number.isSafeInteger(Number(v)) && Number(v) > 0
 
+  const hasObservedReplies = (record) => record.latest > record.baseline
+
   function setup(api) {
     let alive = true, generation = 0, view = null, viewRefs = null
     let history = [], sourceStatus = 'unavailable', activeTab = 'recent', query = '', limit = BATCH
-    let laterRaw = null, laterParsed = null
+    let laterRaw = null, laterParsed = null, onlyObserved = false
     const EMPTY_LATER = Object.freeze({})
+    const holdRows = new Map()
+    let holdRaw = null, holdParsed = EMPTY_LATER
+    const readHolds = () => {
+      const raw = api.store.get('held-topics', EMPTY_LATER)
+      if (raw === holdRaw) return holdParsed
+      holdRaw = raw
+      holdParsed = Object.fromEntries(Object.entries(raw && typeof raw === 'object' ? raw : {}).filter(([id, x]) =>
+        validId(id) && x && typeof x.title === 'string' && Number.isSafeInteger(x.baseline) && x.baseline >= 0 &&
+        Number.isSafeInteger(x.latest) && x.latest >= x.baseline && Number.isFinite(x.addedAt)))
+      return holdParsed
+    }
+    function changeHold(id, record) {
+      const holds = { ...readHolds() }
+      if (record) {
+        if (!holds[id] && Object.keys(holds).length >= CAP) return api.ui.toast('已收起 500 帖，请先恢复一些条目。')
+        holds[id] = record
+      } else delete holds[id]
+      api.store.set('held-topics', holds)
+      for (const [li, entry] of holdRows) {
+        if (entry.id === id) li.classList.toggle('lsb-reading-held', !!holds[id] && holds[id].latest === holds[id].baseline)
+      }
+      paint()
+    }
+    function trackListItem(li, host, item) {
+      if (!item || !validId(item.id) || !Number.isSafeInteger(item.replies) || item.replies < 0) return
+      const id = Number(item.id), record = readHolds()[id]
+      let entry = holdRows.get(li)
+      if (entry && entry.id !== id) { entry.button.remove(); holdRows.delete(li); entry = null }
+      if (!entry) {
+        const button = document.createElement('button')
+        button.type = 'button'; button.className = 'lsb-reading-toggle'; button.dataset.readingHold = String(id)
+        button.textContent = '收起至有新回复'
+        button.addEventListener('click', (event) => {
+          event.preventDefault(); event.stopPropagation()
+          const current = api.parse.listItem(li)
+          if (!current || Number(current.id) !== id || !Number.isSafeInteger(current.replies) || current.replies < 0) return
+          changeHold(id, { title: String(current.title || ('#' + id)).slice(0, 500), baseline: current.replies, latest: current.replies, addedAt: Date.now() })
+        })
+        host.append(button); entry = { id, button }; holdRows.set(li, entry)
+      }
+      if (record && item.replies > record.latest) changeHold(id, { ...record, latest: item.replies })
+      else li.classList.toggle('lsb-reading-held', !!record && record.latest === record.baseline)
+    }
+    function refreshHolds() {
+      const holds = readHolds()
+      for (const [li, entry] of holdRows) {
+        if (!li.isConnected) { if (li.getRootNode?.().nodeType !== 11) holdRows.delete(li); continue }
+        const record = holds[entry.id]
+        li.classList.toggle('lsb-reading-held', !!record && record.latest === record.baseline)
+      }
+    }
     const buttons = new Set(), timeCache = new Map(), esc = api.util.esc
     const pad2 = (n) => (n < 10 ? '0' + n : '' + n)
 
@@ -514,9 +570,11 @@
       return val
     }
 
-    function rows(later) {
+    function rows(later, tracked) {
       const byId = new Map(history.map((x) => [x.topicId, x]))
-      const list = activeTab === 'recent' ? history : Object.entries(later)
+      const list = activeTab === 'recent' ? history : activeTab === 'held'
+        ? tracked.filter(([, record]) => !onlyObserved || hasObservedReplies(record)).map(([id, x]) => ({ ...byId.get(Number(id)), ...x, topicId: Number(id) })).sort((a, b) => b.addedAt - a.addedAt)
+        : Object.entries(later)
         .map(([id, x]) => ({ ...byId.get(Number(id)), topicId: Number(id), title: byId.get(Number(id))?.title || x.title, addedAt: x.addedAt }))
         .sort((a, b) => b.addedAt - a.addedAt || b.topicId - a.topicId)
       const needle = query.trim().toLowerCase()
@@ -525,7 +583,15 @@
 
     function paint() {
       if (!alive || !view?.isConnected) return
-      const later = loadLater(), list = rows(later)
+      const later = loadLater(), tracked = activeTab === 'held' ? Object.entries(readHolds()) : []
+      const list = rows(later, tracked)
+      viewRefs.heldFilter.hidden = activeTab !== 'held'
+      if (activeTab === 'held') {
+        const observedCount = tracked.filter(([, record]) => hasObservedReplies(record)).length
+        viewRefs.observed.setAttribute('aria-pressed', String(onlyObserved))
+        const count = '已观察到新回复：' + observedCount + ' / ' + tracked.length
+        if (viewRefs.heldCount.textContent !== count) viewRefs.heldCount.textContent = count
+      }
       const statusEl = viewRefs?.status || view.querySelector('[data-reading-status]')
       const nextStatus = sourceStatus === 'ok'
         ? `${history.length} 帖有阅读记录 · ${Object.keys(later).length} / ${CAP} 帖稍后阅读`
@@ -541,8 +607,12 @@
       rowsEl.innerHTML = list.length ? list.slice(0, limit).map((x) => {
         const pos = Number.isSafeInteger(x.floor) ? `读到 #${x.floor} · 第 ${x.page || 1} 页` : '尚无阅读位置'
         const saved = !!later[x.topicId], url = href(x)
+        if (activeTab === 'held') {
+          const status = hasObservedReplies(x) ? '净增 ' + (x.latest - x.baseline) + ' 条回复' : '等待新回复'
+          return '<article class="lsb-reading-row" data-reading-topic="' + x.topicId + '"><div class="lsb-reading-main"><a class="lsb-reading-title" href="' + url + '">' + esc(x.title) + '</a><p>' + status + ' · ' + pos + '</p></div><div class="lsb-reading-actions"><button type="button" class="lsb-btn" data-reading-unhold>停止追踪并恢复</button></div></article>'
+        }
         return `<article class="lsb-reading-row" data-reading-topic="${x.topicId}"><div class="lsb-reading-main"><a class="lsb-reading-title" href="${url}">${esc(x.title || `帖子 #${x.topicId}`)}</a><p>${pos} · ${esc(formatTime(activeTab === 'later' ? x.addedAt : x.updatedAt))}</p></div><div class="lsb-reading-actions"><a class="lsb-btn" href="${url}">${x.floor > 0 ? '继续阅读' : '打开帖子'}</a><button type="button" class="lsb-btn" ${saved ? 'data-reading-remove' : 'data-reading-save'}>${saved ? '移出稍后阅读' : '稍后阅读'}</button></div></article>`
-      }).join('') : `<p class="lsb-empty">${query.trim() ? '没有匹配的帖子。' : activeTab === 'later' ? '还没有稍后阅读。在帖子标题旁或最近阅读中点击「稍后阅读」。' : sourceStatus === 'ok' ? '还没有阅读记录，打开一篇帖子开始阅读。' : '启用「断点续读」后可查看已有记录。'}</p>`
+      }).join('') : `<p class="lsb-empty">${query.trim() ? '没有匹配的帖子。' : activeTab === 'held' ? (onlyObserved ? '暂未观察到追踪帖的新回复。' : '没有收起的帖子。在列表点击「收起至有新回复」。') : activeTab === 'later' ? '还没有稍后阅读。在帖子标题旁或最近阅读中点击「稍后阅读」。' : sourceStatus === 'ok' ? '还没有阅读记录，打开一篇帖子开始阅读。' : '启用「断点续读」后可查看已有记录。'}</p>`
       const more = viewRefs?.more || view.querySelector('[data-reading-more]')
       more.hidden = list.length <= limit
       more.textContent = `加载更多（已显示 ${Math.min(limit, list.length)} / ${list.length}）`
@@ -566,25 +636,29 @@
 
     function render(host) {
       view = document.createElement('section'); view.dataset.readingCenter = ''; view.className = 'lsb-reading-center'
-      query = ''; limit = BATCH
+      query = ''; limit = BATCH; onlyObserved = false
       view.innerHTML =
         '<header><h2>阅读中心</h2><p>找回读过的帖子，也留一些给下次。</p></header>' +
-        '<div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div>' +
+        '<div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="held">收起的帖子</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div>' +
+        '<div class="lsb-reading-held-filter" data-reading-held-filter hidden><button type="button" class="lsb-btn" data-reading-observed aria-pressed="false">只看已观察到的新回复</button><span data-reading-held-count role="status"></span></div>' +
         '<label class="lsb-reading-search">搜索本地记录<input type="search" placeholder="标题或主题 ID" aria-label="搜索本地阅读记录"></label>' +
         '<p class="lsb-reading-status" data-reading-status role="status" aria-live="polite">正在读取本地记录…</p>' +
         '<div data-reading-rows></div><button type="button" class="lsb-btn" data-reading-more hidden>加载更多</button>' +
         '<p class="lsb-reading-note">稍后阅读仅保存在本地，不会加入站点收藏。阅读记录的保留时间由「断点续读」设置决定。</p>'
-      viewRefs = { status: view.querySelector('[data-reading-status]'), tabs: [...view.querySelectorAll('[data-reading-tab]')], rows: view.querySelector('[data-reading-rows]'), more: view.querySelector('[data-reading-more]') }
+      viewRefs = { status: view.querySelector('[data-reading-status]'), tabs: [...view.querySelectorAll('[data-reading-tab]')], rows: view.querySelector('[data-reading-rows]'), more: view.querySelector('[data-reading-more]'),
+        heldFilter: view.querySelector('[data-reading-held-filter]'), observed: view.querySelector('[data-reading-observed]'), heldCount: view.querySelector('[data-reading-held-count]') }
       view.addEventListener('input', (e) => { if (alive && e.target.type === 'search') { query = e.target.value; limit = BATCH; paint() } })
       view.addEventListener('click', (e) => {
         if (!alive) return
         const btn = e.target.closest('button')
         if (btn?.hasAttribute('data-reading-tab')) { activeTab = btn.dataset.readingTab; limit = BATCH; paint() }
+        else if (btn === viewRefs?.observed && activeTab === 'held') { onlyObserved = !onlyObserved; limit = BATCH; paint() }
         else if (btn?.hasAttribute('data-reading-refresh')) refresh()
         else if (btn?.hasAttribute('data-reading-more')) { limit += BATCH; paint() }
         else if (btn) {
           const row = btn.closest('[data-reading-topic]')
-          if (row) saveLater(Number(row.dataset.readingTopic), row.querySelector('a').textContent, btn.hasAttribute('data-reading-remove'))
+          if (row && btn.hasAttribute('data-reading-unhold')) changeHold(Number(row.dataset.readingTopic), null)
+          else if (row) saveLater(Number(row.dataset.readingTopic), row.querySelector('a').textContent, btn.hasAttribute('data-reading-remove'))
         }
         if (e.target.closest('a[href]') && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
           view.closest('.lsb-panel')?.querySelector('.lsb-panel-close')?.click()
@@ -624,8 +698,9 @@
     function decorateList(li) {
       if (!alive || !li.isConnected) return
       const host = li.getElementsByClassName('post-title-row')[0] || li.getElementsByClassName('post-body')[0] || li
-      if (hasToggleChild(host)) return
       const cached = api.snapshot?._listByEl?.get(li)
+      trackListItem(li, host, cached ?? api.parse.listItem(li))
+      if (hasToggleChild(host)) return
       if (cached?.id) { addButton(host, cached.id, cached.title, true); return }
       if (li.parentElement?.classList?.contains('node-node-list')) return
       const titles = li.getElementsByClassName('post-title')
@@ -677,17 +752,23 @@
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisible)
     api.dom.each(api.sel.listItems, decorateList)
-    api.on('route:changed', syncPage)
+    api.on('route:changed', () => { refreshHolds(); syncPage() })
+    api.on('live-feed:list-row-updated', ({ id } = {}) => {
+      for (const [li, entry] of holdRows) if (li.isConnected && entry.id === Number(id)) {
+        trackListItem(li, entry.button.parentElement, api.parse.listItem(li))
+      }
+    })
     api.on('plugin:resume-reading:changed', () => { if (view?.isConnected) refresh() })
     for (const ev of ['plugin:activated', 'plugin:disabled']) api.on(ev, ({ id } = {}) => { if (id === 'resume-reading' && view?.isConnected) refresh() })
-    api.store.watch(() => { if (alive) { paintButtons(); paint() } })
+    api.store.watch(() => { if (alive) { paintButtons(); refreshHolds(); paint() } })
     api.ui.tab({ name: '阅读中心', order: 59, render })
     api.handle('reading-center:open', () => { if (alive) api.ui.openPanel('reading-center') })
     api.handle('reading-center:debug', () => ({ refresh, state: () => ({ activeTab, sourceStatus, recentCount: history.length, laterCount: Object.keys(loadLater()).length }) }))
     api.ui.style(
-      '.lsb-reading-center{color:var(--text,#222);min-width:0}.lsb-reading-center h2{margin:0 0 6px;font-size:22px}' +
+      '.lsb-reading-held{display:none!important}.lsb-reading-center{color:var(--text,#222);min-width:0}.lsb-reading-center h2{margin:0 0 6px;font-size:22px}' +
       '.lsb-reading-center header p,.lsb-reading-status,.lsb-reading-note,.lsb-reading-main p{color:var(--text,#222);opacity:.72;font-size:12px;line-height:1.6}' +
       '.lsb-reading-toolbar,.lsb-reading-toolbar [role=tablist],.lsb-reading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}' +
+      '.lsb-reading-held-filter{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px;font-size:12px}.lsb-reading-held-filter .lsb-btn{min-height:44px}.lsb-reading-held-filter .lsb-btn[aria-pressed=true]{color:var(--brand,#38867c);border-color:currentColor}' +
       '.lsb-reading-toolbar{justify-content:space-between;margin:18px 0 14px}.lsb-reading-search{display:block;font-size:12px}' +
       '.lsb-reading-search input{display:block;box-sizing:border-box;width:100%;min-width:0;padding:10px;margin-top:6px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--panel,#fff);color:inherit;font:inherit;font-size:14px}' +
       '.lsb-reading-row{padding:16px 0;border-bottom:1px solid var(--line,#ddd)}' +
@@ -702,6 +783,8 @@
       alive = false; generation++
       document.removeEventListener('click', onToggle); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onVisible)
       for (const b of buttons) b.remove(); buttons.clear()
+      for (const [li, entry] of holdRows) { li.classList.remove('lsb-reading-held'); entry.button.remove() }
+      holdRows.clear()
       document.querySelectorAll('[data-reading-topic-actions]').forEach((h) => h.remove())
       view?.remove(); view = null; document.getElementById('lsb-style-reading-center')?.remove()
     })
@@ -1542,12 +1625,12 @@
 
 
 ;
-/* ══════════════ LSB·机会监控 v1.0.2 (forum-watch) ══════════════ */
+/* ══════════════ LSB·机会监控 v1.1.0 (forum-watch) ══════════════ */
 (function () {
   'use strict'
 
   const manifest = {
-    id: 'forum-watch', name: '机会监控', version: '1.0.2',
+    id: 'forum-watch', name: '机会监控', version: '1.1.0',
     description: '版块新帖关键词命中提醒；多标签选主去重',
     author: 'you', requires: { base: '^0.1.0' }, permissions: ['read', 'storage', 'ui', 'events'],
     config: {
@@ -1555,6 +1638,8 @@
       keywords: { type: 'textarea', label: '关键词（每行一个，不区分大小写）', default: '', rows: 4 },
       intervalMin: { type: 'number', label: '巡检间隔 (分钟)', default: 5 },
       jitterMs: { type: 'number', label: '选主随机延迟 (ms)', default: 1000 },
+      silentFirst: { type: 'switch', label: '首次巡检只建立基线，从下次新帖开始提醒', default: false },
+      skipPinned: { type: 'switch', label: '跳过置顶主题', default: false },
       notifyDesktop: { type: 'switch', label: '桌面通知', default: false },
       watchRedPacket: { type: 'switch', label: '盯红包（列表标记为活着）', default: false },
       watchVirtualCard: { type: 'switch', label: '盯发卡（列表标记为活着）', default: false },
@@ -1562,68 +1647,107 @@
   }
 
   function setup(api) {
-    let cfg = api.config(), timer = null, inflight = null, lastErr = null, nextAt = null
+    let cfg = api.config(), timer = null, inflight = null, nextAt = null, disposed = false
+    let refreshPanel = null
     const probeData = {}
-    const JITTER = Number.isFinite(Number(cfg.jitterMs)) ? Math.max(0, Number(cfg.jitterMs)) : 1200
-    api.on('config:changed:forum-watch', () => { cfg = api.config(); if (election.isLeader) scheduleNext() })
-
-    const forumIds = () => (cfg.forums || '').split(/[,，\s]+/).map(Number).filter((x) => x > 0)
-    const keywords = () => (cfg.keywords || '').split(/\n+/).map((s) => s.trim().toLowerCase()).filter(Boolean)
-    const seenGet = () => api.store.get('seen', {}) || {}
-    const seenSet = (m) => api.store.set('seen', m)
-    const hitsGet = () => api.store.get('hits', []) || []
-    const pushHits = (items) => api.store.set('hits', [...items, ...hitsGet()].slice(0, 200))
-
+    const status = new Map(), recapture = new Set()
+    const forumIds = () => [...new Set(String(cfg.forums || '').split(/[,，\s]+/).map(Number).filter((x) => Number.isSafeInteger(x) && x > 0))]
+    const keywords = () => String(cfg.keywords || '').split(/\n+/).map((s) => s.trim().toLowerCase()).filter(Boolean)
+    const lastError = () => [...status.values()].filter((s) => s.error).map((s) => `版块 ${s.id} · ${s.error}`).join('，') || null
+    // 同次写入水位和命中，兼容旧版两份记录。
+    function inbox() {
+      const state = api.store.get('inbox')
+      if (state?.seen && Array.isArray(state.hits)) return state
+      return { seen: api.store.get('seen') || {}, hits: api.store.get('hits') || [] }
+    }
+    const hitsGet = () => inbox().hits
+    function cancel() {
+      clearTimeout(timer)
+      timer = nextAt = null
+      inflight?.controller.abort()
+      inflight = null
+    }
     const election = api.election({
       onPromote: () => cycle(),
-      onDemote: () => { if (timer) clearTimeout(timer); timer = null; nextAt = null },
-      jitter: JITTER,
+      onDemote: cancel,
+      jitter: Number.isFinite(Number(cfg.jitterMs)) ? Math.max(0, Number(cfg.jitterMs)) : 1200,
     })
-    function scheduleNext() {
-      if (timer) clearTimeout(timer)
-      nextAt = Date.now() + cfg.intervalMin * 60000
-      timer = setTimeout(() => cycle(), cfg.intervalMin * 60000)
-      timer.unref?.()
+    function reload() {
+      cancel()
+      cfg = api.config()
+      status.clear()
+      if (election.isLeader) cycle()
+      refreshPanel?.()
     }
-    api.onDispose(() => { if (timer) clearTimeout(timer); timer = null })
+    api.on('config:changed:forum-watch', () => { api.tabs.post('settings'); reload() })
+    api.tabs.on('settings', reload)
+    api.tabs.on('hits', () => refreshPanel?.())
+    api.onDispose(() => { disposed = true; cancel(); refreshPanel = null })
 
-    async function cycle(force = false) {
-      if (inflight || (election.role === 'follower' && !force)) return inflight
-      inflight = (async () => {
+    function commitForum(fid, items, kws) {
+      const state = inbox()
+      const firstRun = !Object.hasOwn(state.seen, fid)
+      const per = { ...state.seen[fid] }, fresh = [], inInbox = new Set(state.hits.map((hit) => String(hit.tid)))
+      const now = Date.now()
+      for (const it of items) {
+        if (!it.id || (cfg.skipPinned && it.pinned)) continue
+        const known = Object.hasOwn(per, it.id)
+        per[it.id] = now
+        const id = String(it.id)
+        if (known || (inInbox.has(id) && !recapture.has(id)) || (cfg.silentFirst && firstRun)) continue
+        const reasons = [], kw = kws.find((k) => String(it.title).toLowerCase().includes(k))
+        if (kw) reasons.push(kw)
+        if (cfg.watchRedPacket && it.marks?.redPacket === 'live') reasons.push('红包')
+        if (cfg.watchVirtualCard && it.marks?.virtualCard === 'live') reasons.push('发卡')
+        if (reasons.length) { inInbox.add(id); recapture.delete(id); fresh.push({ tid: it.id, title: it.title, forumId: fid, reasons, kw: reasons.join(' · '), author: it.authorName, ts: now }) }
+      }
+      const recent = Object.entries(per).sort((a, b) => b[1] - a[1]).slice(0, 400)
+      api.store.set('inbox', { seen: { ...state.seen, [fid]: Object.fromEntries(recent) }, hits: [...fresh, ...state.hits].slice(0, 200) })
+      probeData.lastFresh = fresh.length
+      status.set(fid, { id: fid, ts: now, items: items.length, fresh: fresh.length, silent: firstRun && cfg.silentFirst })
+      if (fresh.length) { api.tabs.post('hits'); announce(fresh) }
+    }
+    async function scan(signal, ids, kws) {
+      if (!kws.length && !cfg.watchRedPacket && !cfg.watchVirtualCard) return
+      for (const fid of ids) {
+        if (signal.aborted) return
         try {
-          const kws = keywords(), watchingMarks = !!(cfg.watchRedPacket || cfg.watchVirtualCard)
-          if (!kws.length && !watchingMarks) return
-          const seen = seenGet()
-          let dirty = false
-          for (const fid of forumIds()) {
-            const doc = await api.net.doc(api.routes.forum(fid, { sort: 'post' }))
-            probeData.fetches = (probeData.fetches || 0) + 1
-            const items = api.parse.list(doc)
-            probeData.lastItems = items.length; probeData.lastTitles = items.slice(0, 3).map((x) => x.title)
-            const per = seen[fid] || {}, fresh = []
-            for (const it of items) {
-              if (per[it.id]) continue
-              per[it.id] = it.lastActiveTs || Date.now()
-              const reasons = [], kw = kws.find((k) => String(it.title).toLowerCase().includes(k))
-              if (kw) reasons.push(kw)
-              if (cfg.watchRedPacket && it.marks?.redPacket === 'live') reasons.push('红包')
-              if (cfg.watchVirtualCard && it.marks?.virtualCard === 'live') reasons.push('发卡')
-              if (reasons.length) fresh.push({ tid: it.id, title: it.title, forumId: fid, reasons, kw: reasons.join(' · '), author: it.authorName, ts: Date.now() })
-            }
-            const keys = Object.keys(per).sort((a, b) => per[b] - per[a]).slice(0, 400)
-            seen[fid] = Object.fromEntries(keys.map((k) => [k, per[k]]))
-            dirty = true; probeData.lastFresh = fresh.length
-            if (fresh.length) { pushHits(fresh); announce(fresh) }
-          }
-          if (dirty) seenSet(seen)
+          const doc = await api.net.doc(api.routes.forum(fid, { sort: 'post' }), { signal })
+          if (signal.aborted) return
+          const items = api.parse.list(doc)
+          if (!items.length && !doc.querySelector('ul.post-list')) throw new Error('未识别到主题列表')
+          probeData.fetches = (probeData.fetches || 0) + 1
+          probeData.lastItems = items.length
+          probeData.lastTitles = items.slice(0, 3).map((x) => x.title)
+          commitForum(fid, items, kws)
         } catch (e) {
-          lastErr = String(e?.message || e); api.log('机会监控巡检失败', lastErr)
-        } finally {
-          inflight = null
-          if (election.isLeader) scheduleNext()
+          if (signal.aborted) return
+          const error = String(e?.message || e)
+          status.set(fid, { id: fid, ts: Date.now(), error })
+          api.log('机会监控巡检失败', fid, error)
         }
-      })()
-      return inflight
+      }
+    }
+    function cycle(force = false) {
+      if (disposed || (!force && !election.isLeader)) return Promise.resolve()
+      if (inflight) return inflight.promise
+      clearTimeout(timer)
+      nextAt = null
+      const controller = new AbortController()
+      const promise = scan(controller.signal, forumIds(), keywords()).finally(() => {
+        if (controller.signal.aborted) return
+        inflight = null
+        if (election.isLeader) {
+          const delay = Math.min(1440, Math.max(1, Number(cfg.intervalMin) || 5)) * 60000
+          nextAt = Date.now() + delay
+          timer = setTimeout(() => cycle(), delay)
+          timer.unref?.()
+        }
+        refreshPanel?.()
+      })
+      inflight = { controller, promise }
+      refreshPanel?.()
+      return promise
     }
 
     function announce(items) {
@@ -1640,25 +1764,42 @@
     api.ui.configTab({
       name: '机会监控', order: 66,
       render(host) {
-        const hits = hitsGet(), head = document.createElement('div')
+        const head = document.createElement('div'), entries = document.createElement('div')
         head.className = 'lsb-row-desc'; head.style.margin = '10px 0 6px'
-        head.textContent = `角色：${election.role === 'leader' ? '本标签巡检中' : election.role === 'follower' ? '由其它标签巡检' : '待定'}${lastErr ? ' · 最近错误：' + lastErr : ''}`
-        host.appendChild(head)
-        host.insertAdjacentHTML('beforeend', hits.length
+        host.append(head, entries)
+        refreshPanel = () => {
+          if (!head.isConnected && !entries.isConnected && host.isConnected) return
+          const hits = hitsGet(), lastErr = lastError()
+          head.textContent = `角色：${election.role === 'leader' ? '本标签巡检中' : election.role === 'follower' ? '由其它标签巡检' : '待定'}${lastErr ? ' · 最近错误：' + lastErr : ''}`
+          entries.replaceChildren()
+          entries.insertAdjacentHTML('beforeend', hits.length
           ? hits.slice(0, 30).map((h) => `<div class="lsb-row"><div class="lsb-row-main"><a class="lsb-row-name" href="${api.routes.topic(h.tid)}">${api.util.esc(h.title)}</a><div class="lsb-row-desc">命中「${api.util.esc(h.kw)}」 · ${h.author ? api.util.esc(h.author) + ' · ' : ''}${new Date(h.ts).toLocaleString('zh-CN')}</div></div><a class="lsb-btn" href="${api.routes.topic(h.tid)}">查看</a></div>`).join('')
           : '<div class="lsb-empty">还没有命中记录。</div>')
+        }
+        refreshPanel()
         const bar = document.createElement('div'), test = document.createElement('button'), clear = document.createElement('button')
         bar.style.cssText = 'display:flex;gap:8px;margin-top:10px'
-        test.className = 'lsb-btn'; test.textContent = '立即巡检'; test.onclick = () => cycle(true).then(() => api.ui.showTab('forum-watch'))
+        test.className = 'lsb-btn'; test.textContent = '立即巡检'; test.onclick = () => cycle(true)
         clear.className = 'lsb-btn'; clear.textContent = '清空命中'
-        clear.onclick = async () => { if (await api.ui.confirm('清空全部命中记录？')) { api.store.set('hits', []); api.ui.showTab('forum-watch') } }
+        clear.onclick = async () => { if (await api.ui.confirm('清空全部命中记录？')) { api.store.set('inbox', { ...inbox(), hits: [] }); api.tabs.post('hits'); refreshPanel?.() } }
         bar.append(test, clear); host.appendChild(bar)
       },
     })
 
     api.handle('forum-watch:debug', () => ({
-      role: () => election.role, election: () => election.state(), tick: () => cycle(true), lastError: () => lastErr, hits: hitsGet,
-      forget: (tid) => { const m = seenGet(); for (const fid of Object.keys(m)) if (m[fid] && typeof m[fid] === 'object') delete m[fid][tid]; seenSet(m) },
+      role: () => election.role, election: () => election.state(), tick: () => cycle(true), lastError, hits: hitsGet,
+      forget: (tid) => {
+        const state = inbox()
+        const seen = Object.fromEntries(Object.entries(state.seen).map(([fid, ids]) => {
+          const copy = { ...ids }; delete copy[tid]; return [fid, copy]
+        }))
+        if (state.hits.some((hit) => String(hit.tid) === String(tid))) {
+          recapture.add(String(tid))
+          if (recapture.size > 200) recapture.delete(recapture.values().next().value)
+        }
+        api.store.set('inbox', { seen, hits: state.hits })
+        api.tabs.post('hits'); refreshPanel?.()
+      },
       probe: () => ({ forums: forumIds(), kws: keywords(), watchRedPacket: !!cfg.watchRedPacket, watchVirtualCard: !!cfg.watchVirtualCard, ...probeData }),
     }))
     return {}
@@ -1666,7 +1807,680 @@
 
   const w = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window
   if (w.LSB && w.LSB.register) w.LSB.register(manifest, setup)
-  else ;(w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest, setup })
+  else (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest, setup })
+})()
+
+
+;
+/* ══════════════ LSB·饼友备注与过滤 v1.0.1 (social-tools) ══════════════ */
+(function () {
+  'use strict'
+  const manifest = {
+    id: 'social-tools', name: '饼友备注与过滤', version: '1.0.1', description: '本地保存饼友备注，并按关键词折叠列表标题或帖子正文。',
+    author: 'you', requires: { base: '^2.4.17' }, permissions: ['read', 'storage', 'ui', 'events'],
+    config: {
+      notes: { type: 'switch', label: '显示饼友备注按钮', default: true },
+      keywords: { type: 'textarea', label: '折叠关键词（每行一项）', default: '' },
+      bodies: { type: 'switch', label: '同时检查正文', default: false },
+    },
+  }
+
+  function setup(api) {
+    const authorSelector = '.post-author[href], .post-meta a[href], a.avatar-profile-link[href]'
+    const targetSelector = '.post-content, li.post-item:not(.post-entry) .post-title'
+    const noteNodes = new Map(), filters = new Map()
+    let opened = new WeakSet()
+    const uidOf = (anchor) => {
+      try {
+        const url = new URL(anchor.href)
+        return url.origin === location.origin ? url.pathname.match(/^\/user\/([1-9]\d*)\/?$/)?.[1] : null
+      } catch { return null }
+    }
+    const owner = () => /^[1-9]\d*$/.test(String(api.me?.uid ?? '')) ? String(api.me.uid) : ''
+    const noteKey = (account, uid) => 'note:' + account + ':' + uid
+    // A list row normally has two links to its author: avatar and username.
+    // Only mount one note by the name; never mount it inside the fixed avatar box.
+    function noteAnchor(anchor) {
+      const row = anchor.closest('li.post-item')
+      if (!row) return anchor
+      const named = row.querySelector('a.post-author[href]')
+      if (named && uidOf(named)) return named
+      const avatar = row.querySelector('a.avatar-profile-link[href]')
+      const avatarUid = avatar && uidOf(avatar)
+      const meta = [...row.querySelectorAll('.post-meta a[href]')].filter((a) => uidOf(a))
+      if (avatarUid) return meta.find((a) => uidOf(a) === avatarUid) || avatar
+      return meta[0] || null
+    }
+    function mountNote(anchor, button) {
+      if (anchor.matches('a.avatar-profile-link')) {
+        const row = anchor.closest('li.post-item')
+        const host = row?.querySelector('.post-meta') || row?.querySelector('.post-title-row') || row?.querySelector('.post-body')
+        if (!host) return false
+        host.append(button)
+      } else anchor.after(button)
+      return true
+    }
+    function note(anchor, config) {
+      const uid = uidOf(anchor), account = owner()
+      if (!config.notes || !anchor.isConnected || !uid || !account || uid === account || noteAnchor(anchor) !== anchor) {
+        noteNodes.get(anchor)?.remove(); noteNodes.delete(anchor); return
+      }
+      let btn = noteNodes.get(anchor)
+      if (!btn) {
+        btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'lsb-social-button lsb-social-note'
+        btn.addEventListener('click', (event) => {
+          event.preventDefault(); event.stopPropagation()
+          const currentAccount = owner(), currentUid = uidOf(anchor)
+          if (!currentAccount || !currentUid || !api.config().notes) return
+          const key = noteKey(currentAccount, currentUid)
+          const value = window.prompt('私有备注 · 留空可清除', api.store.get(key, ''))
+          if (value === null) return
+          if (value.trim()) api.store.set(key, value.trim().slice(0, 200))
+          else api.store.del(key)
+          refresh()
+        })
+        if (!mountNote(anchor, btn)) return
+        noteNodes.set(anchor, btn)
+      }
+      const label = api.store.get(noteKey(account, uid), '')
+      const display = label ? '备注：' + label : '备注'
+      if (btn.textContent !== display) btn.textContent = display
+      btn.title = '编辑这位饼友的本地私有备注'
+    }
+    function clearFilter(el) {
+      filters.get(el)?.button.remove()
+      filters.delete(el)
+      el.classList.remove('lsb-social-collapsed')
+    }
+    function screen(el, config, words) {
+      if (!el.isConnected || opened.has(el) || (el.matches('.post-content') && !config.bodies)) return clearFilter(el)
+      const content = el.textContent.toLocaleLowerCase()
+      const keyword = words.find((word) => content.includes(word))
+      if (!keyword) return clearFilter(el)
+      let entry = filters.get(el)
+      if (!entry) {
+        const button = document.createElement('button')
+        button.type = 'button'; button.className = 'lsb-social-button'
+        button.addEventListener('click', (event) => {
+          event.preventDefault(); event.stopPropagation()
+          opened.add(el); clearFilter(el)
+        })
+        el.before(button)
+        entry = { button }; filters.set(el, entry)
+      }
+      const label = '已折叠：' + keyword + '（点击临时显示）'
+      if (entry.button.textContent !== label) entry.button.textContent = label
+      el.classList.add('lsb-social-collapsed')
+    }
+    const wordsFor = (config) => String(config.keywords || '').split(/\r?\n/).map((word) => word.trim().toLocaleLowerCase()).filter(Boolean).slice(0, 80)
+    function refresh() {
+      const config = api.config(), words = wordsFor(config)
+      for (const [el, btn] of noteNodes) if (!el.isConnected || !config.notes || !owner() || !uidOf(el) || noteAnchor(el) !== el || !btn.isConnected) {
+        btn.remove(); noteNodes.delete(el)
+      }
+      for (const el of filters.keys()) if (!el.isConnected) clearFilter(el)
+      document.querySelectorAll(authorSelector).forEach((el) => note(el, config))
+      document.querySelectorAll(targetSelector).forEach((el) => screen(el, config, words))
+    }
+    api.ui.style('.lsb-social-button{font:inherit;color:inherit;margin-inline:4px;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lsb-social-note{display:inline-block;vertical-align:middle;font-size:.82em;line-height:1.25;padding:1px 4px;max-width:14ch;margin:0 3px;border:1px solid var(--line,#bbb);border-radius:4px;background:transparent;cursor:pointer;flex:0 0 auto;min-width:0}.lsb-social-collapsed{display:none!important}')
+    api.ui.configTab({ order: 42 })
+    api.dom.each(authorSelector, (el) => note(el, api.config()))
+    api.dom.each(targetSelector, (el) => { const config = api.config(); screen(el, config, wordsFor(config)) })
+    api.on('route:changed', () => { opened = new WeakSet(); refresh() })
+    api.on('config:changed:social-tools', () => { opened = new WeakSet(); refresh() })
+    api.onDispose(() => {
+      for (const btn of noteNodes.values()) btn.remove()
+      noteNodes.clear()
+      for (const el of filters.keys()) clearFilter(el)
+    })
+    refresh()
+  }
+
+  const w = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window
+  if (w.LSB?.register) w.LSB.register(manifest, setup)
+  else (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest, setup })
+})()
+
+
+;
+/* ══════════════ LSB·正文工具 v1.0.0 (content-tools) ══════════════ */
+(function () {
+  'use strict'
+
+  const manifest = {
+    id: 'content-tools', name: '正文工具', version: '1.0.0',
+    description: '外链目标与推广参数提示、净化副本、长代码收起和本页图集',
+    author: 'you', requires: { base: '^2.4.17' }, permissions: ['read', 'storage', 'ui', 'events'],
+    config: {
+      links: { type: 'select', label: '正文链接提示', default: 'all', options: [
+        { value: 'all', label: '显示站外域名和推广参数' },
+        { value: 'promotion', label: '只提示含推广参数的链接' },
+        { value: 'off', label: '关闭' },
+      ], desc: '点域名可检查链接或复制副本。原链接与站点跳转方式照常保留。' },
+      lines: { type: 'number', label: '长代码默认显示行数', default: 18, desc: '设为 0 关闭折叠，可选 5 至 100 行。' },
+      gallery: { type: 'switch', label: '在配图下方提供本页图集', default: true },
+    },
+  }
+
+  const PROMOTION = /^(?:utm_.+|aff|affid|aff_id|affiliate|affiliate_id|ref|referral|referrer|ref_id|refcode|invite_code|gclid|fbclid|msclkid|spm|spm_id_from|share_source|share_medium)$/i
+  const SIGNATURE = /(?:^|[-_])(?:sig|signature|sign|hmac|hash|token|auth|authorization|expires?|policy|credential|accesskeyid|key-pair-id|authkey|accesskey|secret|api[-_]?key|ossaccesskeyid)(?:$|[-_])|^(?:x-amz-|x-goog-|x-oss-|x-cos-|q-sign-|x-bce-)/i
+  const TARGETS = '.post-content a[href], .post-content pre, .post-content img'
+  const SKIP = '.reply-pin-duplicate, .post-avatar, .avatar-profile-link, .post-ops, .post-content-stats, .post-content-title, .nb-editor, .nb-editor-preview, [contenteditable="true"]'
+
+  function webUrl(raw, base) {
+    if (!raw || /[\u0000-\u001f\u007f]/.test(raw)) return null
+    try {
+      const url = new URL(raw, base)
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password) return null
+      return url
+    } catch { return null }
+  }
+
+  // Keep unmodified query bytes. URLSearchParams serialization can rewrite escapes in unrelated values.
+  function inspectLink(link) {
+    let url = webUrl(link.getAttribute('href'), document.baseURI)
+    if (!url) return null
+    const viaSite = url.origin === location.origin
+    if (viaSite) {
+      if (!link.matches('[data-link-jump-link]') || link.dataset.linkJumpBlocked === '1') return null
+      const destination = url.searchParams.getAll('url')
+      if (destination.length !== 1) return null
+      url = webUrl(destination[0])
+      if (!url || url.origin === location.origin) return null
+    }
+    const labels = new Set()
+    let signed = false
+    const remaining = url.search.slice(1).split('&').filter(pair => {
+      const encoded = pair.split('=', 1)[0]
+      let key
+      try { key = decodeURIComponent(encoded.replace(/\+/g, ' ')) } catch { signed = true; return true }
+      if (SIGNATURE.test(key)) signed = true
+      if (!PROMOTION.test(key)) return true
+      labels.add(key)
+      return false
+    })
+    const original = url.href
+    let cleaned = ''
+    if (labels.size && !signed) {
+      url.search = remaining.join('&')
+      cleaned = url.href
+    }
+    return { host: url.host, original, cleaned, labels: [...labels], signed, viaSite }
+  }
+
+  function imageSource(img) {
+    if (!img.isConnected || img.closest(SKIP) || img.closest('[hidden], [aria-hidden="true"], details:not([open])')) return null
+    if (img.matches('.avatar-img, .emoji, .emoticon, .sticker, [data-nb-editor-image-blur]:not([data-nb-editor-image-revealed])')) return null
+    const url = webUrl(img.currentSrc || img.getAttribute('src'), document.baseURI)
+    if (!url || /(?:\.(?:svg|svgz)$|\/(?:emoji|emoticon|avatar|avatar_upload|sticker)(?:[\/_-]|$))/i.test(url.pathname)) return null
+    const width = img.naturalWidth || Number(img.getAttribute('width'))
+    const height = img.naturalHeight || Number(img.getAttribute('height'))
+    if ((width && width < 80) || (height && height < 60)) return null
+    return url.href
+  }
+
+  function album() {
+    const unique = new Map()
+    for (const img of document.querySelectorAll('.post-content img')) {
+      const url = imageSource(img)
+      if (!url || unique.has(url)) continue
+      if (typeof img.checkVisibility === 'function' && !img.checkVisibility({ visibilityProperty: true })) continue
+      unique.set(url, { url, alt: img.alt || '', floor: img.closest('.post-entry')?.dataset.floor })
+    }
+    return [...unique.values()]
+  }
+
+  function node(name, text, className) {
+    const el = document.createElement(name)
+    if (text) el.textContent = text
+    if (className) el.className = className
+    return el
+  }
+
+  function button(text, action) {
+    const el = node('button', text)
+    el.type = 'button'
+    if (action) el.addEventListener('click', action)
+    return el
+  }
+
+  // Generated labels stay out of quoted text, native copy buttons, and post parsers.
+  function hint(kind, label, detail = label) {
+    const el = button()
+    el.dataset.lsbContent = kind
+    el.dataset.label = label
+    el.title = detail
+    el.setAttribute('aria-label', detail)
+    return el
+  }
+
+  function setup(api) {
+    let config = api.config()
+    let modal = null
+    let sourceButton = null
+    let resizeImage = null
+
+    function close(restoreFocus = true) {
+      if (!modal) return
+      const dialog = modal
+      if (resizeImage) window.removeEventListener('resize', resizeImage)
+      resizeImage = null
+      modal = null
+      dialog.close?.()
+      dialog.remove()
+      if (restoreFocus && sourceButton?.isConnected) sourceButton.focus({ preventScroll: true })
+      sourceButton = null
+    }
+
+    function present(trigger, title, body, keyHandler) {
+      close(false)
+      const dialog = node('dialog', '', 'lsb-content-dialog')
+      dialog.setAttribute('aria-label', title)
+      dialog.setAttribute('aria-modal', 'true')
+      const head = node('div', '', 'lsb-content-row')
+      const exit = button('关闭', () => close())
+      head.append(node('strong', title), exit)
+      dialog.append(head, body)
+      dialog.addEventListener('cancel', event => { event.preventDefault(); close() })
+      dialog.addEventListener('click', event => { if (event.target === dialog) close() })
+      dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return }
+        if (event.key === 'Tab') {
+          const focusable = [...dialog.querySelectorAll('button:enabled, input, textarea, [tabindex="0"]')]
+          const first = focusable[0], last = focusable.at(-1)
+          if (event.shiftKey && event.target === first) { event.preventDefault(); last.focus() }
+          else if (!event.shiftKey && event.target === last) { event.preventDefault(); first.focus() }
+        }
+        keyHandler?.(event)
+      })
+      document.body.append(dialog)
+      modal = dialog
+      sourceButton = trigger
+      if (dialog.showModal) dialog.showModal()
+      else dialog.setAttribute('open', '')
+      exit.focus({ preventScroll: true })
+    }
+
+    function openLink(trigger) {
+      const link = trigger.previousElementSibling
+      const info = link?.matches('a[href]') && inspectLink(link)
+      if (!info) return
+      const body = node('div', '', 'lsb-content-link')
+      const status = node('div')
+      status.setAttribute('role', 'status')
+      if (info.viaSite) body.append(node('p', '站点跳转链接中的目标地址'))
+      if (info.labels.length) body.append(node('p', '可能的推广参数 · ' + info.labels.join('、')))
+      if (info.signed && info.labels.length) body.append(node('p', '链接可能含签名，已保留全部参数。'))
+      function addCopy(label, value) {
+        const area = node('textarea')
+        area.rows = 2
+        area.readOnly = true
+        area.spellcheck = false
+        area.value = value
+        area.setAttribute('aria-label', label)
+        const copy = button('复制' + label, async () => {
+          try {
+            await navigator.clipboard.writeText(value)
+            status.textContent = '已复制' + label
+          } catch {
+            if (!area.isConnected) return
+            area.focus()
+            area.select()
+            status.textContent = '链接已选中，请手动复制'
+          }
+        })
+        body.append(area, copy)
+      }
+      addCopy('原链接', info.original)
+      if (info.cleaned) addCopy('净化链接', info.cleaned)
+      body.append(status)
+      present(trigger, info.host, body)
+    }
+
+    function openGallery(trigger) {
+      const entries = album()
+      if (!entries.length) { api.ui.toast('本页暂无可显示的图片'); return }
+      const initial = [...trigger.closest('.post-content').querySelectorAll('img')].map(imageSource).find(Boolean)
+      let index = Math.max(0, entries.findIndex(item => item.url === initial))
+      const body = node('div', '', 'lsb-content-album')
+      const stage = node('div', '', 'lsb-content-stage')
+      stage.tabIndex = 0
+      stage.setAttribute('aria-label', '图片，使用左右键切换，按 0 还原缩放')
+      const image = node('img')
+      image.referrerPolicy = 'no-referrer'
+      const caption = node('span')
+      caption.setAttribute('aria-live', 'polite')
+      const controls = node('div', '', 'lsb-content-row')
+      const previous = button('上一张', () => move(-1))
+      const next = button('下一张', () => move(1))
+      previous.disabled = next.disabled = entries.length === 1
+      let zoom = 1
+      const reset = button('100%', () => scale(1))
+      reset.setAttribute('aria-label', '还原缩放')
+      function scale(factor) {
+        zoom = Math.max(0.5, Math.min(5, factor))
+        reset.textContent = Math.round(zoom * 100) + '%'
+        const fit = Math.min(1, stage.clientWidth / image.naturalWidth, stage.clientHeight / image.naturalHeight)
+        if (fit && image.naturalWidth) image.style.width = (image.naturalWidth * fit * zoom) + 'px'
+      }
+      function move(step) {
+        index = (index + step + entries.length) % entries.length
+        const item = entries[index]
+        caption.textContent = (index + 1) + ' / ' + entries.length + (item.floor ? ' · ' + item.floor + ' 楼' : '')
+        image.alt = item.alt || '第 ' + (index + 1) + ' 张图片'
+        image.style.removeProperty('width')
+        image.src = item.url
+        stage.scrollTop = stage.scrollLeft = 0
+        zoom = 1
+        reset.textContent = '100%'
+      }
+      image.onload = () => scale(zoom)
+      image.onerror = () => { caption.textContent = (index + 1) + ' / ' + entries.length + ' · 加载失败' }
+      image.onclick = () => scale(zoom === 1 ? 2 : 1)
+      const resize = () => scale(zoom)
+      const zoomIn = button('放大', () => scale(zoom + 0.25))
+      const zoomOut = button('缩小', () => scale(zoom - 0.25))
+      controls.append(previous, caption, next, zoomOut, reset, zoomIn)
+      stage.append(image)
+      body.append(stage, controls)
+      present(trigger, '本页图集', body, event => {
+        if (event.ctrlKey || event.altKey || event.metaKey) return
+        switch (event.key) {
+          case 'ArrowLeft': move(-1); break
+          case 'ArrowRight': move(1); break
+          case '+': case '=': scale(zoom + 0.25); break
+          case '-': scale(zoom - 0.25); break
+          case '0': scale(1); break
+          default: return
+        }
+        event.preventDefault()
+        event.stopPropagation()
+      })
+      window.addEventListener('resize', resize)
+      resizeImage = resize
+      move(0)
+    }
+
+    function enhanceLink(link) {
+      const old = link.nextElementSibling
+      const info = config.links !== 'off' && !link.closest('code, pre, button') && inspectLink(link)
+      if (!info || (config.links === 'promotion' && !info.labels.length)) {
+        if (old?.dataset.lsbContent === 'link') old.remove()
+        return
+      }
+      const label = info.host + (info.labels.length ? ' · 推广?' : ' ↗')
+      if (old?.dataset.lsbContent === 'link' && old.dataset.label === label) return
+      const el = hint('link', label, '查看外链 ' + info.host + (info.labels.length ? '，可能的推广参数 ' + info.labels.join('、') : ''))
+      if (info.labels.length) el.className = 'lsb-content-promo'
+      if (old?.dataset.lsbContent === 'link') old.replaceWith(el)
+      else link.after(el)
+    }
+
+    function updateCode(pre, trigger, expanded) {
+      const label = expanded ? '收起代码' : '展开全部代码 · ' + trigger.dataset.lines + ' 行'
+      trigger.setAttribute('aria-expanded', String(expanded))
+      trigger.dataset.label = trigger.title = label
+      trigger.setAttribute('aria-label', label)
+      pre.classList.toggle('lsb-content-limited', !expanded)
+    }
+
+    function enhanceCode(pre) {
+      const limit = Number(config.lines)
+      if (!Number.isFinite(limit) || limit <= 0) return
+      const host = pre.closest('.code-copy-wrap') || pre
+      if (host.nextElementSibling?.dataset.lsbContent === 'code') return
+      const max = Math.max(5, Math.min(100, Math.round(limit)))
+      const lines = pre.getElementsByClassName('code-line-number').length || pre.textContent.trimEnd().split('\n').length
+      if (lines <= max) return
+      const toggle = hint('code', '展开全部代码')
+      toggle.dataset.lines = String(lines)
+      pre.style.setProperty('--lsb-content-lines', String(max))
+      updateCode(pre, toggle, false)
+      host.after(toggle)
+    }
+
+    function enhanceGallery(content) {
+      const existing = content.querySelector(':scope > [data-lsb-content="gallery"]')
+      const available = config.gallery && [...content.querySelectorAll('img')].some(imageSource)
+      if (!available) existing?.remove()
+      else if (!existing) content.append(hint('gallery', '本页图集', '浏览本页去重图集'))
+    }
+
+    function enhance(el) {
+      if (!el.isConnected || el.closest(SKIP)) return
+      if (el.tagName === 'A') enhanceLink(el)
+      if (el.tagName === 'PRE') enhanceCode(el)
+      if (el.tagName === 'IMG' && config.gallery) {
+        const content = el.closest('.post-content')
+        if (content && imageSource(el) && !content.querySelector(':scope > [data-lsb-content="gallery"]')) {
+          content.append(hint('gallery', '本页图集', '浏览本页去重图集'))
+        }
+      }
+    }
+
+    function onClick(event) {
+      const trigger = event.target.closest?.('button[data-lsb-content]')
+      if (!trigger || !trigger.closest('.post-content')) return
+      switch (trigger.dataset.lsbContent) {
+        case 'link': openLink(trigger); break
+        case 'gallery': openGallery(trigger); break
+        case 'code': {
+          const block = trigger.previousElementSibling
+          const pre = block?.matches('pre') ? block : block?.querySelector('pre')
+          if (!pre) return
+          const expand = trigger.getAttribute('aria-expanded') !== 'true'
+          const before = trigger.getBoundingClientRect().top
+          updateCode(pre, trigger, expand)
+          if (!expand && trigger.getBoundingClientRect().top < 0 && before >= 0) {
+            trigger.scrollIntoView?.({ block: 'nearest' })
+          }
+          break
+        }
+      }
+    }
+
+    function reset() {
+      close(false)
+      document.querySelectorAll('[data-lsb-content]').forEach(el => el.remove())
+      document.querySelectorAll('.post-content pre').forEach(pre => {
+        pre.classList.remove('lsb-content-limited')
+        pre.style.removeProperty('--lsb-content-lines')
+      })
+    }
+
+    function watchedChanges(records) {
+      const sections = new Set()
+      for (const { target } of records) {
+        if (!target.isConnected || target.closest(SKIP)) continue
+        const content = target.closest('.post-content')
+        if (!content) continue
+        if (target.tagName === 'A') enhanceLink(target)
+        if (target.tagName === 'IMG' || target.tagName === 'DETAILS') sections.add(content)
+      }
+      if (config.gallery) sections.forEach(enhanceGallery)
+    }
+
+    api.ui.style(STYLES)
+    api.ui.configTab({ order: 43 })
+    api.dom.each(TARGETS, enhance)
+    const observer = new MutationObserver(watchedChanges)
+    observer.observe(document.body, {
+      subtree: true, attributes: true,
+      attributeFilter: ['href', 'src', 'open', 'data-nb-editor-image-revealed', 'data-nb-editor-image-blur'],
+    })
+    document.addEventListener('click', onClick)
+    api.on('config:changed:content-tools', () => {
+      config = api.config()
+      reset()
+      document.querySelectorAll(TARGETS).forEach(enhance)
+    })
+    api.on('route:changed', () => close(false))
+    api.handle('content-tools:debug', () => ({
+      hints: document.querySelectorAll('[data-lsb-content="link"]').length,
+      blocks: document.querySelectorAll('[data-lsb-content="code"]').length,
+      pictures: album().length,
+      dialogOpen: !!modal,
+    }))
+    api.onDispose(() => {
+      observer.disconnect()
+      document.removeEventListener('click', onClick)
+      reset()
+      document.getElementById('lsb-style-content-tools')?.remove()
+    })
+  }
+
+  const STYLES = `
+    .post-content button[data-lsb-content],.lsb-content-dialog button {
+      appearance:none; display:inline-flex; align-items:center; justify-content:center; gap:5px;
+      min-width:0; max-width:100%; min-height:30px; padding:4px 10px; margin:0;
+      color:var(--text,#263f48); background:var(--bg,#f4f7f8); border:1px solid var(--line,#d5e0e2);
+      border-radius:var(--radius-sm,7px); font:inherit; font-size:13px; line-height:1.5;
+      cursor:pointer; white-space:normal; overflow-wrap:anywhere; box-sizing:border-box;
+    }
+    .post-content button[data-lsb-content]::before { content:attr(data-label) }
+    .post-content button[data-lsb-content="link"] {
+      vertical-align:baseline; min-height:0; margin-inline-start:5px; padding:1px 5px;
+      color:var(--brand,#08765e); font-size:.82em; line-height:1.45;
+    }
+    .post-content button[data-lsb-content="link"].lsb-content-promo { color:#87510d; background:#fff4db; border-color:#efd39c }
+    .post-content button[data-lsb-content="gallery"] { display:flex; margin-block:8px }
+    .post-content pre.lsb-content-limited {
+      max-height:calc(var(--lsb-content-lines) * 1.6em + 1.5em) !important;
+      max-height:calc(var(--lsb-content-lines) * 1lh + 1.5em) !important;
+      overflow-y:auto !important; overscroll-behavior:auto;
+    }
+    .post-content button[data-lsb-content="code"] { margin-block:2px 10px }
+    .post-content button[data-lsb-content]:focus-visible,.lsb-content-dialog :focus-visible {
+      outline:2px solid var(--brand,#08765e); outline-offset:2px;
+    }
+    .lsb-content-dialog {
+      position:fixed; inset:0; margin:auto; width:min(540px,94vw); max-width:96vw; max-height:92vh; max-height:92dvh;
+      padding:16px; color:var(--text,#203238); background:var(--panel,#fff); border:1px solid var(--line,#ddd);
+      border-radius:14px; box-shadow:0 24px 72px #091e3540; z-index:2147483646; font:inherit; box-sizing:border-box;
+      overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere;
+    }
+    .lsb-content-dialog::backdrop { background:#09141d9c }
+    .lsb-content-row { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:14px }
+    .lsb-content-dialog button:disabled { opacity:.5; cursor:default }
+    .lsb-content-link { display:grid; gap:10px; margin-top:12px; font-size:14px }
+    .lsb-content-link p { margin:0 }
+    .lsb-content-link textarea {
+      width:100%; font:inherit; color:inherit; border:1px solid var(--line,#ccc); border-radius:8px;
+      box-sizing:border-box; padding:9px; background:var(--bg,#f4f7f8); resize:vertical;
+    }
+    .lsb-content-dialog:has(.lsb-content-album) { width:min(1160px,96vw) }
+    .lsb-content-stage {
+      height:62vh; height:62dvh; overflow:auto; display:flex; align-items:flex-start; background:#11191c;
+      margin-block:12px; border-radius:8px; overscroll-behavior:contain;
+    }
+    .lsb-content-stage img { display:block; margin:auto; max-width:none; max-height:none; flex-shrink:0; cursor:zoom-in; height:auto; color:#fff }
+    .lsb-content-album .lsb-content-row { justify-content:center; gap:6px }
+    @media(max-width:540px) {
+      .lsb-content-dialog { padding:12px }
+      .lsb-content-dialog button,.post-content button[data-lsb-content="gallery"] { min-height:36px }
+      .lsb-content-album .lsb-content-row { display:grid; grid-template-columns:1fr 1fr 1fr; text-align:center }
+      .lsb-content-stage { height:55vh; height:55dvh }
+    }
+  `
+
+  const w = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window
+  if (w.LSB?.register) w.LSB.register(manifest, setup)
+  else (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest, setup })
+})()
+
+
+;
+/* ══════════════ LSB·编辑器模板 v1.0.0 (editor-tools) ══════════════ */
+(function () {
+  'use strict'
+  const manifest = {
+    id: 'editor-tools', name: '编辑器模板', version: '1.0.0', description: '把常用回复模板插入当前光标处，不自动发布。',
+    author: 'you', requires: { base: '^2.4.17' }, permissions: ['read', 'storage', 'ui', 'events'],
+    config: {
+      templates: { type: 'textarea', label: '回复模板（每行一项，可用 \\n 换行）', default: '' },
+      shortcut: { type: 'switch', label: '启用 Ctrl+Alt+T 打开模板列表', default: true },
+    },
+  }
+
+  function setup(api) {
+    const selector = 'form textarea[name="body"], form textarea[name="content"]'
+    const widgets = new Map()
+    function add(field) {
+      if (!field.isConnected || widgets.has(field)) return
+      const label = field.closest('label')
+      const mount = label?.contains(field) && label.closest('form') === field.form ? label : field
+      const box = document.createElement('div')
+      box.className = 'lsb-editor-templates'
+      const trigger = document.createElement('button'), select = document.createElement('select'), insert = document.createElement('button')
+      trigger.type = 'button'; insert.type = 'button'
+      trigger.textContent = '回复模板'; insert.textContent = '插入'
+      trigger.setAttribute('aria-expanded', 'false')
+      select.setAttribute('aria-label', '选择回复模板')
+      select.hidden = insert.hidden = true
+      let options = []
+      function show() {
+        options = String(api.config().templates || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 40)
+        select.replaceChildren()
+        const items = options.length ? options : ['请在插件设置中添加模板']
+        items.forEach((text, i) => {
+          const item = document.createElement('option')
+          item.value = String(i); item.textContent = text.slice(0, 70)
+          select.add(item)
+        })
+        insert.disabled = options.length === 0 || field.disabled || field.readOnly
+        select.hidden = insert.hidden = false
+        trigger.setAttribute('aria-expanded', 'true')
+        select.focus()
+      }
+      function hide(returnFocus) {
+        select.hidden = insert.hidden = true
+        trigger.setAttribute('aria-expanded', 'false')
+        if (returnFocus) field.focus()
+      }
+      trigger.addEventListener('click', () => select.hidden ? show() : hide(true))
+      insert.addEventListener('click', () => {
+        const item = options[Number(select.value)]
+        if (!item || field.disabled || field.readOnly || !field.isConnected) return
+        field.setRangeText(item.replace(/\\n/g, '\n'), field.selectionStart, field.selectionEnd, 'end')
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        hide(true)
+      })
+      box.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); hide(true) } })
+      box.append(trigger, select, insert)
+      mount.after(box)
+      widgets.set(field, { box, show, hide })
+    }
+    function key(event) {
+      if (event.isComposing || event.repeat || !event.ctrlKey || !event.altKey || event.shiftKey || event.metaKey || event.code !== 'KeyT' || !api.config().shortcut) return
+      const widget = widgets.get(event.target)
+      if (!widget) return
+      event.preventDefault()
+      widget.show()
+    }
+    api.ui.style('.lsb-editor-templates{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-block:6px}.lsb-editor-templates select{max-width:min(100%,34ch)}')
+    api.ui.configTab({ order: 44 })
+    api.dom.each(selector, add)
+    document.querySelectorAll(selector).forEach(add)
+    document.addEventListener('keydown', key)
+    api.on('route:changed', () => {
+      for (const [field, widget] of widgets) {
+        if (!field.isConnected) { widget.box.remove(); widgets.delete(field) }
+        else widget.hide(false)
+      }
+      document.querySelectorAll(selector).forEach(add)
+    })
+    api.onDispose(() => {
+      document.removeEventListener('keydown', key)
+      for (const widget of widgets.values()) widget.box.remove()
+      widgets.clear()
+    })
+  }
+
+  const w = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window
+  if (w.LSB?.register) w.LSB.register(manifest, setup)
+  else (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest, setup })
 })()
 
 
@@ -2245,141 +3059,421 @@
 
 
 ;
-/* ══════════════ LSB·个人存档 v1.0.0 (my-archive) ══════════════ */
+/* ══════════════ LSB·个人存档 v1.1.0 (my-archive) ══════════════ */
 (function () {
   'use strict'
 
   const manifest = {
-    id: 'my-archive', name: '个人存档', version: '1.0.0',
-    description: '自己的主题/回复全量抓取 → 本地累积 → 导出 JSON/Markdown',
-    author: 'you', requires: { base: '^0.1.0' }, permissions: ['read', 'storage', 'ui', 'events'],
+    id: 'my-archive', name: '个人存档', version: '1.1.0',
+    description: '按账号备份主题和回帖，在阅读中心直达原楼，导出 JSON / Markdown',
+    author: 'you', requires: { base: '^2.4.2' }, permissions: ['read', 'storage', 'ui', 'events'],
     config: {
       includeReplies: { type: 'switch', label: '同时备份回帖页', default: true },
       maxPages: { type: 'number', label: '每类最多翻页数', default: 50 },
     },
   }
+  const validId = n => Number.isSafeInteger(n) && n > 0
+  const labels = { topics: '主题', replies: '回帖' }
+  const today = () => {
+    const d = new Date(), pad = n => String(n).padStart(2, '0')
+    return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate())
+  }
+  const archiveKey = uid => 'archive:' + uid
+  const stamp = ts => new Date(ts).toLocaleString('zh-CN')
+  const mdLabel = title => String(title || '').replace(/\s+/g, ' ').replace(/[\\[\]<>*_`]/g, '\\$&')
 
   function setup(api) {
-    let cfg = api.config(), lastDownload = null
-    api.on('config:changed:my-archive', () => { cfg = api.config() })
-    const archGet = () => api.store.get('archive', null)
-    const today = () => { const x = new Date(), p = (n) => String(n).padStart(2, '0'); return x.getFullYear() + p(x.getMonth() + 1) + p(x.getDate()) }
+    let active = true, inflight = null, lastDownload = null, panel = null
+    const currentUid = () => !api.me.guest && validId(api.me.uid) ? api.me.uid : null
 
-    function discoverPagination(doc, uid, tab) {
-      let maxPage = 1, paramName = 'p'
-      for (const a of doc.querySelectorAll(`a[href*="/user/${uid}"]`)) {
-        const h = a.getAttribute('href') || ''
-        if (!h.includes(`tab=${tab}`)) continue
-        const m = h.match(/[?&](p|page)=(\d+)/)
-        if (m && Number(m[2]) > maxPage) { maxPage = Number(m[2]); paramName = m[1] }
-      }
-      return { maxPage, paramName }
+    function archGet() {
+      const uid = currentUid()
+      if (!uid) return null
+      const data = api.store.get(archiveKey(uid))
+      return data?.uid === uid ? data : null
     }
-    const pageUrl = (uid, tab, p, param) => `/user/${uid}?tab=${tab}${p > 1 ? `&${param}=${p}` : ''}`
-    const summaryOf = (a) => ({
-      uid: a.uid, topicCount: Object.keys(a.topics || {}).length,
-      replyCount: Object.keys(a.replies || {}).length + (a.repliesUnparsed || 0),
-      firstBackupAt: a.firstBackupAt, lastBackupAt: a.lastBackupAt,
-    })
 
-    async function backup({ silent = false } = {}) {
-      const me = api.me
-      if (me.guest || me.uid == null) throw new Error('请先登录再备份')
-      const prev = archGet() || { topics: {}, replies: {} }
-      const merged = { uid: me.uid, name: me.name, firstBackupAt: prev.firstBackupAt || Date.now(), lastBackupAt: Date.now(), topics: { ...prev.topics }, replies: { ...prev.replies } }
-      const persist = () => { merged.lastBackupAt = Date.now(); api.store.set('archive', merged) }
+    function assertCurrent(uid) {
+      if (!active || api.signal?.aborted || !uid || currentUid() !== uid) throw new Error('登录账号已变化或备份已停止。')
+    }
+
+    function editableArchive(uid) {
+      assertCurrent(uid)
+      const a = archGet()
+      return {
+        uid, name: api.me.name || a?.name || null,
+        firstBackupAt: a?.firstBackupAt || Date.now(), lastBackupAt: a?.lastBackupAt || null,
+        topics: { ...a?.topics }, replies: { ...a?.replies }, coverage: { ...a?.coverage },
+      }
+    }
+
+    function persist(a) {
+      assertCurrent(a.uid)
+      const key = archiveKey(a.uid)
+      a.lastBackupAt = Math.max(Date.now(), (Number(a.lastBackupAt) || 0) + 1)
+      api.store.set(key, a)
+      if (api.store.get(key)?.lastBackupAt !== a.lastBackupAt) throw new Error('本地空间不足，请先导出存档后重试。')
+    }
+
+    function announce(uid) {
+      if (!active || !uid) return
+      api.emit('changed', { uid })
+      api.tabs.post('changed', { uid })
+    }
+
+    function summaryOf(a) {
+      return {
+        uid: a.uid, topicCount: Object.keys(a.topics || {}).length,
+        replyCount: Object.keys(a.replies || {}).length,
+        firstBackupAt: a.firstBackupAt, lastBackupAt: a.lastBackupAt,
+      }
+    }
+
+    function participation() {
+      const a = archGet(), groups = new Map()
+      for (const reply of Object.values(a?.replies || {})) {
+        if (!validId(reply?.id) || typeof reply.title !== 'string') continue
+        let topic = groups.get(reply.id)
+        if (!topic) {
+          topic = { topicId: reply.id, title: reply.title, postIds: [] }
+          groups.set(reply.id, topic)
+        }
+        if (validId(reply.postId)) topic.postIds.push(reply.postId)
+      }
+      const topics = [...groups.values()]
+      for (const r of topics) r.postIds.sort((a, b) => b - a)
+      topics.sort((a, b) => (b.postIds[0] || 0) - (a.postIds[0] || 0) || b.topicId - a.topicId)
+      return { uid: currentUid(), topics, lastBackupAt: a?.lastBackupAt || null, coverage: a?.coverage?.replies ? { ...a.coverage.replies } : null }
+    }
+
+    function userUrl(href, uid, tab) {
+      try {
+        const url = new URL(href, new URL(api.routes.user(uid, tab), location.origin))
+        const tabs = url.searchParams.getAll('tab')
+        if (url.origin !== location.origin || url.pathname !== '/user/' + uid) return null
+        if (!tabs.length ? tab !== 'topics' : tabs.length !== 1 || tabs[0] !== tab) return null
+        return url
+      } catch { return null }
+    }
+
+    function readPageNumber(url) {
+      const params = url.searchParams
+      const values = [...params.getAll('p'), ...params.getAll('page')]
+      if (!values.length) return 1
+      return values.length === 1 && /^\d+$/.test(values[0]) && validId(Number(values[0])) ? Number(values[0]) : null
+    }
+
+    function discoverPagination(doc, uid, tab, paging) {
+      for (const a of doc.querySelectorAll('a[href*="p="], a[href*="page="]')) {
+        const url = userUrl(a.getAttribute('href'), uid, tab)
+        if (!url) continue
+        const page = readPageNumber(url)
+        if (page > paging.total) {
+          paging.total = page
+          paging.param = url.searchParams.has('page') ? 'page' : 'p'
+        }
+      }
+    }
+
+    async function fetchPage(uid, tab, page, param) {
+      assertCurrent(uid)
+      const path = api.routes.user(uid, tab) + (page > 1 ? `&${param}=${page}` : '')
+      const res = await api.net.raw(path, { purpose: '个人存档 · ' + labels[tab] })
+      assertCurrent(uid)
+      if (!res.ok) throw new Error(`${labels[tab]}第 ${page} 页读取失败（HTTP ${res.status}）`)
+      const url = userUrl(res.url || path, uid, tab)
+      if (!url || readPageNumber(url) !== page) throw new Error('备份地址已重定向，请检查登录账号。')
+      const doc = new DOMParser().parseFromString(res.text, 'text/html')
+      const activeTab = doc.querySelector('.tab-bar a.tab.active[href]')
+      const activeUrl = activeTab && userUrl(activeTab.getAttribute('href'), uid, tab)
+      if (activeTab && !activeUrl) throw new Error('用户或活动页签不匹配，已停止备份。')
+      if (!activeTab && !doc.querySelector('ul.post-list')) throw new Error('没有识别到个人列表，请检查登录状态。')
+      // DOMParser 文档没有站点地址，让公共解析器按已验证的活动页签解析。
+      if (activeUrl) activeTab.setAttribute('href', activeUrl.pathname + activeUrl.search)
+      const profile = api.parse.snapshot(doc, url)
+      if ((profile.me?.uid && profile.me.uid !== uid) || (profile.user?.uid && profile.user.uid !== uid)) {
+        throw new Error('返回页面的账号与当前用户不匹配。')
+      }
+      return { doc, activeTab, items: profile.user?.items || [] }
+    }
+
+    function addRecords(a, tab, data) {
+      const { doc, activeTab, items } = data
+      let saved = 0
+      const rows = doc.querySelectorAll('.forum-main ul.post-list > li.post-item')
+      if (tab === 'replies' && activeTab && api.parse.userReplies) {
+        for (const { topicId, postId, topicTitle } of api.parse.userReplies(doc, a.uid)) {
+          delete a.replies[topicId]
+          a.replies[`${topicId}:${postId}`] = { id: topicId, postId, title: topicTitle }
+          saved++
+        }
+        return Math.max(0, rows.length - saved)
+      }
+      // 旧版个人页可能只有主题级地址。只有合法的本地链接能进入档案。
+      const known = new Set(Object.values(a.replies).filter(x => x?.postId).map(x => x.id))
+      for (const it of items) {
+        if (!validId(it.id) || !it.title) continue
+        let url
+        try { url = new URL(it.url, location.origin) } catch { continue }
+        if (url.origin !== location.origin || url.pathname !== '/topic/' + it.id) continue
+        if (tab === 'topics') {
+          if (it.authorId && it.authorId !== a.uid) continue
+          a.topics[it.id] = {
+            id: it.id, title: it.title, forumId: it.forumId, forumName: it.forumName,
+            replies: it.replies, lastTs: it.lastActiveTs, pinned: it.pinned,
+          }
+        } else if (url.searchParams.size === 0) {
+          if (!known.has(it.id)) a.replies[it.id] = { id: it.id, title: it.title }
+        } else {
+          const postId = Number(url.searchParams.get('replyid'))
+          if (url.searchParams.size !== 1 || !validId(postId)) continue
+          delete a.replies[it.id]
+          known.add(it.id)
+          a.replies[`${it.id}:${postId}`] = { id: it.id, postId, title: it.title }
+        }
+        saved++
+      }
+      return Math.max(0, (rows.length || items.length) - saved)
+    }
+
+    async function runBackup(uid, silent) {
+      const cfg = api.config(), cap = validId(Number(cfg.maxPages)) ? Number(cfg.maxPages) : 50
+      const categories = cfg.includeReplies ? ['topics', 'replies'] : ['topics']
       let pagesDone = 0
-
-      let doc = await api.net.doc(api.routes.user(me.uid, 'topics'))
-      const d1 = discoverPagination(doc, me.uid, 'topics'), cap1 = Math.min(d1.maxPage, cfg.maxPages || 50)
-      for (let p = 1; p <= cap1; p++) {
-        if (p > 1) { if (!silent) api.ui.toast(`主题备份中 ${p}/${cap1}…`, { title: '个人存档' }); doc = await api.net.doc(pageUrl(me.uid, 'topics', p, d1.paramName)) }
-        for (const it of api.parse.list(doc)) {
-          merged.topics[it.id] = { id: it.id, title: it.title, forumId: it.forumId, forumName: it.forumName, replies: it.replies, lastTs: it.lastActiveTs, pinned: it.pinned }
-        }
-        pagesDone++; persist()
-      }
-
-      if (cfg.includeReplies) {
-        doc = await api.net.doc(api.routes.user(me.uid, 'replies'))
-        const d2 = discoverPagination(doc, me.uid, 'replies'), cap2 = Math.min(Math.max(d2.maxPage, 1), cfg.maxPages || 50)
-        for (let p = 1; p <= cap2; p++) {
-          if (p > 1) { if (!silent) api.ui.toast(`回帖备份中 ${p}/${cap2}…`, { title: '个人存档' }); doc = await api.net.doc(pageUrl(me.uid, 'replies', p, d2.paramName)) }
-          const items = api.parse.list(doc)
-          if (items.length) for (const it of items) merged.replies[it.id] = { id: it.id, title: it.title, lastTs: it.lastActiveTs }
-          else if (p === 1) { merged.repliesUnparsed = doc.querySelectorAll('ul.post-list > li').length; persist(); break }
-          pagesDone++; persist()
+      for (const tab of categories) {
+        const paging = { total: 1, param: 'p' }
+        let skipped = 0
+        for (let page = 1; page <= Math.min(paging.total, cap); page++) {
+          if (panel?.uid === uid) panel.status.textContent = `正在备份${labels[tab]} · 第 ${page} 页`
+          const data = await fetchPage(uid, tab, page, paging.param)
+          discoverPagination(data.doc, uid, tab, paging)
+          // 每一页重新读本账号最近的档案。后续页中断时，已核对的页仍可用。
+          const a = editableArchive(uid)
+          if (!pagesDone && cfg.includeReplies) a.coverage.replies = { pages: 0, total: null, complete: false }
+          skipped += addRecords(a, tab, data)
+          a.coverage[tab] = { pages: page, total: paging.total, complete: page >= paging.total, skipped, checkedAt: Date.now() }
+          persist(a)
+          pagesDone++
         }
       }
-
-      persist()
-      const summary = { ...summaryOf(merged), pagesDone }
-      if (!silent) api.ui.toast(`备份完成：主题 ${summary.topicCount} · 回帖 ${summary.replyCount}`, { title: '个人存档', type: 'success' })
+      assertCurrent(uid)
+      const summary = { ...summaryOf(archGet()), pagesDone }
+      if (!silent) api.ui.toast(`已保存 ${summary.topicCount} 篇主题、${summary.replyCount} 条回帖记录`, { title: '个人存档', type: 'success' })
       return summary
     }
 
+    function backup({ silent = false } = {}) {
+      const uid = currentUid()
+      if (!uid) return Promise.reject(new Error('请先登录再备份'))
+      if (inflight?.uid === uid) return inflight.job
+      const job = runBackup(uid, silent).finally(() => {
+        if (inflight?.job === job) inflight = null
+        announce(uid)
+        if (active && panel?.uid === uid) api.ui.showTab('my-archive')
+      })
+      inflight = { uid, job }
+      return job
+    }
+
+    function coverageOf(a, tab) {
+      const c = a.coverage?.[tab]
+      if (!c?.pages) return labels[tab] + '尚未核对'
+      const status = c.complete ? '' : '，仅部分页'
+      const skipped = c.skipped ? `，${c.skipped} 条跳过或重复` : ''
+      return `${labels[tab]} ${c.pages}/${c.total} 页${status}${skipped}`
+    }
+
     function toMarkdown(a) {
-      const s = summaryOf(a), fmt = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString('zh-CN') : '')
-      const byTs = (x, y) => (y.lastTs || 0) - (x.lastTs || 0)
+      if (!a) return ''
+      const s = summaryOf(a)
+      const topics = Object.values(a.topics || {}).filter(t => validId(t?.id)).sort((x, y) => (y.lastTs || 0) - (x.lastTs || 0))
+      const replies = Object.values(a.replies || {}).filter(t => validId(t?.id)).sort((x, y) => (y.postId || 0) - (x.postId || 0))
       return [
-        `# linux.sb 个人存档 · ${a.name || 'uid ' + a.uid}`, '',
-        `- 导出时间：${new Date().toLocaleString('zh-CN')}`,
-        `- 首次备份：${new Date(s.firstBackupAt).toLocaleString('zh-CN')}`,
-        `- 主题 ${s.topicCount} 篇 · 回帖 ${s.replyCount} 条`, '', '## 主题', '',
-        ...Object.values(a.topics || {}).sort(byTs).map((t) => `- [${t.title}](${api.routes.topic(t.id)}) — ${t.forumName || ''}${t.replies != null ? ` · ${t.replies} 回复` : ''} · ${fmt(t.lastTs)}${t.pinned ? ' · 📌' : ''}`),
+        `# linux.sb 个人存档 · ${mdLabel(a.name || 'UID ' + a.uid)}`, '',
+        `- 导出时间：${stamp(Date.now())}`, `- 首次备份：${stamp(s.firstBackupAt)}`,
+        `- 主题 ${s.topicCount} 篇 · 回帖记录 ${s.replyCount} 条`,
+        `- ${coverageOf(a, 'topics')} · ${coverageOf(a, 'replies')}`, '', '## 主题', '',
+        ...topics.map(t => {
+          const date = t.lastTs ? ' · 最后活跃 ' + new Date(t.lastTs * 1000).toLocaleDateString('zh-CN') : ''
+          return `- [${mdLabel(t.title)}](${api.routes.topic(t.id)}) ${mdLabel(t.forumName)}${t.replies != null ? ` · ${t.replies} 回复` : ''}${date}${t.pinned ? ' · 📌' : ''}`
+        }),
         '', '## 回帖', '',
-        ...(a.repliesUnparsed
-          ? [`原始条目 ${a.repliesUnparsed} 条（页面结构未解析，可从 JSON 档案补齐）`]
-          : Object.values(a.replies || {}).sort(byTs).map((t) => `- [${t.title}](${api.routes.topic(t.id)}) · ${fmt(t.lastTs)}`)),
+        ...replies.map(t => {
+          const exact = validId(t.postId) && api.routes.topicReply
+          const url = exact ? api.routes.topicReply(t.id, t.postId) : api.routes.topic(t.id)
+          return `- [${mdLabel(t.title)}](${url}) · ${exact ? '回帖 ID ' + t.postId : '旧记录，仅定位主题'}`
+        }),
       ].join('\n')
     }
 
-    function saveText(name, text, mime) {
-      try {
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(new Blob([text], { type: mime }))
-        a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
-        return true
-      } catch (e) { api.log('下载失败', e); lastDownload = { name, size: text.length }; return false }
+    function renderLegacy(host, uid, old) {
+      if (!old || Number(old.uid) !== uid) return
+      // 旧档的 uid 只表示最后一次执行备份的账号，单条记录的归属需要用户核对。
+      const candidates = []
+      const current = archGet(), grouped = new Set(Object.values(current?.replies || {}).map(r => r?.id))
+      for (const [tab, label] of Object.entries(labels)) {
+        for (const t of Object.values(old[tab] || {})) {
+          if (!validId(t?.id) || typeof t.title !== 'string') continue
+          if (tab === 'topics' ? current?.topics[t.id] : grouped.has(t.id)) continue
+          candidates.push({ tab, label, id: t.id, title: t.title.slice(0, 500) })
+        }
+      }
+      if (!candidates.length && !old.repliesUnparsed) return
+      const box = document.createElement('details')
+      box.dataset.archiveLegacy = ''
+      box.innerHTML = '<summary>核对旧档</summary><p>旧版曾在不同账号间合并记录。请只勾选属于当前账号的项目，原始副本仍保存在本机。</p>'
+      if (old.repliesUnparsed) {
+        const note = document.createElement('p')
+        note.textContent = `旧档另有 ${Number(old.repliesUnparsed) || 0} 条未解析计数，请重新备份核对。`
+        box.append(note)
+      }
+      const group = document.createElement('div')
+      group.style.cssText = 'max-height:35vh;overflow:auto;overflow-wrap:anywhere'
+      const more = document.createElement('button'), recover = document.createElement('button')
+      more.type = recover.type = 'button'; more.className = recover.className = 'lsb-btn'
+      more.textContent = '再显示 50 条'; recover.textContent = '并入已核对条目'
+      recover.dataset.archiveRecover = ''; recover.disabled = true
+      let shown = 0
+      function load() {
+        const limit = Math.min(shown + 50, candidates.length)
+        while (shown < limit) {
+          const entry = candidates[shown++]
+          const label = document.createElement('label'), checkbox = document.createElement('input')
+          checkbox.type = 'checkbox'; checkbox.value = entry.tab + ':' + entry.id
+          label.style.cssText = 'display:block;padding:7px 0;cursor:pointer'
+          label.append(checkbox, ' ' + entry.label + ' · ' + entry.title)
+          group.append(label)
+        }
+        more.hidden = shown === candidates.length
+      }
+      group.onchange = () => { recover.disabled = !group.querySelector(':checked') }
+      more.onclick = load
+      recover.onclick = () => {
+        if (!active || currentUid() !== uid || !box.isConnected || inflight?.uid === uid) return
+        const a = editableArchive(uid), chosen = new Set([...group.querySelectorAll(':checked')].map(x => x.value))
+        const currentReplies = new Set(Object.values(a.replies).map(r => r.id))
+        for (const { tab, id, title } of candidates) {
+          if (!chosen.has(tab + ':' + id)) continue
+          if (tab === 'replies' && currentReplies.has(id)) continue
+          a[tab][id] ??= { id, title, recovered: true }
+        }
+        try { persist(a) } catch (e) { api.ui.toast(e.message, { type: 'error' }); return }
+        announce(uid)
+        api.ui.showTab('my-archive')
+      }
+      load()
+      if (shown) box.append(group, more, recover)
+      host.append(box)
     }
 
-    api.ui.tab({
-      name: '个人存档', order: 69,
-      render(host) {
+    function render(host) {
+      const uid = currentUid()
+      const status = document.createElement('p'), bar = document.createElement('div')
+      panel = { uid, status }
+      const live = () => active && uid && uid === currentUid() && panel?.status === status
+      const downloads = new Map()
+      function disposeUrl(url) {
+        clearTimeout(downloads.get(url))
+        URL.revokeObjectURL(url)
+        downloads.delete(url)
+      }
+      function save(ext) {
+        if (!live()) return
         const a = archGet()
-        host.innerHTML = a
-          ? `<div class="lsb-row-desc">上次备份：${new Date(a.lastBackupAt).toLocaleString('zh-CN')} · 主题 ${Object.keys(a.topics || {}).length} 篇 · 回帖 ${Object.keys(a.replies || {}).length + (a.repliesUnparsed || 0)} 条</div>`
-          : '<div class="lsb-empty">还没有备份过。</div>'
-        const bar = document.createElement('div')
-        bar.className = 'lsb-actions'; bar.style.cssText += ';border:0;padding:8px 0;flex-wrap:wrap'
-        const mkBtn = (label, primary, fn) => {
-          const b = document.createElement('button')
-          b.className = 'lsb-btn' + (primary ? ' is-primary' : ''); b.textContent = label; b.onclick = () => fn(b); bar.appendChild(b)
+        if (!a) return
+        const name = `linuxsb-my-${uid}-${today()}.${ext}`
+        const contents = ext === 'json' ? JSON.stringify(a, null, 2) : toMarkdown(a)
+        const type = ext === 'json' ? 'application/json' : 'text/markdown'
+        try {
+          const link = document.createElement('a')
+          const url = URL.createObjectURL(new Blob([contents], { type }))
+          downloads.set(url, setTimeout(() => disposeUrl(url), 4000))
+          link.href = url; link.download = name; link.click()
+        } catch {
+          lastDownload = { name, size: contents.length }
+          api.ui.toast('下载失败，请检查浏览器下载设置。', { type: 'error' })
         }
-        mkBtn('🔄 开始 / 增量备份', true, (b) => {
-          b.disabled = true; b.textContent = '抓取中…'
-          backup().then(() => api.ui.showTab('my-archive')).catch((e) => api.ui.toast(e.message, { type: 'error' })).finally(() => { b.disabled = false })
-        })
+      }
+      function button(label, fn, primary = false) {
+        const b = document.createElement('button')
+        b.type = 'button'; b.className = primary ? 'lsb-btn is-primary' : 'lsb-btn'
+        b.textContent = label
+        b.onclick = () => { if (live()) fn(b) }
+        bar.append(b)
+        return b
+      }
+      status.className = 'lsb-row-desc'; status.setAttribute('role', 'status')
+      bar.className = 'lsb-actions'; bar.style.cssText = 'border:0;padding:8px 0;flex-wrap:wrap;justify-content:flex-start'
+      host.append(status, bar)
+      const a = archGet(), busy = inflight?.uid === uid
+      if (!uid) status.textContent = '请登录后打开本账号的存档。'
+      else if (busy) status.textContent = '正在备份，已读取的页面会逐页保存。'
+      else if (a) {
+        const s = summaryOf(a)
+        status.textContent = `UID ${uid} · 主题 ${s.topicCount} 篇 · 回帖记录 ${s.replyCount} 条 · 上次保存 ${stamp(a.lastBackupAt)}`
+        const info = document.createElement('p')
+        info.textContent = [coverageOf(a, 'topics'), coverageOf(a, 'replies')].join(' · ')
+        host.insertBefore(info, bar)
+      } else status.textContent = `UID ${uid} · 还没有备份过。`
+      if (uid) {
+        const start = button('开始 / 增量备份', b => {
+          b.disabled = true; b.textContent = '正在备份…'
+          bar.querySelector('[data-archive-clear]')?.setAttribute('disabled', '')
+          backup().catch(e => { if (active && currentUid() === uid) api.ui.toast(e.message, { type: 'error' }) })
+        }, true)
+        start.disabled = busy
         if (a) {
-          mkBtn('⬇ JSON', false, () => saveText(`linuxsb-my-${a.uid}-${today()}.json`, JSON.stringify(a, null, 2), 'application/json'))
-          mkBtn('⬇ Markdown', false, () => saveText(`linuxsb-my-${a.uid}-${today()}.md`, toMarkdown(a), 'text/markdown'))
-          mkBtn('🗑 清空本地档', false, async () => { if (await api.ui.confirm('清空本地累积的存档？（不影响线上）')) { api.store.del('archive'); api.ui.showTab('my-archive') } })
+          button('下载 JSON', () => save('json'))
+          button('下载 Markdown', () => save('md'))
+          if (api.hasHandler('reading-center:open')) button('我回过的', () => api.request('reading-center:open', { tab: 'replies' }).catch(() => {}))
+          const clear = button('清空本账号存档', async () => {
+            const accepted = await api.ui.confirm(`清空 UID ${uid} 的本地备份？线上内容与旧档副本将保留。`)
+            if (!accepted || !live() || inflight?.uid === uid) return
+            api.store.del(archiveKey(uid))
+            announce(uid)
+            api.ui.showTab('my-archive')
+          })
+          clear.dataset.archiveClear = ''; clear.disabled = busy
         }
-        host.appendChild(bar)
-      },
-    })
+        if (!busy) renderLegacy(host, uid, api.store.get('archive'))
+      }
+      return () => {
+        if (panel?.status === status) panel = null
+        for (const url of downloads.keys()) disposeUrl(url)
+      }
+    }
 
-    api.handle('my-archive:summary', () => { const a = archGet(); return a ? summaryOf(a) : { topicCount: 0, replyCount: 0, lastBackupAt: null, empty: true } })
+    api.ui.tab({ name: '个人存档', order: 69, render })
+    api.on('route:changed', () => {
+      if (panel && panel.uid !== currentUid()) api.ui.showTab('my-archive')
+    })
+    api.tabs.on('changed', ({ uid } = {}) => {
+      if (uid !== currentUid()) return
+      if (panel && !inflight) api.ui.showTab('my-archive')
+      api.emit('changed', { uid })
+    })
+    api.handle('my-archive:participation', participation)
+    api.handle('my-archive:summary', () => {
+      const a = archGet()
+      return a ? summaryOf(a) : { topicCount: 0, replyCount: 0, lastBackupAt: null, empty: true }
+    })
     api.handle('my-archive:debug', () => ({
       backup, archive: archGet, markdown: () => toMarkdown(archGet()), lastDownload: () => lastDownload,
-      forget: (id) => { const a = archGet(); delete a.topics[id]; delete a.replies[id]; api.store.set('archive', a) },
+      forget: id => {
+        if (!archGet() || !validId(Number(id))) return
+        const a = editableArchive(currentUid())
+        delete a.topics[id]
+        for (const [key, reply] of Object.entries(a.replies)) if (reply.id === Number(id)) delete a.replies[key]
+        persist(a); announce(a.uid)
+      },
     }))
+    api.onDispose(() => { active = false; panel = null })
     return {}
   }
 
   const w = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window
   if (w.LSB && w.LSB.register) w.LSB.register(manifest, setup)
-  else ;(w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest, setup })
+  else (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest, setup })
 })()
 
 
@@ -2528,14 +3622,14 @@
 
 
 ;
-/* ══════════════ LSB·界面精修 v2.0.82 (skin) ══════════════ */
+/* ══════════════ LSB·界面精修 v2.0.83 (skin) ══════════════ */
 // Generated by scripts/build-skin.mjs. Edit plugins/skin/ sources; run npm run build:skin.
 (function () {
   'use strict'
   const manifest = {
     id: 'skin',
     name: '界面精修',
-    version: '2.0.82',
+    version: '2.0.83',
     description: '旧三段式与 iOS 27 单画布双模式，保留正文排版与站内安全链',
     author: 'you',
     requires: { base: '^0.2.3' },
@@ -5761,6 +6855,8 @@
     function nativeThreadParentFromContent(row, replyRows, inferred = null, contentEl = undefined, contentLinks = undefined, parts = null) {
       const content = contentEl === undefined ? row.getElementsByClassName('post-content')[0] || null : contentEl
       if (!content) return null
+      const currentTopic = topicUrl(window.location.href)
+      if (!currentTopic) return null
       const baseHref = document.baseURI || window.location.href
       const baseHasParam = baseHref.indexOf('floor=') !== -1 || baseHref.indexOf('replyid=') !== -1 || baseHref.indexOf('reply_id=') !== -1
       const links = contentLinks || content.getElementsByTagName('a')
@@ -5773,6 +6869,7 @@
           && rawHref.indexOf('floor=') === -1 && rawHref.indexOf('replyid=') === -1 && rawHref.indexOf('reply_id=') === -1) continue
         try {
           const url = new window.URL(link.href, window.location.href)
+          if (url.origin !== currentTopic.origin || url.pathname !== currentTopic.pathname) continue
           const floor = nativeThreadFloor(url.searchParams.get('floor'))
           if (floor) return { floor, link }
           const replyId = nativeThreadFloor(url.searchParams.get('replyid') || url.searchParams.get('reply_id'))
@@ -10014,11 +11111,11 @@
 ;(function () {
   'use strict'
   const manifest = {
-    id: 'suite', name: '重装套件', version: '2.0.93',
+    id: 'suite', name: '重装套件', version: '2.0.96',
     description: '全家桶总览：各模块状态卡片、快捷开关、跨模块关键指标',
     author: 'you', requires: { base: '^2.4.1' }, permissions: ['read', 'ui', 'events'],
   }
-  const MEMBERS = ["floor-stats","hot-floor-badge","resume-reading","reading-center","read-mark","topic-marks","home-return","topic-preview","unread-sentinel","forum-watch","checkin-calendar","points-ledger","title-forge-select","data-migration","my-archive","annual-report","skin","live-feed","perf-probe"]
+  const MEMBERS = ["floor-stats","hot-floor-badge","resume-reading","reading-center","read-mark","topic-marks","home-return","topic-preview","unread-sentinel","forum-watch","social-tools","content-tools","editor-tools","checkin-calendar","points-ledger","title-forge-select","data-migration","my-archive","annual-report","skin","live-feed","perf-probe"]
   const ERROR_KINDS = ['module-error', 'plugin-error', 'uncaught', 'rejection']
   const STATE_LABELS = { active: '运行中', disabled: '已停用', error: '出错', skipped: '本页不适用', registered: '等待依赖' }
 

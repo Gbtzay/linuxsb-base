@@ -395,7 +395,7 @@ test('document base changes invalidate content link parent interpretation', (t) 
   const { window, controller, row } = makeThread(t, replyHtml(1) + replyHtml(2, '', '<a href="#quote">quote</a>') + replyHtml(3))
   assert.equal(row(2).querySelector('.quote-threads-reference'), null)
   const base = window.document.createElement('base')
-  base.href = 'https://linux.sb/topic/quoted?floor=3'
+  base.href = 'https://linux.sb/topic/1?floor=3'
   window.document.head.append(base)
   controller.refresh()
   assert.equal(row(2).querySelector('.quote-threads-reference')?.textContent, '回复 #3')
@@ -404,7 +404,7 @@ test('document base changes invalidate content link parent interpretation', (t) 
 test('removing the document base clears a parent inferred from a relative quote URL', (t) => {
   const { window, controller, row } = makeThread(t, replyHtml(1) + replyHtml(2, '', '<a href="#quote">quote</a>') + replyHtml(3))
   const base = window.document.createElement('base')
-  base.href = 'https://linux.sb/topic/quoted?floor=3'
+  base.href = 'https://linux.sb/topic/1?floor=3'
   window.document.head.append(base)
   controller.refresh()
   assert.equal(row(2).querySelector('.quote-threads-reference')?.textContent, '回复 #3')
@@ -929,4 +929,14 @@ test('native report confirmation is delegated after a route swap and declining i
   assert.equal(submissions, 0)
   assert.equal(form.dataset.contentReportConfirming, undefined)
   assert.equal(form.dataset.contentReportConfirmed, undefined)
+})
+
+test('foreign and cross-topic links do not infer a thread parent', (t) => {
+  const { row } = makeThread(t, replyHtml(1)
+    + replyHtml(2, '', '<a href="/topic/2?floor=1">other topic</a>')
+    + replyHtml(3, '', '<a href="https://example.org/topic/1?floor=1">other origin</a>')
+    + replyHtml(4, '', '<a href="/topic/1?floor=1">same topic</a>'))
+  assert.equal(row(2).querySelector('.quote-threads-reference'), null)
+  assert.equal(row(3).querySelector('.quote-threads-reference'), null)
+  assert.ok(row(4).querySelector('.quote-threads-reference'))
 })

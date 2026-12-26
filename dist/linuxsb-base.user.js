@@ -2,7 +2,7 @@
 // @name         LINUX.SB 氢
 // @name:en      LINUX.SB Hydrogen
 // @namespace    https://linux.sb/
-// @version      2.4.16
+// @version      2.4.19
 // @description  linux.sb 脚本基座：站点解析、统一网络请求、设置面板与插件挂载。请与「LINUX.SB 氧」一起使用。
 // @description:en  Userscript base for linux.sb: site parsing, networked requests, settings panel, plugin host. Install LINUX.SB Oxygen for features.
 // @author       xB70sR71
@@ -1805,7 +1805,7 @@
     transport(path, opts = {}) {
       return this.raw(path, opts);
     }
-    async raw(path, { method = "GET", body = null, headers = {}, external = !1, retry, timeout = 2e4, backoff, queue, signal, onChunk } = {}) {
+    async raw(path, { method = "GET", body = null, headers = {}, external = !1, retry, timeout = 2e4, backoff, queue, signal, onChunk, redirect } = {}) {
       throwIfAborted(signal);
       let url = this._url(path), isExternal = !this._sameOrigin(url);
       if (isExternal && !external) throw new Error(`跨域请求被拒绝：${url}（需 external:true 且脚本已 @connect）`);
@@ -1817,7 +1817,7 @@
         for (let i = 0; i <= retry; i++) {
           throwIfAborted(signal);
           try {
-            let res = isExternal && this.gmRequest ? await this._viaGm(url, { method, body, headers, timeout, signal, onChunk: notify }) : await this._viaFetch(url, { method, body, headers, timeout, signal, onChunk: notify });
+            let options = { method, body, headers, timeout, signal, onChunk: notify, redirect }, res = isExternal && this.gmRequest ? await this._viaGm(url, options) : await this._viaFetch(url, options);
             if (throwIfAborted(signal), res.status === 429 || res.status === 503) {
               if (i === retry) return res;
               this.log(`限流 ${res.status}，退避重试 ${i + 1}/${retry}`), await abortableDelay(bo.rate * (i + 1), signal), lastErr = new Error(`HTTP ${res.status}`);
@@ -1834,13 +1834,13 @@
       };
       return useQueue ? this._gate(attempt, signal) : attempt();
     }
-    async _viaFetch(url, { method, body, headers, timeout, signal, onChunk }) {
+    async _viaFetch(url, { method, body, headers, timeout, signal, onChunk, redirect }) {
       throwIfAborted(signal);
       let ctrl = new AbortController(), stop = () => ctrl.abort();
       signal?.addEventListener("abort", stop, { once: !0 });
       let timer = setTimeout(stop, timeout);
       try {
-        let res = await withAbort(fetch(url, { method, body, headers, credentials: "same-origin", redirect: "follow", signal: ctrl.signal }), ctrl.signal), text2 = "";
+        let res = await withAbort(fetch(url, { method, body, headers, credentials: "same-origin", redirect: redirect === "error" ? "error" : "follow", signal: ctrl.signal }), ctrl.signal), text2 = "";
         if (onChunk && res.ok && res.body?.getReader && typeof TextDecoder == "function") {
           let reader = res.body.getReader(), decoder = new TextDecoder();
           try {
@@ -1859,12 +1859,14 @@
           if (text2.length > 1e6) throw new Error("流式响应超过长度上限");
           onChunk(text2);
         }
-        return throwIfAborted(ctrl.signal), { status: res.status, ok: res.ok, url: res.url, text: text2 };
+        throwIfAborted(ctrl.signal);
+        let type = res.headers?.get?.("content-type");
+        return { status: res.status, ok: res.ok, url: res.url, text: text2, ...type ? { headers: { "content-type": type } } : {} };
       } finally {
         clearTimeout(timer), signal?.removeEventListener("abort", stop);
       }
     }
-    _viaGm(url, { method, body, headers, timeout, signal, onChunk }) {
+    _viaGm(url, { method, body, headers, timeout, signal, onChunk, redirect }) {
       throwIfAborted(signal);
       let data = body && typeof body != "string" && (typeof FormData > "u" || !(body instanceof FormData)) ? JSON.stringify(body) : body;
       return new Promise((resolve, reject) => {
@@ -1903,13 +1905,16 @@
             timeout,
             anonymous: !0,
             responseType: "text",
-            onprogress: progress,
-            onreadystatechange: progress,
+            ...redirect === "error" ? { redirect } : {},
+            ...redirect === "error" ? {} : { onprogress: progress, onreadystatechange: progress },
             onload: (r) => {
-              if (!settled) {
-                if (!r || !r.status) return fail(r?.error || "status 0，多半是域名未放行");
-                progress(r), finish(resolve, { status: r.status, ok: r.status >= 200 && r.status < 300, url, text: r.responseText });
-              }
+              if (settled) return;
+              if (!r || !r.status) return fail(r?.error || "status 0，多半是域名未放行");
+              if (redirect === "error" && (r.status >= 300 && r.status < 400 || r.finalUrl && r.finalUrl !== url))
+                return finish(reject, new Error("请求目标发生重定向"));
+              progress(r);
+              let type = /^content-type:[ \t]*([^\r\n]+)/im.exec(r.responseHeaders || "")?.[1].trim();
+              finish(resolve, { status: r.status, ok: r.status >= 200 && r.status < 300, url, text: r.responseText, ...type ? { headers: { "content-type": type } } : {} });
             },
             onerror: (r) => fail(r?.error || r?.status || "网络失败或被油猴拦截"),
             ontimeout: () => finish(reject, new Error(`GM 请求超时: ${url}`)),
@@ -2191,7 +2196,7 @@
     return s === "text" ? REP_TEXT : s === "json" ? REP_JSON : s === "document" ? REP_DOC : /* @__PURE__ */ new Set();
   }
   function readKey(url, options, route) {
-    if (options.method !== "GET" || options.external || options.body != null || options.onChunk != null) return null;
+    if (options.method !== "GET" || options.external || options.body != null || options.onChunk != null || options.redirect === "error") return null;
     let h = options.headers, bo = options.backoff, queueFlag = options.queue == null || options.queue ? 1 : 0;
     if ((!h || Object.keys(h).length === 0) && !bo)
       return `${url}${route ?? ""}${options.timeout}${options.retry}${queueFlag}`;
@@ -2341,6 +2346,7 @@
           external,
           signal: controller.signal,
           timeout,
+          ...intent.redirect === "error" ? { redirect: "error" } : {},
           retry: intent.retryPolicy?.retries ?? intent.retry ?? (IDEMPOTENT.has(method) ? 2 : 0),
           backoff: intent.backoff,
           queue: intent.queue,
@@ -3708,7 +3714,7 @@
   };
 
   // src/core/core-version.js
-  var VERSION = "2.4.16";
+  var VERSION = "2.4.19";
 
   // src/core/permissions.js
   var PERMISSIONS = {

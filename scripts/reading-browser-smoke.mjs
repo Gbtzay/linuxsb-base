@@ -399,6 +399,10 @@ try {
             2: { f: 5, p: 1, title: '另一篇稍后阅读', ts: Date.now() - 1000 },
           }))
         })
+        await page.evaluate(() => localStorage.setItem('lsb_base:reading-center:held-topics', JSON.stringify({
+          991: { title: '等待中的追踪帖', baseline: 4, latest: 4, addedAt: 100 },
+          992: { title: '有新回复的追踪帖', baseline: 4, latest: 6, addedAt: 200 },
+        })))
         await page.addScriptTag({ content: resume }); await page.addScriptTag({ content: center })
         const activate = async (locator) => touch ? locator.tap() : locator.click()
         const open = async () => {
@@ -417,6 +421,20 @@ try {
           await page.locator('[data-reading-center][data-ready="true"]').waitFor()
         }
         const before = state.reads.get(page); await open(); const view = page.locator('[data-reading-center]')
+        const observed = view.locator('[data-reading-observed]')
+        assert.equal(await observed.isVisible(), false, 'filter is specific to tracked topics')
+        await activate(view.locator('[data-reading-tab="held"]'))
+        assert.equal(await view.locator('[data-reading-topic]').count(), 2)
+        assert.match(await view.locator('[data-reading-held-count]').textContent(), /1 \/ 2/)
+        await activate(observed)
+        assert.equal(await observed.getAttribute('aria-pressed'), 'true')
+        assert.equal(await view.locator('[data-reading-topic="991"]').count(), 0)
+        assert.equal(await view.locator('[data-reading-topic="992"]').count(), 1)
+        await activate(observed)
+        assert.equal(await observed.getAttribute('aria-pressed'), 'false')
+        assert.equal(await view.locator('[data-reading-topic]').count(), 2)
+        assert.equal(state.reads.get(page), before, 'filter, count and restore must not fetch site pages')
+        await activate(view.locator('[data-reading-tab="recent"]'))
         assert.equal(await view.locator('[data-reading-topic="1"] a').first().getAttribute('href'), '/topic/1?p=2&floor=18')
         await activate(view.locator('[data-reading-topic="1"] [data-reading-save]')); await activate(view.locator('[data-reading-tab="later"]'))
         await view.locator('input[type="search"]').fill('阅读验收'); assert.equal(await view.locator('[data-reading-topic]').count(), 1)

@@ -247,3 +247,47 @@ test('Actions.likeCoin / toggleFavorite 端点正确', async () => {
   assert.match(calls[1].url, /\/topic_favorite$/)
   assert.equal(calls[1].body.get('topic_id'), '14055')
 })
+
+test('上传保留 FormData、仅传递响应 MIME，显式拒绝重定向', async (t) => {
+  const origin = 'https://linux.sb', target = 'https://images.example/upload'
+  const body = new FormData()
+  body.append('file', new Blob(['img']), 'picture.png')
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push(init)
+    return new Response('{}', { headers: { 'Content-Type': 'application/json', 'x-private': 'private' } })
+  })
+  const net = new Net({ origin, rate: 0, gmRequest(opts) {
+    calls.push(opts)
+    opts.onload({ status: 200, responseText: '{}', finalUrl: opts.url, responseHeaders: 'X-Private: private\r\nContent-Type: application/json\r\n' })
+  } })
+  await net.raw('/topic/1')
+  assert.equal(calls[0].redirect, 'follow')
+  for (const path of ['/attachment_upload', target]) {
+    const res = await net.raw(path, { method: 'POST', body, external: path === target, redirect: 'error' })
+    assert.deepEqual(res.headers, { 'content-type': 'application/json' })
+    assert.equal(calls.at(-1).redirect, 'error')
+  }
+  assert.equal(calls[1].body, body)
+  assert.equal(calls[2].data, body)
+  assert.equal(calls[2].anonymous, true)
+  net.gmRequest = (opts) => opts.onload({ status: 200, finalUrl: target + '/different' })
+  await assert.rejects(net.raw(target, { method: 'POST', body, external: true, redirect: 'error' }), /重定向/)
+})
+
+test('GM redirect:error delivers stream data only after destination validation', async () => {
+  const target = 'https://images.example/upload'
+  const chunks = []
+  const net = new Net({ origin: 'https://linux.sb', rate: 0, gmRequest(opts) {
+    const redirected = { status: 200, finalUrl: target + '/different', responseText: 'ignored' }
+    opts.onprogress?.(redirected)
+    opts.onreadystatechange?.(redirected)
+    opts.onload(redirected)
+  } })
+  const opts = { external: true, redirect: 'error', onChunk: (chunk) => chunks.push(chunk) }
+  await assert.rejects(net.raw(target, opts))
+  assert.deepEqual(chunks, [])
+  net.gmRequest = (request) => request.onload({ status: 200, finalUrl: target, responseText: 'ok' })
+  await net.raw(target, opts)
+  assert.deepEqual(chunks, ['ok'])
+})

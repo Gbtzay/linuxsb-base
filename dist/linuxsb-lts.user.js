@@ -2,7 +2,7 @@
 // @name         LINUX.SB（LTS）
 // @name:en      LINUX.SB (LTS)
 // @namespace    https://linux.sb/
-// @version      2.0.93
+// @version      2.0.96
 // @description  【LTS】一份脚本含基座与精简功能包。请先卸掉「LINUX.SB 氢」和「LINUX.SB 氧」。冻新功能，只修阻断。
 // @description:en  [LTS] Base + feature pack in one script. Uninstall Hydrogen and Oxygen first. Feature-frozen.
 // @author       xB70sR71
@@ -49,7 +49,7 @@
     return
   }
   W.__LSB_CHANNEL__ = 'lts'
-  W.__LSB_LTS_VERSION__ = "2.0.93";
+  W.__LSB_LTS_VERSION__ = "2.0.96";
 (() => {
   var __defProp = Object.defineProperty;
   var __export = (target, all) => {
@@ -1828,7 +1828,7 @@
     transport(path, opts = {}) {
       return this.raw(path, opts);
     }
-    async raw(path, { method = "GET", body = null, headers = {}, external = !1, retry, timeout = 2e4, backoff, queue, signal, onChunk } = {}) {
+    async raw(path, { method = "GET", body = null, headers = {}, external = !1, retry, timeout = 2e4, backoff, queue, signal, onChunk, redirect } = {}) {
       throwIfAborted(signal);
       let url = this._url(path), isExternal = !this._sameOrigin(url);
       if (isExternal && !external) throw new Error(`跨域请求被拒绝：${url}（需 external:true 且脚本已 @connect）`);
@@ -1840,7 +1840,7 @@
         for (let i = 0; i <= retry; i++) {
           throwIfAborted(signal);
           try {
-            let res = isExternal && this.gmRequest ? await this._viaGm(url, { method, body, headers, timeout, signal, onChunk: notify }) : await this._viaFetch(url, { method, body, headers, timeout, signal, onChunk: notify });
+            let options = { method, body, headers, timeout, signal, onChunk: notify, redirect }, res = isExternal && this.gmRequest ? await this._viaGm(url, options) : await this._viaFetch(url, options);
             if (throwIfAborted(signal), res.status === 429 || res.status === 503) {
               if (i === retry) return res;
               this.log(`限流 ${res.status}，退避重试 ${i + 1}/${retry}`), await abortableDelay(bo.rate * (i + 1), signal), lastErr = new Error(`HTTP ${res.status}`);
@@ -1857,13 +1857,13 @@
       };
       return useQueue ? this._gate(attempt, signal) : attempt();
     }
-    async _viaFetch(url, { method, body, headers, timeout, signal, onChunk }) {
+    async _viaFetch(url, { method, body, headers, timeout, signal, onChunk, redirect }) {
       throwIfAborted(signal);
       let ctrl = new AbortController(), stop = () => ctrl.abort();
       signal?.addEventListener("abort", stop, { once: !0 });
       let timer = setTimeout(stop, timeout);
       try {
-        let res = await withAbort(fetch(url, { method, body, headers, credentials: "same-origin", redirect: "follow", signal: ctrl.signal }), ctrl.signal), text2 = "";
+        let res = await withAbort(fetch(url, { method, body, headers, credentials: "same-origin", redirect: redirect === "error" ? "error" : "follow", signal: ctrl.signal }), ctrl.signal), text2 = "";
         if (onChunk && res.ok && res.body?.getReader && typeof TextDecoder == "function") {
           let reader = res.body.getReader(), decoder = new TextDecoder();
           try {
@@ -1882,12 +1882,14 @@
           if (text2.length > 1e6) throw new Error("流式响应超过长度上限");
           onChunk(text2);
         }
-        return throwIfAborted(ctrl.signal), { status: res.status, ok: res.ok, url: res.url, text: text2 };
+        throwIfAborted(ctrl.signal);
+        let type = res.headers?.get?.("content-type");
+        return { status: res.status, ok: res.ok, url: res.url, text: text2, ...type ? { headers: { "content-type": type } } : {} };
       } finally {
         clearTimeout(timer), signal?.removeEventListener("abort", stop);
       }
     }
-    _viaGm(url, { method, body, headers, timeout, signal, onChunk }) {
+    _viaGm(url, { method, body, headers, timeout, signal, onChunk, redirect }) {
       throwIfAborted(signal);
       let data = body && typeof body != "string" && (typeof FormData > "u" || !(body instanceof FormData)) ? JSON.stringify(body) : body;
       return new Promise((resolve, reject) => {
@@ -1926,13 +1928,16 @@
             timeout,
             anonymous: !0,
             responseType: "text",
-            onprogress: progress,
-            onreadystatechange: progress,
+            ...redirect === "error" ? { redirect } : {},
+            ...redirect === "error" ? {} : { onprogress: progress, onreadystatechange: progress },
             onload: (r) => {
-              if (!settled) {
-                if (!r || !r.status) return fail(r?.error || "status 0，多半是域名未放行");
-                progress(r), finish(resolve, { status: r.status, ok: r.status >= 200 && r.status < 300, url, text: r.responseText });
-              }
+              if (settled) return;
+              if (!r || !r.status) return fail(r?.error || "status 0，多半是域名未放行");
+              if (redirect === "error" && (r.status >= 300 && r.status < 400 || r.finalUrl && r.finalUrl !== url))
+                return finish(reject, new Error("请求目标发生重定向"));
+              progress(r);
+              let type = /^content-type:[ \t]*([^\r\n]+)/im.exec(r.responseHeaders || "")?.[1].trim();
+              finish(resolve, { status: r.status, ok: r.status >= 200 && r.status < 300, url, text: r.responseText, ...type ? { headers: { "content-type": type } } : {} });
             },
             onerror: (r) => fail(r?.error || r?.status || "网络失败或被油猴拦截"),
             ontimeout: () => finish(reject, new Error(`GM 请求超时: ${url}`)),
@@ -2214,7 +2219,7 @@
     return s === "text" ? REP_TEXT : s === "json" ? REP_JSON : s === "document" ? REP_DOC : /* @__PURE__ */ new Set();
   }
   function readKey(url, options, route) {
-    if (options.method !== "GET" || options.external || options.body != null || options.onChunk != null) return null;
+    if (options.method !== "GET" || options.external || options.body != null || options.onChunk != null || options.redirect === "error") return null;
     let h = options.headers, bo = options.backoff, queueFlag = options.queue == null || options.queue ? 1 : 0;
     if ((!h || Object.keys(h).length === 0) && !bo)
       return `${url}${route ?? ""}${options.timeout}${options.retry}${queueFlag}`;
@@ -2364,6 +2369,7 @@
           external,
           signal: controller.signal,
           timeout,
+          ...intent.redirect === "error" ? { redirect: "error" } : {},
           retry: intent.retryPolicy?.retries ?? intent.retry ?? (IDEMPOTENT.has(method) ? 2 : 0),
           backoff: intent.backoff,
           queue: intent.queue,
@@ -3731,7 +3737,7 @@
   };
 
   // src/core/core-version.js
-  var VERSION = "2.4.16";
+  var VERSION = "2.4.19";
 
   // src/core/permissions.js
   var PERMISSIONS = {
@@ -7585,7 +7591,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   const manifest = {
     id: 'skin',
     name: '界面精修',
-    version: '2.0.82',
+    version: '2.0.83',
     description: '旧三段式与 iOS 27 单画布双模式，保留正文排版与站内安全链',
     author: 'you',
     requires: { base: '^0.2.3' },
@@ -10811,6 +10817,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     function nativeThreadParentFromContent(row, replyRows, inferred = null, contentEl = undefined, contentLinks = undefined, parts = null) {
       const content = contentEl === undefined ? row.getElementsByClassName('post-content')[0] || null : contentEl
       if (!content) return null
+      const currentTopic = topicUrl(window.location.href)
+      if (!currentTopic) return null
       const baseHref = document.baseURI || window.location.href
       const baseHasParam = baseHref.indexOf('floor=') !== -1 || baseHref.indexOf('replyid=') !== -1 || baseHref.indexOf('reply_id=') !== -1
       const links = contentLinks || content.getElementsByTagName('a')
@@ -10823,6 +10831,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           && rawHref.indexOf('floor=') === -1 && rawHref.indexOf('replyid=') === -1 && rawHref.indexOf('reply_id=') === -1) continue
         try {
           const url = new window.URL(link.href, window.location.href)
+          if (url.origin !== currentTopic.origin || url.pathname !== currentTopic.pathname) continue
           const floor = nativeThreadFloor(url.searchParams.get('floor'))
           if (floor) return { floor, link }
           const replyId = nativeThreadFloor(url.searchParams.get('replyid') || url.searchParams.get('reply_id'))
@@ -14974,7 +14983,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
 ;(function () {
   'use strict'
   const manifest = {
-    id: 'suite', name: '重装套件', version: '2.0.93',
+    id: 'suite', name: '重装套件', version: '2.0.96',
     description: '全家桶总览：各模块状态卡片、快捷开关、跨模块关键指标',
     author: 'you', requires: { base: '^2.4.1' }, permissions: ['read', 'ui', 'events'],
   }

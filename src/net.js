@@ -79,7 +79,7 @@ export class Net {
   isSameOrigin(path) { return this._sameOrigin(this._url(path)) }
   transport(path, opts = {}) { return this.raw(path, opts) }
 
-  async raw(path, { method = 'GET', body = null, headers = {}, external = false, retry, timeout = 20000, backoff, queue, signal, onChunk } = {}) {
+  async raw(path, { method = 'GET', body = null, headers = {}, external = false, retry, timeout = 20000, backoff, queue, signal, onChunk, redirect } = {}) {
     throwIfAborted(signal)
     const url = this._url(path), isExternal = !this._sameOrigin(url)
     if (isExternal && !external) throw new Error(`跨域请求被拒绝：${url}（需 external:true 且脚本已 @connect）`)
@@ -93,9 +93,8 @@ export class Net {
       for (let i = 0; i <= retry; i++) {
         throwIfAborted(signal)
         try {
-          const res = isExternal && this.gmRequest
-            ? await this._viaGm(url, { method, body, headers, timeout, signal, onChunk: notify })
-            : await this._viaFetch(url, { method, body, headers, timeout, signal, onChunk: notify })
+          const options = { method, body, headers, timeout, signal, onChunk: notify, redirect }
+          const res = isExternal && this.gmRequest ? await this._viaGm(url, options) : await this._viaFetch(url, options)
           throwIfAborted(signal)
           if (res.status === 429 || res.status === 503) {
             if (i === retry) return res
@@ -118,13 +117,13 @@ export class Net {
     return useQueue ? this._gate(attempt, signal) : attempt()
   }
 
-  async _viaFetch(url, { method, body, headers, timeout, signal, onChunk }) {
+  async _viaFetch(url, { method, body, headers, timeout, signal, onChunk, redirect }) {
     throwIfAborted(signal)
     const ctrl = new AbortController(), stop = () => ctrl.abort()
     signal?.addEventListener('abort', stop, { once: true })
     const timer = setTimeout(stop, timeout)
     try {
-      const res = await withAbort(fetch(url, { method, body, headers, credentials: 'same-origin', redirect: 'follow', signal: ctrl.signal }), ctrl.signal)
+      const res = await withAbort(fetch(url, { method, body, headers, credentials: 'same-origin', redirect: redirect === 'error' ? 'error' : 'follow', signal: ctrl.signal }), ctrl.signal)
       let text = ''
       if (onChunk && res.ok && res.body?.getReader && typeof TextDecoder === 'function') {
         const reader = res.body.getReader(), decoder = new TextDecoder()
@@ -149,11 +148,12 @@ export class Net {
         }
       }
       throwIfAborted(ctrl.signal)
-      return { status: res.status, ok: res.ok, url: res.url, text }
+      const type = res.headers?.get?.('content-type')
+      return { status: res.status, ok: res.ok, url: res.url, text, ...(type ? { headers: { 'content-type': type } } : {}) }
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop) }
   }
 
-  _viaGm(url, { method, body, headers, timeout, signal, onChunk }) {
+  _viaGm(url, { method, body, headers, timeout, signal, onChunk, redirect }) {
     throwIfAborted(signal)
     const data = body && typeof body !== 'string' && (typeof FormData === 'undefined' || !(body instanceof FormData)) ? JSON.stringify(body) : body
     return new Promise((resolve, reject) => {
@@ -177,12 +177,17 @@ export class Net {
       try {
         handle = this.gmRequest({
           url, method, data, headers, timeout, anonymous: true, responseType: 'text',
-          onprogress: progress, onreadystatechange: progress,
+          ...(redirect === 'error' ? { redirect } : {}),
+          ...(redirect === 'error' ? {} : { onprogress: progress, onreadystatechange: progress }),
           onload: (r) => {
             if (settled) return
             if (!r || !r.status) return fail(r?.error || 'status 0，多半是域名未放行')
+            if (redirect === 'error' && ((r.status >= 300 && r.status < 400) || (r.finalUrl && r.finalUrl !== url))) {
+              return finish(reject, new Error('请求目标发生重定向'))
+            }
             progress(r)
-            finish(resolve, { status: r.status, ok: r.status >= 200 && r.status < 300, url, text: r.responseText })
+            const type = /^content-type:[ \t]*([^\r\n]+)/im.exec(r.responseHeaders || '')?.[1].trim()
+            finish(resolve, { status: r.status, ok: r.status >= 200 && r.status < 300, url, text: r.responseText, ...(type ? { headers: { 'content-type': type } } : {}) })
           },
           onerror: (r) => fail(r?.error || r?.status || '网络失败或被油猴拦截'),
           ontimeout: () => finish(reject, new Error(`GM 请求超时: ${url}`)),

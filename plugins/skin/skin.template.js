@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSB·界面精修
 // @namespace    https://linux.sb/
-// @version      2.0.82
+// @version      2.0.83
 // @description  旧三段式与 iOS 27 单画布双模式界面：连续正文、工具浮层、外观与布局自定义。需要 LINUX.SB 基座。
 // @author       you
 // @match        https://linux.sb/*
@@ -14,7 +14,7 @@
   const manifest = {
     id: 'skin',
     name: '界面精修',
-    version: '2.0.82',
+    version: '2.0.83',
     description: '旧三段式与 iOS 27 单画布双模式，保留正文排版与站内安全链',
     author: 'you',
     requires: { base: '^0.2.3' },

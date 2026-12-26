@@ -62,11 +62,11 @@ Platform v2 在兼容旧 facade 的同时，把插件请求和站内动作收敛
 ### 方式 A：一键全家桶（推荐）
 
 安装 `dist/linuxsb-base.user.js`（正式氢 · 不含 AI 专用 API）+ `dist/linuxsb-suite.user.js`（正式氧 · 内含
-19 个非 AI 模块）。套件额外提供「套件总览」仪表盘：模块状态卡片、快捷启停、跨模块关键指标聚合。每个模块仍是独立注册的插件——可单独停用、各自配置页保留。
+22 个非 AI 模块）。套件额外提供「套件总览」仪表盘：模块状态卡片、快捷启停、跨模块关键指标聚合。每个模块仍是独立注册的插件——可单独停用、各自配置页保留。
 
 ### 开发版构建
 
-运行 `npm run build:dev` 会在独立的 `dist-dev/` 生成带「开发版」标记的 Hydrogen 与 Oxygen 两个脚本，共 20 个模块，其中 `ai-summary` 是唯一 AI 模块；Hydrogen 只提供 AI 总结所需 API，skin 保留 AI 历史目录入口但不生成工作台界面。该目录不生成 LTS。开发版仅用于本地开发和测试，不要与正式版氢/氧同时安装，也不要作为正式发布产物分发。
+运行 `npm run build:dev` 会在独立的 `dist-dev/` 生成带「开发版」标记的 Hydrogen 与 Oxygen 两个脚本，共 23 个模块，其中 `ai-summary` 是唯一 AI 模块；Hydrogen 只提供 AI 总结所需 API，skin 保留 AI 历史目录入口但不生成工作台界面。该目录不生成 LTS。开发版仅用于本地开发和测试，不要与正式版氢/氧同时安装，也不要作为正式发布产物分发。
 
 只要一份脚本、精简功能：装 LINUX.SB（LTS）https://greasyfork.org/zh-CN/scripts/593319-linux-sb-lts 。与氢+氧二选一；请先卸掉氢和氧。LTS 冻新功能，只修站点断裂。
 
@@ -117,12 +117,12 @@ Platform v2 在兼容旧 facade 的同时，把插件请求和站内动作收敛
 
 ## 插件源码目录与套件收录
 
-本表按完整源码套件列出功能。正式 Oxygen 收录其中 19 个非 AI 模块；`ai-summary` 仅进入本地开发 Oxygen，开发套件总计 20 个模块。单个插件源码仍可在开发环境按需安装。
+本表按完整源码套件列出功能。正式 Oxygen 收录其中 22 个非 AI 模块；`ai-summary` 仅进入本地开发 Oxygen，开发套件总计 23 个模块。单个插件源码仍可在开发环境按需安装。
 
 | 脚本 | 功能 | 权限 |
 |---|---|---|
 | `resume-reading` | **断点续读**：记住每帖读到哪层，回来弹「接着看」，未读楼层标 NEW；面板含阅读历史与容量管理 | read/storage/ui/events |
-| `reading-center` | **统一阅读中心**：最近阅读、稍后阅读、本地标题/ID 搜索，按保存页码与楼层继续阅读；复用旧断点，队列最多 500 帖，双界面及窄屏入口；不额外抓取页面，不进入 LTS | read/storage/ui/events |
+| `reading-center` | **统一阅读中心**：最近阅读、稍后阅读、本地标题/ID 搜索，按保存页码与楼层继续阅读；复用旧断点，队列最多 500 帖，双界面及窄屏入口；不额外抓取页面，不进入 LTS；可在列表收起单帖，直到已加载列表或实时流发现回复数增加再恢复，不额外巡检；支持筛选已观察到新回复的追踪帖 | read/storage/ui/events |
 | `read-mark` | **已读置灰**：看过的帖子在列表中整行变灰；未读仍用站点自己的标记，不再另挂角标；无限滚动新增条目同样生效 | read/storage/ui/events |
 | `topic-marks` | **红包发卡**：列表左侧色条标出还活着的红包 / 发卡；结束态不画；关掉模块即关高亮 | read/ui/events |
 | `home-return` | **首页回位**：首页点进帖子时记下位置；后退、点站名或「全部主题」等回到首页时滚回那条；成功一次后丢掉记录，刷新不再跳；不在第一页则继续加载直到找到 | read/storage/ui/events |
@@ -134,6 +134,9 @@ Platform v2 在兼容旧 facade 的同时，把插件请求和站内动作收敛
 | `points-ledger` | **积分趋势**：余额快照序列 → 独立「积分趋势」面板 SVG 折线 + 每日增减清单；对外 RPC `points-ledger:series` | read/storage/ui/events |
 | `title-forge-select` | **熔炼材料筛选**：称号熔炼页一键全选材料、排除 SSR、默认排除 R 级“反贼”，并在浏览器缓存中恢复勾选状态；不发送熔炼请求，仅进入 Oxygen，不进入 LTS | read/storage/ui/events |
 | `forum-watch` | **机会监控**：监听指定版块新帖标题命中关键词即提醒；也可按列表上还活着的红包 / 发卡盯（默认关）；复用哨兵选主；「机会箱」面板 | read/storage/ui/events |
+| `social-tools` | **饼友备注与过滤**：按当前账户和饼友 UID 保存本地私有备注；按关键词折叠标题或正文，点击可临时显示 | read/storage/ui/events |
+| `content-tools` | **正文工具**：标注外链与推广参数、折叠长代码块、浏览本页图片 | read/storage/ui/events |
+| `editor-tools` | **编辑器模板**：在当前选区或光标处插入用户配置的回复模板，不自动提交 | read/storage/ui/events |
 | `local-bridge` | **本地联动**（独立插件，本版氧不收录）：对接本机 workbench(7788)——浏览预热缓存、主楼一键触发 /api/analyze、健康监视与服务端摘要面板；RPC 供其它插件复用 | read/storage/ui/events/**net** |
 | `data-migration` | **配置迁移**：全库数据导出/导入（JSON 文件/剪贴板），覆盖或合并模式；通过 admin 权限访问全库 | read/storage/ui/events/**admin** |
 | `my-archive` | **个人存档**：抓自己的全部主题/回帖本地累积（分页参数自动发现），导出 JSON/Markdown | read/storage/ui/events |
@@ -148,7 +151,7 @@ AI 总结仅适用于开发 Hydrogen + Oxygen（`dist-dev/`）及源码开发环
 AI 总结注意：首次请求新域名时 Tampermonkey 会弹跨域确认；API Key 明文存在本机脚本存储里，公用电脑慎用。
 成本可控性：`maxChars` 同时约束主楼与回复（主楼最多占一半份额），结果面板会显示实际送入字符数、
 是否截断、是否包含主楼与耗时。分页视图（`?p=2`）里没有主楼时不会拿 #1 楼冒充，而是如实告知模型。
-当前界面精修版本为 **2.0.82**；实时流版本为 **1.2.28**；阅读中心版本为 **1.0.3**，断点续读版本为 **1.0.7**；积分趋势版本为 **1.0.3**，熔炼材料筛选版本为 **1.0.0**；AI 总结版本为 **1.4.0**，基座版本为 **2.4.16**，随 Oxygen **2.0.93** 构建。开发 Oxygen 的唯一 AI 模块是 AI 总结；正式 Oxygen 与 LTS 不包含 AI 模块。skin 的开发构建保留 AI 总结历史目录入口，不生成 AI 工作台卡片、快捷入口或事件桥接。LTS 也不包含阅读中心或熔炼材料筛选。
+当前界面精修版本为 **2.0.83**；实时流版本为 **1.2.28**；阅读中心版本为 **1.1.1**，断点续读版本为 **1.0.7**；积分趋势版本为 **1.0.3**，熔炼材料筛选版本为 **1.0.0**；AI 总结版本为 **1.4.0**，基座版本为 **2.4.19**，随 Oxygen **2.0.96** 构建。开发 Oxygen 的唯一 AI 模块是 AI 总结；正式 Oxygen 与 LTS 不包含 AI 模块。skin 的开发构建保留 AI 总结历史目录入口，不生成 AI 工作台卡片、快捷入口或事件桥接。LTS 也不包含阅读中心或熔炼材料筛选。
 
 新版站点左栏的板块名称与主题数已适配；氢壳启动目录为空时重新读取当前原生导航，两种界面保留板块入口与「我的关注」。
 旧三段式左栏工具默认折叠，软跳和工具停用再启用保留展开状态，无工具时隐藏标题；个人资料卡完整显示，空间不足时滚动整个左栏。板块行更紧凑，所有分类仍可访问，底部设置入口保持固定。
@@ -297,7 +300,7 @@ API Key 只保存在油猴脚本存储中，不得写入日志、错误上报或
 
 ## 开发
 
-> **规定**：所有新功能模块一律登记到 `suite/order.js` 的完整 `ORDER`（构建期强制校验）。正式 Oxygen 从中排除唯一 AI 模块 `ai-summary` 并收录 19 项；开发 Oxygen 使用完整 20 项 `ORDER`。每次推进插件行为、界面、权限、配置或对外协议，都必须同步提升该插件的 `@version` 与 manifest `version`，至少递增补丁号。详见 [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md)。
+> **规定**：所有新功能模块一律登记到 `suite/order.js` 的完整 `ORDER`（构建期强制校验）。正式 Oxygen 从中排除唯一 AI 模块 `ai-summary` 并收录 22 项；开发 Oxygen 使用完整 23 项 `ORDER`。每次推进插件行为、界面、权限、配置或对外协议，都必须同步提升该插件的 `@version` 与 manifest `version`，至少递增补丁号。详见 [`docs/CONVENTIONS.md`](docs/CONVENTIONS.md)。
 
 本地开发使用 Node.js 24，与 CI 保持一致；依赖由 `package-lock.json` 锁定。
 
@@ -314,7 +317,7 @@ npm run build:skin   # 从 plugins/skin/ 的模块与模板生成独立 skin 插
 npm run verify:skin  # 只读校验独立 skin 与拆分源码一致
 npm run build       # 正式 Hydrogen + 19 模块 Oxygen + 正式 LTS → dist/
 npm run build:dev   # AI 总结 API Hydrogen + 20 模块 Oxygen → dist-dev/；不构建开发版 LTS
-npm run verify:dist # 校验正式版本、19 个模块、文档事实与正式产物
+npm run verify:dist # 校验正式版本、22 个模块、文档事实与正式产物
 npm run verify:dev-dist # 校验开发版 AI 总结 API/模块、无工作台界面和双文件产物
 npm run verify:profiles # 连续校验正式版与开发版产物
 npm run verify:test-skips # 检查测试跳过预算（当前为 0）
@@ -326,7 +329,7 @@ npm run smoke:logging # 离线验证日志面板、真实 JSON 下载、资源�
 
 构建期强制校验（任一不过直接打包失败）：ORDER 与 `plugins/` 双向一致 ·
 头部 `@version` 与 `manifest.version` 对齐 · `manifest.id` 与文件名对齐 ·
-插件源码无 BOM/CRLF。`verify:dist` 校验正式 Oxygen 的 19 个模块与 AI 排除；`verify:dev-dist` 校验 `dist-dev/` 的 Hydrogen/Oxygen、AI 总结 API 与唯一 AI 模块、无工作台界面和无 LTS。
+插件源码无 BOM/CRLF。`verify:dist` 校验正式 Oxygen 的 22 个模块与 AI 排除；`verify:dev-dist` 校验 `dist-dev/` 的 Hydrogen/Oxygen、AI 总结 API 与唯一 AI 模块、无工作台界面和无 LTS。
 
 skin 的编辑入口是 `plugins/skin/canvas-state.js`（状态）、`plugins/skin/styles.js`（样式生成）、`plugins/skin/media-controller.js`（媒体生命周期）、`plugins/skin/plugin-catalog.js`（插件目录）、`plugins/skin/search-controller.js`（原生搜索）、`plugins/skin/navigation.js`（导航信息）、`plugins/skin/topbar-controller.js`（顶栏入口与原生外观控件）、`plugins/skin/timeline-controller.js`（帖子时间轴）、`plugins/skin/selection-controller.js`（文本选择与操作胶囊）、`plugins/skin/appearance-controller.js`（画布外观交互）、`plugins/skin/surface-layout-controller.js`（浮层布局与拖拽缩放）、`plugins/skin/canvas-scroll-controller.js`（画布滚动与窗口监听）、`plugins/skin/window-controller.js`（共享窗口兼容实现）、`plugins/skin/canvas-host-controller.js`（画布宿主、面板开关与通用事件）、`plugins/skin/runtime-controller.js`（入口生命周期与清理）与 `plugins/skin/skin.template.js`（模块装配、公共注册与视图/路由适配）；`plugins/skin.user.js` 是生成的可安装文件。套件构建自动刷新它，测试入口与产物校验则只读检查新鲜度，发现过期要求运行 `npm run build:skin`。旧章节参考副本已移除；既定 25 阶段已完成：29 个显式模块负责各自状态和行为，1073 行模板保留模块装配、公共注册及必要的视图/路由适配。维护边界见 [skin 源码入口](plugins/skin/README.md)。
 

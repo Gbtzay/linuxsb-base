@@ -107,8 +107,8 @@ test('插件并发读取相同页面只发送一个 GET，各自获得可独立�
     core.shutdown(); globalThis.fetch = originalFetch
   }
 })
-test('正式版氢号是 2.4.16，面板标题不带 RC', () => {
-  assert.equal(VERSION, '2.4.16'); const core = boot(); assert.equal(core.ui.title, 'LINUX.SB · 氢')
+test('正式版氢号是 2.4.19，面板标题不带 RC', () => {
+  assert.equal(VERSION, '2.4.19'); const core = boot(); assert.equal(core.ui.title, 'LINUX.SB · 氢')
   assert.doesNotMatch(core.ui.title, /RC/)
   core.ui.openPanel()
   assert.match(document.querySelector('.lsb-panel-head').textContent, /LINUX\.SB · 氢/)

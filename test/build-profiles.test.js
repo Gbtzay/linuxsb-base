@@ -56,7 +56,8 @@ test('developer distributions retain AI Summary without Copilot APIs or Workbenc
   const baseCode = readFileSync(devBasePath, 'utf8'); const suiteCode = readFileSync(devSuitePath, 'utf8')
   assert.match(baseCode, /@name\s+LINUX\.SB 氢（开发版）/)
   assert.match(suiteCode, /@name\s+LINUX\.SB 氧（开发版）/)
-  assert.match(suiteCode, /@description:en\s+Developer feature pack for linux\.sb, including AI Summary only\. 20 modules;/)
+  assert.match(suiteCode, /@description:en\s+Developer feature pack for linux\.sb, including AI Summary only\. \d+ modules;/)
+  assert.ok(suiteCode.includes("AI Summary only. " + ORDER.length + " modules;"), "developer description must match ORDER")
   const w = createSite(); w.eval(baseCode); const api = registerApiProbe(w)
   assert.deepEqual(Object.keys(api.ai).sort(), [
     'createAnswerStream',

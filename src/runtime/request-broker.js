@@ -66,7 +66,7 @@ function normalizeRepresentations(v) {
 }
 
 function readKey(url, options, route) {
-  if (options.method !== 'GET' || options.external || options.body != null || options.onChunk != null) return null
+  if (options.method !== 'GET' || options.external || options.body != null || options.onChunk != null || options.redirect === 'error') return null
   const h = options.headers
   const bo = options.backoff
   const queueFlag = options.queue == null ? 1 : options.queue ? 1 : 0
@@ -250,6 +250,7 @@ export class RequestBroker {
       if (signal?.aborted) throw errorWith('request.aborted', '请求已取消')
       const result = await this._send(context, url.href, {
         method, body, headers, external, signal: controller.signal, timeout,
+        ...(intent.redirect === 'error' ? { redirect: 'error' } : {}),
         retry: intent.retryPolicy?.retries ?? intent.retry ?? (IDEMPOTENT.has(method) ? 2 : 0),
         backoff: intent.backoff, queue: intent.queue, onChunk: intent.onChunk,
       }, routeFingerprint(snapshot))

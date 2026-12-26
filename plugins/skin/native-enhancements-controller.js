@@ -55,6 +55,8 @@ export function createSkinNativeEnhancementsController({ window, document, topic
   function nativeThreadParentFromContent(row, replyRows, inferred = null, contentEl = undefined, contentLinks = undefined, parts = null) {
     const content = contentEl === undefined ? row.getElementsByClassName('post-content')[0] || null : contentEl
     if (!content) return null
+    const currentTopic = topicUrl(window.location.href)
+    if (!currentTopic) return null
     const baseHref = document.baseURI || window.location.href
     const baseHasParam = baseHref.indexOf('floor=') !== -1 || baseHref.indexOf('replyid=') !== -1 || baseHref.indexOf('reply_id=') !== -1
     const links = contentLinks || content.getElementsByTagName('a')
@@ -67,6 +69,7 @@ export function createSkinNativeEnhancementsController({ window, document, topic
         && rawHref.indexOf('floor=') === -1 && rawHref.indexOf('replyid=') === -1 && rawHref.indexOf('reply_id=') === -1) continue
       try {
         const url = new window.URL(link.href, window.location.href)
+        if (url.origin !== currentTopic.origin || url.pathname !== currentTopic.pathname) continue
         const floor = nativeThreadFloor(url.searchParams.get('floor'))
         if (floor) return { floor, link }
         const replyId = nativeThreadFloor(url.searchParams.get('replyid') || url.searchParams.get('reply_id'))
