@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSB·断点续读
 // @namespace    https://linux.sb/
-// @version      1.0.7
+// @version      1.0.8
 // @description  记住每个帖子读到的楼层；再次进入时提示「继续阅读」，并把没读过的楼层标为 NEW。需要 LINUX.SB 基座。
 // @author       you
 // @match        https://linux.sb/*
@@ -14,7 +14,7 @@
   'use strict'
 
   const manifest = {
-    id: 'resume-reading', name: '断点续读', version: '1.0.7',
+    id: 'resume-reading', name: '断点续读', version: '1.0.8',
     description: '记住每帖读到哪层，回来一键续读，未读楼层标 NEW',
     author: 'you', requires: { base: '^0.1.0' }, permissions: ['read', 'storage', 'ui', 'events'],
     config: {
@@ -62,7 +62,7 @@
         if (!Number.isSafeInteger(topicId) || topicId <= 0 || !Number.isSafeInteger(floor) || floor < 0
           || !Number.isSafeInteger(page) || page < 1 || !Number.isFinite(Number(r.ts))) return []
         const href = api.routes.topic(topicId, page) + (floor > 0 ? `${page > 1 ? '&' : '?'}floor=${floor}` : '')
-        return [{ topicId, title: typeof r.title === 'string' ? r.title : '', floor, page, updatedAt: Number(r.ts), source: 'resume-reading', href }]
+        return [{ topicId, title: typeof r.title === 'string' ? r.title : '', floor, page, updatedAt: Number(r.ts), source: 'resume-reading', href, ...(Number.isSafeInteger(r.observedReplies)&&r.observedReplies>=0&&Number.isFinite(r.observedAt)?{observedReplies:r.observedReplies,observedAt:r.observedAt}:{}) }]
       }).sort((a, b) => b.updatedAt - a.updatedAt || b.topicId - a.topicId)
     }
     api.handle('resume-reading:list', records)
@@ -106,7 +106,10 @@
       const saved = loadAll()[topicId] || null
       const valid = saved && saved.f >= (cfg.minAsk || 3)
       curFloor = Number(saved?.f) || 0
-      saveRec({ f: saved?.f || 0, p: saved?.p || page, title: title || saved?.title || '' }, topicId)
+      const observedTopic=api.snapshot?.topic
+      const observed=Number(observedTopic?.id)===Number(topicId)?observedTopic.replies:null
+      const observation=Number.isSafeInteger(observed)&&observed>=0?{observedReplies:observed,observedAt:Date.now()}:{}
+      saveRec({ f: saved?.f || 0, p: saved?.p || page, title: title || saved?.title || '', ...observation }, topicId)
 
       api.ui.style(
         '.lsb-new{display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:#fff;background:var(--brand,#5eaaa0);border-radius:4px;padding:1px 5px;vertical-align:middle;line-height:1.3}' +

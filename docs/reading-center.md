@@ -43,3 +43,8 @@ await api.request('reading-center:open')
 返回值为独立记录，查询不改写存储。阅读中心不读取其他模块的私有存储，也不依赖 `:debug`。软导航时，追踪会话捕获主题 ID、页码和标题，离开时清理延迟保存、监听和提示 UI。
 
 专项测试：`node --test --test-force-exit test/reading-center.test.js`。浏览器复验：`npm run smoke:reading`，包括 legacy / ios27 的桌面与 390px 触屏。具体范围和环境限制见 [双界面阅读验收](reading-acceptance.md)。
+
+## P2
+- Group and priority metadata is per topic and local; deleting a group only clears its assignments. Reading history and later-reading records are not removed.
+- Progress is observed floor/page plus observed reply count if available, not claimed continuous reading or estimated completion. Old records without total show unknown. No added network requests.
+- Private notes are managed in the social-notes feature: local account / UID string notes remain compatible, with separate per-UID tags, text/UID/tag search and safe tag removal.

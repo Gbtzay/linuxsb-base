@@ -186,9 +186,10 @@ export function createPlannerEngine(runtime, {
 
   function syncSolverFromData({ recipes = false, market = false, gacha = false, inventory = false, points = true } = {}) {
     if (recipes) solver.setRecipes(data.recipes)
-    if (market && data.market) solver.setMarket(data.market)
+    if (market && data.market && data.market.source !== 'server') solver.setMarket(data.market)
     if (gacha) solver.setGachaPools(data.gachaPools)
     if (inventory) solver.setInventory(data.inventory)
+    if (market && data.market?.source === 'server') solver.setMarket(data.market, { knownTitlesOnly: true })
     if (points) solver.setPoints(resolveCurrentPoints())
   }
 
@@ -266,12 +267,17 @@ export function createPlannerEngine(runtime, {
         : typeof quotesEngine.marketData === 'function'
           ? quotesEngine.marketData()
           : null
+      if (quotesEngine.status?.().source === 'server') {
+        if (md?.source === 'server') return md
+        throw createSourceError('服务器行情数据不足')
+      }
       if (ob && ob.fetchedAt > 0) {
         return md ? { ...md, _orderBook: ob } : ob
       }
       if (md && Array.isArray(md.listings) && md.titles && Number.isFinite(Number(md.fetchedAt))) {
         return md
       }
+      if (quotesEngine.status?.().source === 'server') throw createSourceError('服务器行情数据不足')
     }
     if (api && typeof api.request === 'function') {
       const market = await api.request(RPC.QUOTES_MARKET_DATA)
@@ -365,14 +371,18 @@ export function createPlannerEngine(runtime, {
           data.inventoryAvailable = true
           invChanged = true
         } else {
-          data.market = parsed
+          const currentSource = quotesEngine?.status?.().source
+          if (currentSource && (parsed.source || 'local') !== currentSource) continue
+          data.market = currentSource === 'server' ? (quotesEngine.getMarketData() || parsed) : parsed
           marketChanged = true
         }
+        const remoteStatus = key === 'market' && data.market?.source === 'server' ? quotesEngine?.status?.() : null
         setSource(key, {
-          status: loaded.partial ? SOURCE_STATUS.PARTIAL : SOURCE_STATUS.OK,
-          fetchedAt: loaded.fetchedAt || Date.now(),
-          error: null,
-          stale: false,
+          status: remoteStatus?.stale ? SOURCE_STATUS.STALE : loaded.partial ? SOURCE_STATUS.PARTIAL : SOURCE_STATUS.OK,
+          fetchedAt: remoteStatus ? data.market.fetchedAt : (loaded.fetchedAt || Date.now()),
+          error: remoteStatus?.lastErr || null,
+          stale: remoteStatus?.stale === true,
+          ...(remoteStatus ? { origin: 'server' } : key === 'market' ? { origin: null } : {}),
           issues: parsed.issues || [],
         })
       } else {
@@ -398,12 +408,12 @@ export function createPlannerEngine(runtime, {
     }
 
     // Feed OrderBookBuffer directly when quotesEngine supplied `_orderBook`, else `data.market`
-    if (marketChanged && data.market) {
+    if (marketChanged && data.market && data.market.source !== 'server') {
       solver.setMarket(data.market._orderBook || data.market)
     }
     syncSolverFromData({
       recipes: recipesChanged,
-      market: false,
+      market: data.market?.source === 'server' && (marketChanged || recipesChanged || gachaChanged || invChanged),
       gacha: gachaChanged,
       inventory: invChanged,
       points: true,
@@ -534,7 +544,13 @@ export function createPlannerEngine(runtime, {
       else delete data.inventory[key]
       data.inventoryAvailable = true
     }
-    const plans = solver.updateInventoryCount(keyOrTid, qty)
+    const beforeKeys = interner.size
+    let plans = solver.updateInventoryCount(keyOrTid, qty)
+    // A newly added local inventory key needs its existing server price projected by name.
+    if (data.market?.source === 'server' && interner.size !== beforeKeys) {
+      solver.setMarket(data.market, { knownTitlesOnly: true })
+      plans = solver.solve()
+    }
     calculatedAt = Date.now()
     runtime?.emit?.(EVENTS.PLANNER_UPDATED, { sources: shallowCloneSources(sourceState), plans, calculatedAt, incremental: true })
     return plans
@@ -555,7 +571,21 @@ export function createPlannerEngine(runtime, {
         || (typeof quotesEngine?.getOrderBook === 'function' ? quotesEngine.getOrderBook() : quotesEngine?.orderBook)
       const md = payload?.market
         || (typeof quotesEngine?.getMarketData === 'function' ? quotesEngine.getMarketData() : null)
-      if (ob) {
+      if (payload?.sourceChanged && !md) {
+        data.market = null
+        solver.setMarket(null)
+        setSource('market', { status: SOURCE_STATUS.IDLE, fetchedAt: null, error: null, stale: false, origin: payload.source === 'server' ? 'server' : null, issues: [] })
+        calculatedAt = Date.now()
+        runtime.emit(EVENTS.PLANNER_UPDATED, { sources: shallowCloneSources(sourceState), calculatedAt, incremental: true })
+        return
+      }
+      const remote = md?.source === 'server'
+      const marketChanged = remote ? data.market !== md || payload?.sourceChanged : true
+      if (remote) {
+        data.market = md
+        // Remote data owns independent integer IDs. Compile only recipe/catalog/inventory keys already known to this solver.
+        if (marketChanged) solver.setMarket(md, { knownTitlesOnly: true })
+      } else if (ob) {
         data.market = md ? { ...md, _orderBook: ob } : ob
         solver.setMarket(ob)
       } else if (md) {
@@ -564,20 +594,28 @@ export function createPlannerEngine(runtime, {
       } else {
         return
       }
+      const stale = quotesEngine?.status?.().stale === true
       setSource('market', {
-        status: SOURCE_STATUS.OK,
-        fetchedAt: finiteNumber(ob?.fetchedAt ?? md?.fetchedAt, Date.now()),
-        error: null,
-        stale: false,
+        status: stale ? SOURCE_STATUS.STALE : SOURCE_STATUS.OK,
+        fetchedAt: finiteNumber(ob?.fetchedAt ?? md?.fetchedAt, null),
+        error: stale ? quotesEngine?.status?.().lastErr : null,
+        stale,
+        origin: quotesEngine?.status?.().source === 'server' ? 'server' : null,
         issues: [],
       })
-      if (data.recipes.length > 0) {
+      if (data.recipes.length > 0 && marketChanged) {
         const plans = solver.solve()
         calculatedAt = Date.now()
         runtime.emit(EVENTS.PLANNER_UPDATED, { sources: shallowCloneSources(sourceState), plans, calculatedAt, incremental: true })
       }
     }))
 
+    cleanups.push(runtime.on(EVENTS.QUOTES_ERROR, () => {
+      if (disposed || quotesEngine?.status?.().source !== 'server') return
+      const status = quotesEngine.status()
+      setSource('market', { status: status.fetchedAt ? SOURCE_STATUS.STALE : SOURCE_STATUS.UNAVAILABLE, fetchedAt: status.fetchedAt, error: status.lastErr, stale: !!status.fetchedAt, origin: 'server', issues: [] })
+      runtime.emit(EVENTS.PLANNER_UPDATED, { sources: shallowCloneSources(sourceState), calculatedAt, incremental: true })
+    }))
     cleanups.push(runtime.on(EVENTS.POINTS_UPDATED, (payload) => {
       if (disposed) return
       const pts = finiteNumber(payload?.points ?? payload?.currentPoints, resolveCurrentPoints())
@@ -634,7 +672,10 @@ export function createPlannerEngine(runtime, {
   restoreCache()
   if (quotesEngine) {
     const warmBook = typeof quotesEngine.getOrderBook === 'function' ? quotesEngine.getOrderBook() : quotesEngine.orderBook
-    if (warmBook && warmBook.fetchedAt > 0) {
+    if (quotesEngine.status?.().source === 'server') {
+      data.market = quotesEngine.getMarketData() || null
+      solver.setMarket(data.market, { knownTitlesOnly: true })
+    } else if (warmBook && warmBook.fetchedAt > 0) {
       data.market = warmBook
       solver.setMarket(warmBook)
     }

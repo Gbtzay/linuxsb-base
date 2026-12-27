@@ -2661,8 +2661,8 @@ export function createPlannerSolver({ interner = createTitleInterner() } = {}) {
     return graph
   }
 
-  function setMarket(market) {
-    book = compileOrderBook(market, interner)
+  function setMarket(market, { knownTitlesOnly = false } = {}) {
+    book = compileOrderBook(market, interner, null, { knownTitlesOnly })
     unitCache = null
     dirtyNoInvMarket.fill(1)
     dirtyInvMarket.fill(1)

@@ -2,7 +2,7 @@
 // @name         LINUX.SB 氢
 // @name:en      LINUX.SB Hydrogen
 // @namespace    https://linux.sb/
-// @version      2.4.19
+// @version      2.4.26
 // @description  linux.sb 脚本基座：站点解析、统一网络请求、设置面板与插件挂载。请与「LINUX.SB 氧」一起使用。
 // @description:en  Userscript base for linux.sb: site parsing, networked requests, settings panel, plugin host. Install LINUX.SB Oxygen for features.
 // @author       xB70sR71
@@ -3714,7 +3714,7 @@
   };
 
   // src/core/core-version.js
-  var VERSION = "2.4.19";
+  var VERSION = "2.4.26";
 
   // src/core/permissions.js
   var PERMISSIONS = {

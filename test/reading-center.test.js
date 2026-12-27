@@ -208,3 +208,73 @@ for (const uiMode of ['legacy', 'ios27']) {
     assert.ok(await until(() => !w.document.querySelector(selector)))
   })
 }
+
+test('P2 reading groups, priority, known and unknown progress, safe dissolve', async t => {
+ const now=Date.now(), original={12:{f:4,p:1,title:'Known',ts:now,observedReplies:10,observedAt:now},9:{f:2,p:1,title:'Legacy',ts:now-10}}
+ const {w,requests}=await boot(t,{plugins:[resume,center],preload:{[key]:original}})
+ const v=await openCenter(w)
+ assert.match(v.querySelector('[data-reading-topic="12"] [data-reading-progress]').textContent,/#4 \/ 10/)
+ assert.match(v.querySelector('[data-reading-topic="9"] [data-reading-progress]').textContent,/#2/)
+ assert.doesNotMatch(v.querySelector('[data-reading-topic="9"] [data-reading-progress]').textContent,/\/ 10/)
+ const row=v.querySelector('[data-reading-topic="9"]');row.querySelector('[data-reading-organize]').click()
+ const edit=v.querySelector('[data-reading-topic="9"]')
+ edit.querySelector('[data-reading-group]').value='Research <safe>'
+ edit.querySelector('[data-reading-priority]').value='high';edit.querySelector('[data-reading-save-org]').click()
+ assert.equal(v.querySelector('[data-reading-topic]').dataset.readingTopic,'9')
+ assert.equal(v.querySelector('[data-reading-topic="9"] .lsb-reading-org-meta').querySelector('safe'),null)
+ const select=v.querySelector('[data-reading-group-filter]');select.value='Research <safe>';select.dispatchEvent(new w.Event('change',{bubbles:true}))
+ assert.equal(v.querySelectorAll('[data-reading-topic]').length,1)
+ v.querySelector('[data-reading-delete-group]').click();w.document.querySelector('[data-yes]').click()
+ assert.ok(await until(()=>v.querySelectorAll('[data-reading-topic]').length===2))
+ assert.equal(JSON.parse(w.localStorage.getItem('lsb_base:reading-center:reading-meta:9')).priority,'high')
+ assert.deepEqual(JSON.parse(w.localStorage.getItem(key)),original);assert.equal(requests.length,0)
+})
+const social=read('../plugins/social-tools.user.js')
+for (const uiMode of ['legacy','ios27']) test('P2 '+uiMode+' private notes manage tags via real feature menu with isolated account and no avatar displacement', async t=>{
+ const prefix='lsb_base:social-tools:', account='5372'
+ const {w,requests}=await boot(t,{plugins:[social,skin],preload:{
+ 'lsb_base:skin:__config':{uiMode,topicSpa:true},'lsb_base:skin:topicSpaNewWorldDefaultMigrationV1':true,
+ [prefix+'note:'+account+':9']:'Legacy <b>note</b>',[prefix+'note:'+account+':10']:'Other local',
+ [prefix+'note:9001:9']:'Not this account'
+ }})
+ if(uiMode==='ios27'){
+ w.document.querySelector('[data-canvas-open="tool-sheet"]').click()
+ w.document.querySelector('[data-tool-action="plugin-features-sheet"]').click()
+ assert.ok(await until(()=>w.document.querySelector('[data-plugin-feature-action="social-tools"]')))
+ w.document.querySelector('[data-plugin-feature-action="social-tools"]').click()
+ }else{
+ assert.ok(await until(()=>w.document.querySelector('[data-lsb-plugin-feature="social-tools"]')))
+ w.document.querySelector('[data-lsb-plugin-feature="social-tools"]').click()
+ }
+ assert.ok(await until(()=>w.document.querySelector('[data-social-notes]')))
+ const v=w.document.querySelector('[data-social-notes]')
+ assert.equal(v.querySelectorAll('[data-note-uid]').length,2)
+ assert.doesNotMatch(v.textContent,/Not this account/)
+ assert.equal(v.querySelector('b'),null)
+ v.querySelector('[data-note-uid="9"] [data-note-edit]').click()
+ v.querySelector('[data-note-tags]').value='work, team,work';v.querySelector('[data-note-save]').click()
+ assert.deepEqual(JSON.parse(w.localStorage.getItem(prefix+'note-tags:'+account+':9')),['work','team'])
+ const search=v.querySelector('[data-note-search]');search.value='team';search.dispatchEvent(new w.Event('input',{bubbles:true}))
+ assert.equal(v.querySelectorAll('[data-note-uid]').length,1)
+ search.value='';search.dispatchEvent(new w.Event('input',{bubbles:true}))
+ const filter=v.querySelector('[data-note-filter]');filter.value='work';filter.dispatchEvent(new w.Event('change',{bubbles:true}))
+ assert.equal(v.querySelectorAll('[data-note-uid]').length,1)
+ v.querySelector('[data-note-remove-tag]').click();w.document.querySelector('[data-yes]').click()
+ assert.ok(await until(()=>JSON.parse(w.localStorage.getItem(prefix+'note-tags:'+account+':9')||'[]').join()==='team'))
+ assert.equal(JSON.parse(w.localStorage.getItem(prefix+'note:'+account+':9')),'Legacy <b>note</b>')
+ assert.equal(JSON.parse(w.localStorage.getItem(prefix+'note:9001:9')),'Not this account')
+ assert.equal(w.document.querySelectorAll('.post-avatar .lsb-social-note').length,0)
+ assert.equal(requests.length,0)
+})
+
+
+test('P2 different group/priority edits on same topic preserve other tab field', async t=>{
+ const now=Date.now(), metaKey='lsb_base:reading-center:reading-meta:12'
+ const {w}=await boot(t,{plugins:[resume,center],preload:{[key]:{12:{f:2,p:1,title:'Topic',ts:now}},[metaKey]:{group:'Old',priority:'normal'}}})
+ const v=await openCenter(w)
+ v.querySelector('[data-reading-organize]').click()
+ v.querySelector('[data-reading-group]').value='New'
+ w.localStorage.setItem(metaKey,JSON.stringify({group:'Old',priority:'high',replies:12,observedAt:now}))
+ v.querySelector('[data-reading-save-org]').click()
+ assert.deepEqual(JSON.parse(w.localStorage.getItem(metaKey)),{group:'New',priority:'high',replies:12,observedAt:now})
+})

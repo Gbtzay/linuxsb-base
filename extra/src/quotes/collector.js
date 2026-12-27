@@ -26,6 +26,7 @@ import {
   parseCards,
   parseMarketPage,
 } from './parser.js'
+import { marketSource, requestServerSnapshot, SERVER_POLL_MS } from './server-source.js'
 
 const {
   FORCE_DEBOUNCE_MS,
@@ -52,7 +53,11 @@ export function isPageVisible(doc = typeof globalThis.document !== 'undefined' ?
 export function createMarketCollector({
   runtime = null,
   store,
+  getStore = () => store,
+  server = null,
+  onSourceChange = null,
   onIngest = null,
+  onMarketAccepted = null,
   onError = null,
   now = () => Date.now(),
   tabId = Math.random().toString(36).slice(2, 10),
@@ -79,6 +84,45 @@ export function createMarketCollector({
   let started = false
   let disposed = false
   const cleanups = []
+  let source = marketSource(readCfg())
+  let jobController = null
+  let remoteNextAt = 0
+  let remoteFailures = 0
+  let offRemoteCache = null
+
+  function syncRemoteListener() {
+    if (!started || disposed || source !== 'server') { offRemoteCache?.(); offRemoteCache = null; return }
+    if (offRemoteCache || !api?.tabs?.on) return
+    try {
+      offRemoteCache = api.tabs.on('server-market-cache', onRemoteCache) || null
+    } catch { /* optional */ }
+  }
+
+  function onRemoteCache(payload) {
+    syncSource()
+    if (source !== 'server' || disposed) return
+    lastErr = payload?.ok === false ? (server?.getError?.() || '服务器行情本轮采集失败') : null
+    if (server?.adoptShared?.(true)) return
+    const active = getStore('server')
+    if (payload?.ok === false) runtime?.emit?.(EVENTS.QUOTES_ERROR, { error: lastErr, at: now() })
+    else runtime?.emit?.(EVENTS.QUOTES_UPDATED, { market: active.marketData, fetchedAt: active.marketData?.fetchedAt || null, appended: false, source: 'server' })
+  }
+
+  function syncSource() {
+    const next = marketSource(readCfg())
+    if (next === source) return false
+    source = next
+    jobController?.abort()
+    inflight = null
+    lastAt = null
+    lastErr = null
+    toasted = false
+    clearForceTimer()
+    if (source === 'server') server?.adoptShared?.(false)
+    syncRemoteListener()
+    onSourceChange?.(source)
+    return true
+  }
 
   function readCfg() {
     if (typeof getConfig === 'function') return getConfig() || {}
@@ -110,6 +154,7 @@ export function createMarketCollector({
   }
 
   function pollMs() {
+    if (marketSource(readCfg()) === 'server') return Math.max(SERVER_POLL_MS, remoteNextAt - now())
     const ms = configMs()
     return watching() ? Math.min(WATCH_MS, ms) : ms
   }
@@ -144,7 +189,7 @@ export function createMarketCollector({
   function scheduleNext() {
     if (disposed) return
     clearPollTimer()
-    armedMs = pollMs()
+    armedMs = Math.min(0x7fffffff, pollMs())
     pollTimer = setTimeout(() => {
       pollTimer = null
       if (!disposed) void cycle(false)
@@ -160,7 +205,7 @@ export function createMarketCollector({
   }
 
   function scheduleForceSnap() {
-    if (disposed) return
+    if (disposed || marketSource(readCfg()) === 'server') return
     clearForceTimer()
     forceTimer = setTimeout(() => {
       forceTimer = null
@@ -240,17 +285,56 @@ export function createMarketCollector({
 
   async function cycle(force = false, { signal = null } = {}) {
     if (disposed) return null
+    syncSource()
+    const mode = source
     if (inflight) return inflight
-    if (election && election.role === 'follower' && !force) return null
-
-    const scope = scheduler ? scheduler.createScope(signal) : null
-    const effSignal = scope ? scope.signal : signal
+    if (election && (mode === 'server' ? !election.isLeader : election.role === 'follower' && !force)) {
+      if (mode === 'server') server?.adoptShared?.(true)
+      const current = getStore(mode)
+      return mode === 'server' && current.marketData ? { n: current.orderBook.count, market: current.marketData, orderBook: current.orderBook } : null
+    }
+    const controller = new AbortController()
+    jobController = controller
+    const relayAbort = () => controller.abort()
+    signal?.addEventListener('abort', relayAbort, { once: true })
+    if (signal?.aborted) controller.abort()
+    const scope = scheduler ? scheduler.createScope(controller.signal) : null
+    const effSignal = scope ? scope.signal : controller.signal
+    const stillCurrent = () => !disposed && !effSignal.aborted && marketSource(readCfg()) === mode && jobController === controller && (mode !== 'server' || !election || election.isLeader)
+    const activeStore = getStore(mode)
 
     const job = (async () => {
+      await Promise.resolve()
       const coverage = { expectedPages: 1, fetchedPages: 0, failedPages: 0, challengePages: 0 }
       try {
         throwIfAborted(effSignal)
         const cfg = readCfg()
+        if (mode === 'server') {
+          if (!server) throw new Error('服务器行情未配置')
+          server.adoptShared?.(false)
+          remoteNextAt = Math.max(remoteNextAt, server.getNextAt?.() || 0)
+          if (now() < remoteNextAt) {
+            const active = getStore(mode)
+            const cached = active.marketData
+            return cached ? { n: active.orderBook.count, market: cached, orderBook: active.orderBook } : null
+          }
+          remoteNextAt = now() + SERVER_POLL_MS
+          server.reserve?.(remoteNextAt)
+          const result = await requestServerSnapshot({ cached: server.cache(), signal: effSignal, now, fetcher: server.fetcher })
+          if (!stillCurrent()) return null
+          server.adoptShared?.(false)
+          remoteFailures = 0
+          remoteNextAt = now() + SERVER_POLL_MS
+          server.setState?.({ nextAt: remoteNextAt, lastError: null, failedAt: null })
+          const ingested = server.accept(result.cache, true)
+          const active = getStore(mode)
+          const ts = ingested?.market?.fetchedAt ?? active.marketData?.fetchedAt
+          lastErr = null; lastAt = ts; toasted = false
+          if (ingested && isLeader()) { try { onMarketAccepted?.(ingested.market, mode) } catch { /* isolated */ } }
+          try { api?.tabs?.post?.('server-market-cache', { snapshotId: result.cache.snapshot.snapshotId, ok: true }) } catch { /* optional */ }
+          runtime?.emit?.(EVENTS.QUOTES_UPDATED, { fetchedAt: ts, appended: ingested?.appended === true, listingCount: active.orderBook.count, market: active.marketData, source: 'server' })
+          return { n: active.orderBook.count, market: active.marketData, orderBook: active.orderBook }
+        }
         const concurrency = Math.max(1, Math.min(8, Number(cfg.concurrency) || 4))
 
         const first = await fetchAndParsePage(`${SITE_URLS.GACHA_MARKET}?p=1`, coverage, effSignal)
@@ -278,14 +362,16 @@ export function createMarketCollector({
         const listings = mergeListings(lists)
         if (!listings.length) throw new Error('市场页面格式无法识别')
 
+        if (!stillCurrent()) return null
         const ts = now()
         const keepDays = Number(cfg.keepDays) > 0 ? Number(cfg.keepDays) : 90
-        const ingested = store.ingestListings(listings, ts, coverage, { keepDays })
+        const ingested = activeStore.ingestListings(listings, ts, coverage, { keepDays })
 
         lastErr = null
         lastAt = ts
         toasted = false
 
+        if (isLeader()) { try { onMarketAccepted?.(ingested.market, mode) } catch { /* isolated */ } }
         if (typeof onIngest === 'function') {
           try { onIngest(ingested) } catch { /* isolated */ }
         }
@@ -297,7 +383,13 @@ export function createMarketCollector({
         })
         return { n: listings.length, market: ingested.market, orderBook: ingested.orderBook }
       } catch (e) {
-        if (isAbortError(e) || disposed) return null
+        if (isAbortError(e) || !stillCurrent()) return null
+        if (mode === 'server') {
+          remoteFailures += 1
+          remoteNextAt = now() + Math.max(Number(e?.retryAfterMs) || 0, Math.min(15 * 60_000, SERVER_POLL_MS * 2 ** Math.min(remoteFailures - 1, 5)))
+          server?.setState?.({ nextAt: remoteNextAt, lastError: String(e?.message || '服务器行情读取失败').slice(0, 200), failedAt: now() })
+          try { api?.tabs?.post?.('server-market-cache', { ok: false }) } catch { /* optional */ }
+        }
         lastErr = String((e && e.message) || e)
         try { api?.log?.('采集失败', lastErr) } catch { /* ignore */ }
         if (!toasted) {
@@ -311,8 +403,12 @@ export function createMarketCollector({
         return undefined
       } finally {
         scope?.release?.()
-        inflight = null
-        if (!disposed && started && isLeader()) scheduleNext()
+        signal?.removeEventListener('abort', relayAbort)
+        if (jobController === controller) {
+          jobController = null
+          inflight = null
+          if (!disposed && started && isLeader()) scheduleNext()
+        }
       }
     })()
 
@@ -338,6 +434,7 @@ export function createMarketCollector({
   function start() {
     if (disposed || started) return
     started = true
+    syncRemoteListener()
 
     if (doc && typeof doc.addEventListener === 'function') {
       doc.addEventListener('visibilitychange', onVisChange)
@@ -348,6 +445,10 @@ export function createMarketCollector({
       try {
         const off = api.tabs.on('watch', () => maybeReschedule())
         if (typeof off === 'function') cleanups.push(off)
+        const offSource = api.tabs.on('market-source', () => {
+          if (syncSource() && isLeader()) void cycle(false)
+        })
+        if (typeof offSource === 'function') cleanups.push(offSource)
       } catch { /* optional */ }
     }
 
@@ -360,7 +461,10 @@ export function createMarketCollector({
       } catch { /* optional */ }
       try {
         const offCfg = api.on(`config:changed:${runtime?.pluginId || 'points-title-workbench-extra'}`, () => {
-          if (isLeader()) scheduleNext()
+          if (syncSource()) {
+            try { api?.tabs?.post?.('market-source', { source }) } catch { /* optional */ }
+            if (isLeader()) void cycle(false)
+          } else if (isLeader()) scheduleNext()
         })
         if (typeof offCfg === 'function') cleanups.push(offCfg)
       } catch { /* optional */ }
@@ -369,7 +473,7 @@ export function createMarketCollector({
     if (enableElection && typeof api?.election === 'function') {
       election = api.election({
         onPromote: () => { if (!disposed) void cycle(false) },
-        onDemote: () => clearPollTimer(),
+        onDemote: () => { clearPollTimer(); if (source === 'server') jobController?.abort() },
         jitter: 800,
       })
     } else if (enableAutoStart) {
@@ -381,6 +485,8 @@ export function createMarketCollector({
 
   function stop() {
     started = false
+    syncRemoteListener()
+    jobController?.abort()
     clearPollTimer()
     clearForceTimer()
     stopBeatTimer()
@@ -405,6 +511,8 @@ export function createMarketCollector({
   return {
     start,
     stop,
+    syncSource,
+    source: () => marketSource(readCfg()),
     dispose,
     cycle,
     refreshMarket,
@@ -422,7 +530,7 @@ export function createMarketCollector({
     armed: () => pollTimer !== null,
     isLeader,
     electionState: () => election?.state?.() || null,
-    lastErr: () => lastErr,
+    lastErr: () => marketSource(readCfg()) === 'server' && server?.getError ? server.getError() : lastErr,
     lastAt: () => lastAt,
     resetError: () => { lastErr = null; toasted = false },
   }

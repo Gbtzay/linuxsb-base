@@ -297,10 +297,13 @@ function sortIdsByKey(ids, keys, tieRank, lo, hi) {
 /* ── Columnar Time-Series Store Class ────────────────────────────────────── */
 
 export class QuoteTimeSeries {
-  constructor({ interner = null, seriesBuffer = null, maxSnaps = 0 } = {}) {
+  constructor({ interner = null, seriesBuffer = null, maxSnaps = 0, maxRows = 0, compactHistory = false, candleCacheLimit = 0 } = {}) {
     this.interner = interner || createTitleInterner(128)
     this.seriesBuffer = seriesBuffer || createQuoteSeriesBuffer(128, 1024)
     this.maxSnaps = Math.max(0, maxSnaps | 0)
+    this.maxRows = Math.max(0, maxRows | 0)
+    this.compactHistory = !!compactHistory
+    this.candleCacheLimit = Math.max(0, candleCacheLimit | 0)
 
     // Per-title columnar time-series indexed by integer `tid`
     this.titleSeries = []
@@ -431,7 +434,7 @@ export class QuoteTimeSeries {
   _appendTitleRow(tid, ts, lo, hi, mid, qty, sold, fills) {
     let tb = this.titleSeries[tid]
     if (!tb) {
-      tb = createTitleSeriesBuffer(32)
+      tb = this.compactHistory ? createTitleSeriesBuffer(1, 1) : createTitleSeriesBuffer(32)
       this.titleSeries[tid] = tb
     }
     const idx = tb.length
@@ -648,11 +651,11 @@ export class QuoteTimeSeries {
    * Prune snapshots older than `deadline` (and enforce optional `maxSnaps`) in O(log S + R_kept)
    * using native TypedArray `.copyWithin`. Returns number of removed snapshots.
    */
-  prune(deadline, maxSnaps = this.maxSnaps) {
+  prune(deadline, maxSnaps = this.maxSnaps, minCut = 0) {
     const buf = this.seriesBuffer
     const count = buf.snapCount
     if (count === 0) return 0
-    let cut = Number.isFinite(deadline) ? lowerBoundF64(buf.snapTs, count, deadline) : 0
+    let cut = Math.max(Math.min(count, minCut), Number.isFinite(deadline) ? lowerBoundF64(buf.snapTs, count, deadline) : 0)
     if (maxSnaps > 0 && count - cut > maxSnaps) {
       cut = count - maxSnaps
     }
@@ -702,7 +705,8 @@ export class QuoteTimeSeries {
       const tCut = lowerBoundF64(tb.ts, tb.length, minTs)
       if (tCut <= 0) continue
       if (tCut >= tb.length) {
-        tb.length = 0
+        if (this.compactHistory) this.titleSeries[tid] = undefined
+        else tb.length = 0
         this.titleSeen[tid] = 0
         continue
       }
@@ -721,6 +725,12 @@ export class QuoteTimeSeries {
         tb.prefixFills[j] = tb.prefixFills[j + tCut] - fillsBase
       }
       tb.length = keep
+      if (this.compactHistory && tb.capacity > keep * 4) {
+        const compact = createTitleSeriesBuffer(keep * 2, 1)
+        compact.length = keep
+        for (const key of ['ts', 'lo', 'hi', 'mid', 'qty', 'sold', 'fills', 'prefixSold', 'prefixFills']) compact[key].set(tb[key].subarray(0, keep))
+        this.titleSeries[tid] = compact
+      }
     }
     this._candleBuilders.clear()
     return cut
@@ -840,7 +850,7 @@ export class QuoteTimeSeries {
     keepDays,
   ) {
     const buf = this.seriesBuffer
-    const prevCount = buf.snapCount
+    let prevCount = buf.snapCount
     const anchorSig = hashAnchors(anchors)
 
     // 12-hour same-signature merge check (when no flow traded)
@@ -873,15 +883,28 @@ export class QuoteTimeSeries {
         this._setAnchorSlot(last, anchors)
         this.latestAnchors = anchors
       }
+      // Remote bounded history ages out even when a new snapshot only shifts the tail.
+      if (this.maxRows > 0 && keepDays > 0) this.prune(now - keepDays * 864e5)
       return false
+    }
+
+    // Pretrim before allocation, not after a potentially huge capacity doubling.
+    if (this.maxRows > 0) {
+      if (rowLen > this.maxRows) throw new RangeError('Remote snapshot exceeds history row budget')
+      let cut = Math.max(0, this.maxSnaps > 0 ? prevCount + 1 - this.maxSnaps : 0)
+      if (keepDays > 0 && Number.isFinite(keepDays)) cut = Math.max(cut, lowerBoundF64(buf.snapTs, prevCount, now - keepDays * 864e5))
+      const excess = buf.rowCount + rowLen - this.maxRows
+      while (cut < prevCount && buf.snapOffsets[cut] < excess) cut++
+      if (cut > 0) this.prune(-Infinity, this.maxSnaps, cut)
+      prevCount = buf.snapCount
     }
 
     // Out-of-order insert guard (rare, e.g. historical test fixtures pushed out of chronological order)
     const isOutOfOrder = prevCount > 0 && now < buf.snapTs[prevCount - 1]
 
     const sIdx = prevCount
-    ensureQuoteSnapCapacity(buf, sIdx + 1)
-    ensureQuoteRowCapacity(buf, buf.rowCount + rowLen)
+    ensureQuoteSnapCapacity(buf, sIdx + 1, this.maxRows > 0 && this.maxSnaps > 0 ? this.maxSnaps : Infinity)
+    ensureQuoteRowCapacity(buf, buf.rowCount + rowLen, this.maxRows || Infinity)
 
     const rowStart = buf.rowCount
     buf.snapTs[sIdx] = now
@@ -1038,10 +1061,10 @@ export class QuoteTimeSeries {
    * Updates `orderBook`, `prevBook`, `latestVwap`, `marketData`, and appends snapshot to `seriesBuffer`.
    * Returns `{ appended, market, book, flow, orderBook }`.
    */
-  ingestListings(listings, now = Date.now(), coverage = {}, { keepDays = 90 } = {}) {
+  ingestListings(listings, now = Date.now(), coverage = {}, { keepDays = 90, estimateTrades = true } = {}) {
     const arr = listings || []
-    const flow = estimateFlow(this.prevBook, arr, now)
-    const nextBook = { t: now, rows: bookFromListings(arr) }
+    const flow = estimateTrades ? estimateFlow(this.prevBook, arr, now) : {}
+    const nextBook = estimateTrades ? { t: now, rows: bookFromListings(arr) } : null
     this.prevBook = nextBook
 
     // Build pre-sorted CSR OrderBookBuffer in a single pass
@@ -1245,7 +1268,10 @@ export class QuoteTimeSeries {
     let builder = this._candleBuilders.get(cacheKey)
     if (!builder) {
       builder = new IncrementalCandleBuilder(period, Math.min(256, Math.max(32, tb.length)))
+      if (this.candleCacheLimit > 0 && this._candleBuilders.size >= this.candleCacheLimit) this._candleBuilders.delete(this._candleBuilders.keys().next().value)
       this._candleBuilders.set(cacheKey, builder)
+    } else if (this.candleCacheLimit > 0) {
+      this._candleBuilders.delete(cacheKey); this._candleBuilders.set(cacheKey, builder)
     }
     return builder.sliceWindow(tb, { rangeDays, now, hasAnyInRangeSnap, withOverlays, outBuf })
   }

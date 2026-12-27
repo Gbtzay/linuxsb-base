@@ -236,7 +236,7 @@ test('界面精修：默认配置产出全部规则与状态类', async () => {
   assert.ok(!css.includes("content:'楼主'"), '不再挂楼主徽标，和站点自己的身份标记重复'); const dbg = await w.LSB.bus.request('skin:debug')
   assert.deepEqual(
     [...dbg.markers].sort(),
-    ['lsb-skin-code-on', 'lsb-skin-floors-on', 'lsb-skin-glass-on', 'lsb-skin-shell-on', 'lsb-skin-shell-topic', 'lsb-skin-type-on'],
+    ['lsb-skin-code-on', 'lsb-skin-floors-on', 'lsb-skin-glass-on', 'lsb-skin-preview-images', 'lsb-skin-shell-on', 'lsb-skin-shell-topic', 'lsb-skin-type-on'],
     '默认三项排版 + 氢壳开启；帖子页额外挂 topic 类',
   )
   assert.equal(dbg.active.density, '舒适'); assert.equal(dbg.active.shell, true); assert.ok(dbg.styleBytes > 0)
@@ -427,7 +427,7 @@ test('界面精修：紧凑密度挂状态类并输出压缩规则', async () =>
 })
 test('界面精修：关闭项不产生任何规则，变更经配置事件即时生效', async () => {
   const { w, tick } = makeSite({
-    'lsb_base:skin:__config': { typography: false, codeblock: false, floors: false, measure: false, shell: false, },
+    'lsb_base:skin:__config': { typography: false, codeblock: false, floors: false, measure: false, shell: false, compactPostImages: false, },
   })
   await loadBase(w, PLUG('skin.user.js')); assert.equal(skinCss(w).trim(), '', '全关时样式为空'); let dbg = await w.LSB.bus.request('skin:debug')
   assert.deepEqual([...dbg.markers], [], '无任何状态类'); assert.equal(shell(w), null, '关壳时不挂 #lsb-shell')
@@ -655,9 +655,11 @@ test('legacy 验收：氢壳：站点大图灯箱落在左右栏之间，不藏�
     /\.image-lightbox-overlay\{[^}]*right:var\(--lsb-shell-aside\)/,
     '宽屏灯箱右缘贴右栏',
   )
+  assert.doesNotMatch(compact,/\.image-lightbox-image\{[^}]*max-width:100%/,'zoomed media must not inherit an unconditional skin width cap')
+  assert.match(compact,/\.image-lightbox-dialog\{[^}]*max-width:100%/,'native dialog stays within shell bounds')
   assert.match(
     compact,
-    /\.image-lightbox-image\{[^}]*max-width:100%/,
+    /\.image-lightbox-image:not\(\.image-lightbox-zoomed\)\{[^}]*max-width:100%/,
     '大图按灯箱栏宽缩放，不能再用 96vw 伸进左右栏',
   )
 })
@@ -3582,4 +3584,29 @@ test('旧三段式壳早于原生侧栏挂载时，晚到侧栏仍被隐藏且�
   assert.equal(lateSidebar.querySelector('.daily-hot-topics-card'), null)
   assert.equal(w.document.querySelector('#lsb-shell-aside [data-lsb-aside-keep="stats"]'), null)
   assert.equal(w.document.querySelector('#lsb-shell-aside [data-lsb-aside-keep="online"]'), null)
+})
+for (const uiMode of ['legacy','ios27']) test('native lightbox closes via its own control when '+uiMode+' route changes',async()=>{
+ const {w,until}=makeSite({'lsb_base:skin:__config':{uiMode}})
+ await loadBase(w,PLUG('skin.user.js'))
+ const overlay=w.document.createElement('div');overlay.className='image-lightbox-overlay';overlay.innerHTML='<button class="image-lightbox-close">close</button>'
+ let closes=0;overlay.querySelector('button').addEventListener('click',()=>{closes++;overlay.hidden=true})
+ w.document.body.append(overlay)
+ w.history.pushState({},'', '/topic/2');w.dispatchEvent(new w.PopStateEvent('popstate'))
+ assert.ok(await until(()=>overlay.hidden));assert.equal(closes,1)
+ w.history.pushState({},'', '/topic/3');w.dispatchEvent(new w.PopStateEvent('popstate'))
+ assert.equal(closes,1)
+})
+test('post image preview is default-on, independently reversible and scoped to native content images',async()=>{
+ const {w}=makeSite();await loadBase(w,PLUG('skin.user.js'))
+ assert.ok(w.document.documentElement.classList.contains('lsb-skin-preview-images'))
+ const css=skinCss(w).replace(/\s+/g,'')
+ assert.match(css,/lsb-skin-preview-imagesli\.post-entry\.post-contentimg\.image-lightbox-clickable/)
+ assert.match(css,/max-width:min\(100%,540px\);max-height:min\(340px,55vh\);object-fit:contain/)
+ await changeSkinConfig(w,{compactPostImages:false})
+ assert.equal(w.document.documentElement.classList.contains('lsb-skin-preview-images'),false)
+ assert.doesNotMatch(skinCss(w),/lsb-skin-preview-images/)
+ await changeSkinConfig(w,{compactPostImages:true})
+ assert.ok(w.document.documentElement.classList.contains('lsb-skin-preview-images'))
+ assert.match(skinCss(w),/image-lightbox-clickable/)
+ w.LSB.disable('skin');assert.equal(w.document.documentElement.classList.contains('lsb-skin-preview-images'),false)
 })

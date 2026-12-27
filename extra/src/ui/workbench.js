@@ -56,12 +56,13 @@ export function normalizeSourceError(key, error) {
 
 export function formatSourceLabel(state) {
   if (!state) return '未读取'
+  const sourcePrefix = state.origin === 'server' ? '服务器 · ' : ''
   const time = state.fetchedAt ? ` · ${new Date(state.fetchedAt).toLocaleString('zh-CN')}` : ''
   if (state.status === SOURCE_STATUS.LOADING) return '读取中…'
-  if (state.status === SOURCE_STATUS.OK) return `已更新${time}`
+  if (state.status === SOURCE_STATUS.OK) return `${sourcePrefix}已更新${time}`
   if (state.status === SOURCE_STATUS.PARTIAL) return `部分可用${time}`
-  if (state.status === SOURCE_STATUS.STALE) return `使用上次成功数据${time}`
-  if (state.status === SOURCE_STATUS.UNAVAILABLE) return `${state.error || '数据不足'}${time}`
+  if (state.status === SOURCE_STATUS.STALE) return `${sourcePrefix}使用上次成功数据${time}`
+  if (state.status === SOURCE_STATUS.UNAVAILABLE) return `${sourcePrefix}${state.error || '数据不足'}${time}`
   return '未读取'
 }
 
@@ -85,6 +86,7 @@ export function createWorkbench(options = {}) {
 
   const onRefreshData = typeof options.onRefresh === 'function' ? options.onRefresh : null
   const onSnapshotPoints = typeof options.onSnapshotPoints === 'function' ? options.onSnapshotPoints : null
+  const externalLiveData = options.externalLiveData === true
   const onMaterialHighlight = typeof options.onMaterialHighlight === 'function' ? options.onMaterialHighlight : null
 
   let quotesProvider = options.quotesProvider || options.quotesEngine || null
@@ -132,6 +134,7 @@ export function createWorkbench(options = {}) {
   const eventUnsubs = []
   let tabDisposer = null
   let skinBridge = null
+  let integrationsRegistered = false
 
   function viewport() {
     return {
@@ -463,7 +466,7 @@ export function createWorkbench(options = {}) {
         portfolioValue: data.portfolioValue ?? providerPayload?.portfolioValue ?? null,
         inventory: data.inventoryAvailable ? data.inventory : null,
         inventoryCounts: data.inventoryAvailable ? (plannerProvider?.getInventoryVector?.() || null) : null,
-        orderBook: quotesProvider?.orderBook || null,
+        orderBook: quotesProvider?.status?.().source === 'server' ? (plannerProvider?.getOrderBook?.() || null) : (quotesProvider?.orderBook || null),
         market: data.market || null,
         plans,
         targetShortfall: computeTargetShortfall(),
@@ -785,7 +788,9 @@ export function createWorkbench(options = {}) {
   /* ── Hydrogen Panel Tab & Skin Bridge Integration ────────────────────── */
 
   function registerHydrogenIntegrations() {
-    injectExtraStyles(doc, api)
+    if(disposed||integrationsRegistered)return
+    integrationsRegistered=true
+    // The first actual embed/panel/float mount injects the full UI stylesheet.
 
     if (typeof api?.ui?.tab === 'function') {
       tabDisposer = api.ui.tab({
@@ -804,6 +809,7 @@ export function createWorkbench(options = {}) {
               `<div style="display:flex;gap:6px;flex-wrap:wrap">` +
                 `<button type="button" class="lsb-extra-btn is-primary" data-panel-open-wb>打开独立工作台窗口</button>` +
                 `<button type="button" class="lsb-extra-btn" data-panel-open-float>打开行情浮窗</button>` +
+              (typeof options.onOpenCommandPalette === 'function' ? `<button type="button" class="lsb-extra-btn" data-panel-open-command>打开命令面板</button>` : '') +
               `</div>` +
             `</div>` +
             `<p class="lsb-row-desc" style="margin:0">集成实时称号行情 K 线/大盘、UR 合成路径最优规划、熔炼材料筛选与积分净值趋势分析。</p>`
@@ -891,6 +897,10 @@ export function createWorkbench(options = {}) {
               openFloat({ expand: true })
               return
             }
+            if (e.target?.closest?.('[data-panel-open-command]')) {
+              options.onOpenCommandPalette?.()
+              return
+            }
             const subBtn = e.target?.closest?.('[data-panel-sub]')
             if (subBtn) mountSub(subBtn.getAttribute('data-panel-sub'))
           })
@@ -911,6 +921,7 @@ export function createWorkbench(options = {}) {
         floatLabel: '称号行情浮窗',
         openWorkbench: () => { openWindow({ tab: 'overview', autoRefresh: true }).catch(() => {}) },
         openFloat: () => openFloat({ expand: true }),
+        openCommandPalette: options.onOpenCommandPalette,
         hasSettings: true,
       })
     }
@@ -920,9 +931,15 @@ export function createWorkbench(options = {}) {
   if (typeof runtime?.on === 'function') {
     eventUnsubs.push(
       runtime.on(EVENTS.QUOTES_UPDATED, () => {
-        if (windowEl && activeView === 'market') schedulePaint(false)
+        if (!externalLiveData && windowEl && activeView === 'market') schedulePaint(false)
         floatingQuotes?.update(quotesProvider, { sync: false })
       }),
+      runtime.on(EVENTS.QUOTES_ERROR, () => {
+        if (!externalLiveData && windowEl && activeView === 'market') schedulePaint(false)
+        floatingQuotes?.update(quotesProvider, { sync: false })
+      }),
+    )
+    if (!externalLiveData) eventUnsubs.push(
       runtime.on(EVENTS.POINTS_UPDATED, () => {
         if (windowEl && (activeView === 'points' || activeView === 'overview')) schedulePaint(false)
       }),

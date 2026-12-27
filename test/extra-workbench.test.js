@@ -641,3 +641,53 @@ test('属性测试：加速后的基座原语 (num / text / esc / detectPage) �
     else if (kind === 'nodes') assert.deepEqual(detectPage(new URL(`https://linux.sb/nodes${trail}?tab=${tab}&p=${p}`)), { type: 'nodes', tab: tab === 'everyone' ? 'popular' : tab, page: p })
   })
 })
+
+import { createSkinBridge } from '../extra/src/core/runtime.js'
+import { EVENTS } from '../extra/src/contracts.js'
+
+test('P3 skin bridge observes only shell, rebinds replacements, and owns exactly one set of entry handlers', async()=>{
+ const dom=new JSDOM('<body><main id="post"></main><div id="lsb-shell"><div id="lsb-shell-rail"><section data-lsb-shell-section="tools"><nav class="lsb-shell-nav"></nav></section></div></div></body>',{url:'https://linux.sb/'})
+ activeDoms.add(dom);const w=dom.window,d=w.document,frames=new Map(),routes=new Set()
+ let opens=0,menus=0,removed=0,schedules=0
+ const bridge=createSkinBridge({ui:{menuCommand(){menus++;return()=>removed++}},on(name,fn){routes.add(fn);return()=>routes.delete(fn)}},{doc:d,win:w,openWorkbench:()=>opens++,openFloat:()=>{},scheduler:{scheduleFrame(k,f){schedules++;frames.set(k,f)},cancelFrame:k=>frames.delete(k)}})
+ const flush=()=>{const list=[...frames.values()];frames.clear();for(const f of list)f()}
+ const tick=()=>new Promise(r=>w.setTimeout(r,0))
+ bridge.start();bridge.start()
+ assert.equal(menus,2);assert.equal(routes.size,1);assert.equal(d.querySelectorAll('[data-lsb-extra-entry]').length,2)
+ d.querySelector('#post').append(d.createElement('article'));await tick();assert.equal(schedules,0,'ordinary reply mutation is not observed by the bridge')
+ d.querySelector('.lsb-shell-nav').replaceChildren();await tick();flush();await tick();flush()
+ assert.equal(d.querySelectorAll('[data-lsb-extra-entry]').length,2)
+ d.querySelector('[data-lsb-extra-entry="workbench"]').click();assert.equal(opens,1)
+ const newShell=d.createElement('div');newShell.id='lsb-shell';newShell.dataset.lsbCanvasShell='true';newShell.innerHTML='<div data-surface="plugin-features-sheet"><div data-plugin-feature-list></div></div>'
+ d.querySelector('#lsb-shell').replaceWith(newShell);await tick();flush();await tick();flush()
+ assert.equal(newShell.querySelectorAll('[data-lsb-extra-entry]').length,2)
+ newShell.querySelector('[data-lsb-extra-entry="workbench"] button').click();assert.equal(opens,2)
+ bridge.dispose();bridge.dispose();assert.equal(removed,2);assert.equal(routes.size,0);assert.equal(d.querySelectorAll('[data-lsb-extra-entry]').length,0)
+ const old=schedules;newShell.append(d.createElement('span'));await tick();assert.equal(schedules,old)
+})
+
+test('P3 real Extra lifecycle lazily installs UI CSS and coalesces nested derived events with versioned points history',async()=>{
+ const {w,until}=await bootWorkbench()
+ const id='lsb-style-points-title-workbench-extra'
+ assert.equal(w.document.getElementById(id),null,'ordinary page does not parse hidden workbench CSS')
+ const dbg=await w.LSB.bus.request('extra-workbench:debug')
+ let builds=0,conversions=0
+ const set=dbg.workbench.setData,legacy=dbg.points.index.toLegacySeries.bind(dbg.points.index)
+ dbg.workbench.setData=(...args)=>{builds++;return set(...args)}
+ dbg.points.index.toLegacySeries=(...args)=>{conversions++;return legacy(...args)}
+ const fire=()=>dbg.runtime.emit('test:outer',{})
+ const off=dbg.runtime.on('test:outer',()=>{dbg.runtime.emit(EVENTS.PLANNER_UPDATED,{});dbg.runtime.emit(EVENTS.QUOTES_UPDATED,{})})
+ fire();assert.equal(builds,1);assert.equal(conversions,0)
+ const at=Math.max(Date.now(),(dbg.points.index.lastTs||0)+1)+1000
+ dbg.points.index.append(at,1234)
+ fire();assert.equal(builds,2);assert.equal(conversions,1)
+ assert.equal(dbg.workbench.state().data.series.at(-1).p,1234,'state fully updated before outer event returns')
+ fire();assert.equal(builds,3);assert.equal(conversions,1)
+ off()
+ await dbg.openWindow({autoRefresh:false});assert.ok(w.document.getElementById(id))
+ w.LSB.disable(EXTRA_PLUGIN_ID);assert.equal(w.document.getElementById(id),null)
+ w.LSB.enable(EXTRA_PLUGIN_ID);assert.equal(w.document.getElementById(id),null)
+ assert.ok(await until(()=>w.LSB.bus.hasHandler('extra-workbench:debug')))
+ assert.equal(w.document.querySelectorAll('[data-lsb-extra-entry="workbench"]').length<=1,true)
+ assert.equal(dbg.runtime.disposed,true)
+})

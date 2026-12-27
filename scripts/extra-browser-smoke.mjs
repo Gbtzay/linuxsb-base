@@ -876,6 +876,58 @@ try {
     },
   )
 
+  // 10. Command palette: real browser focus, modal layout, responsive touch entry and lifecycle.
+  for (const [uiMode, width] of [['legacy', 1440], ['legacy', 390], ['ios27', 390]]) {
+    await runScenario('command-palette-' + uiMode + '-' + width, {
+      viewport: { width, height: width < 700 ? 844 : 960 }, colorScheme: 'light', hasTouch: width < 700,
+    }, async (context) => {
+      const page = await bootPage(context, { uiMode, dark: false, path: '/', standaloneExtra: true })
+      const palette = page.locator('[data-extra-command-palette]')
+      assert.equal(await palette.count(), 0, 'palette is lazy')
+      let trigger
+      if (uiMode === 'ios27') {
+        await page.locator('[data-surface="tool-capsule"] [data-canvas-open="tool-sheet"]').click()
+        await page.locator('[data-tool-action="plugin-features-sheet"]').click()
+        trigger = page.locator('[data-lsb-extra-entry="command-palette"] .lsb-plugin-entry-main')
+      } else if (width < 700) {
+        await page.locator('.lsb-launcher').click()
+        await page.locator('.lsb-tab').filter({ hasText: /^积分-称号工作台$/ }).click()
+        trigger = page.locator('[data-panel-open-command]')
+      } else {
+        const tools = page.locator('[data-lsb-shell-section="tools"] details').first()
+        if (!(await tools.evaluate(el => el.open))) await tools.locator('summary').click()
+        trigger = page.locator('[data-lsb-extra-entry="command-palette"]')
+      }
+      await trigger.click()
+      await palette.waitFor({ state: 'visible' })
+      assert.equal(await palette.evaluate(el => el.matches(':modal')), true, 'Chromium native dialog top layer')
+      const search = palette.locator('input[role="combobox"]')
+      assert.equal(await search.evaluate(el => el === document.activeElement), true, 'search focus')
+      const dimensions = await palette.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, w: innerWidth, h: innerHeight }
+      })
+      assert.ok(dimensions.x >= -1 && dimensions.y >= -1 && dimensions.right <= dimensions.w + 1 && dimensions.bottom <= dimensions.h + 1, 'dialog within viewport')
+      await search.fill('market')
+      const market = palette.locator('[data-command-id="market"]')
+      await market.waitFor({ state: 'visible' })
+      await page.keyboard.press('Escape')
+      await palette.waitFor({ state: 'detached' })
+      if (uiMode === 'legacy') assert.equal(await trigger.evaluate(el => el === document.activeElement), true, 'restore focus')
+      if (width < 700 && uiMode === 'legacy') await page.locator('.lsb-panel-close').click()
+      await page.evaluate(() => { document.activeElement?.blur?.() })
+      await page.keyboard.press('Control+Alt+Shift+K')
+      await palette.waitFor({ state: 'visible' })
+      await search.fill('market')
+      await page.keyboard.press('Enter')
+      await palette.waitFor({ state: 'detached' })
+      await page.locator('[data-points-title-workbench]').waitFor({ state: 'visible' })
+      await page.evaluate(() => window.LSB.disable('points-title-workbench-extra'))
+      assert.equal(await page.locator('[data-extra-command-style]').count(), 0)
+      assert.equal(await page.locator('[data-extra-command-palette]').count(), 0)
+    })
+  }
+
   completed = true
 } finally {
   writeFileSync(
