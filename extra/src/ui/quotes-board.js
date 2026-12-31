@@ -483,31 +483,44 @@ export function createQuotesBoard(host, options = {}) {
   let disposed = false
   // Board-local, bounded on-demand history: no polling or snapshot-store mutation.
   const history = new Map()
+  const visibleHistory = new Set(), historyReload = new Set()
   let historyAbort = null, historyRetryAt = 0, historyAnchors = null, historyScope = null
   let historyInterval = null
   function clearHistory() {
     historyAbort?.abort()
     historyAbort = null
-    history.clear(); historyAnchors = null; historyScope = null
+    history.clear(); visibleHistory.clear(); historyReload.clear()
+    historyAnchors = null; historyScope = null
+  }
+  function historyWaitUntil(now) {
+    while (historyTimes.length && now - historyTimes[0] >= 60000) historyTimes.shift()
+    return Math.max(historyRetryAt, historyTimes.length >= 20 ? historyTimes[0] + 60000 : 0)
   }
   function historyFor(name, rarity) {
-    if (options.isHistoryVisible && !options.isHistoryVisible()) return {status:"pending",data:null}
+    if (options.isHistoryVisible && !options.isHistoryVisible()) return { status: 'pending', data: null }
     const query = serverHistoryQuery(name, rarity, rangeDays, barMin, historyInterval)
     if (!query) return { status: 'empty', data: null }
-    const key = JSON.stringify(query)
-    if (history.has(key)) return history.get(key)
-    while (historyTimes.length && Date.now() - historyTimes[0] > 60000) historyTimes.shift()
-    if (historyTimes.length >= 20 || Date.now() < historyRetryAt) return { status: 'error', data: null }
-    if ([...history.values()].filter(x=>x.status==='pending').length >= 4) return {status:'pending',data:null}
-    if (!historyAbort) historyAbort = new AbortController()
-    const signal = historyAbort.signal
-    const item = { status: 'pending', data: null }
-    if (history.size >= 32) {
-      const retired = [...history].find(([, x]) => x.status !== 'pending')
-      if (!retired) return { status: 'pending', data: null }
+    const key = JSON.stringify(query), cached = history.get(key)
+    visibleHistory.add(key)
+    if (cached && (cached.status === 'pending' || !historyReload.has(key))) return cached
+    const now = Date.now(), waiting = now < historyWaitUntil(now)
+    if (!waiting && [...history.values()].filter(x => x.status === 'pending').length >= 4) return cached || { status: 'pending', data: null }
+    if (!cached && history.size >= 32) {
+      const retired = [...history].find(([k, x]) => x.status !== 'pending' && !visibleHistory.has(k) && !historyReload.has(k))
+      if (!retired) return { status: waiting ? 'error' : 'pending', data: null }
       history.delete(retired[0])
     }
-    history.set(key, item); historyTimes.push(Date.now())
+    historyReload.delete(key)
+    // A blocked first query needs an explicit retry, not a subsequent snapshot's render.
+    if (waiting) {
+      const item = cached || { status: 'error', data: null }
+      if (!cached) history.set(key, item)
+      return item
+    }
+    if (!historyAbort) historyAbort = new AbortController()
+    const signal = historyAbort.signal
+    const item = { status: 'pending', data: cached?.data || null }
+    history.set(key, item); historyTimes.push(now)
     requestServerHistory(query, { signal, fetcher: options.historyFetcher || win?.fetch?.bind(win) }).then(data => {
       if (signal.aborted || disposed) return
       item.data = data; item.status = data?.candles.length ? 'ready' : 'empty'
@@ -515,12 +528,22 @@ export function createQuotesBoard(host, options = {}) {
     }, err => {
       if (signal.aborted || disposed) return
       item.status = 'error'
-      historyRetryAt = Math.max(historyRetryAt, Date.now() + (err.retryAfterMs || 0))
+      historyRetryAt = Math.max(historyRetryAt, Date.now() + (err?.retryAfterMs || 0))
       if (lastState?.source === 'server' && boardView === 'quotes') update()
     })
     return item
   }
-  const historyText = (items) => items.some(x => x.status === 'pending') ? '正在读取服务器历史行情…' : items.some(x => x.status === 'error') ? '部分或全部服务器历史读取失败' : '所选窗口内历史样本不足'
+  function reloadHistory() {
+    const now = Date.now()
+    if (lastState?.source !== 'server' || boardView !== 'quotes' || now < historyWaitUntil(now)) return
+    const keys = [...visibleHistory]
+    const failed = keys.filter(k => history.get(k)?.status === 'error')
+    if (!failed.length && (historyReload.size || keys.some(k => history.get(k)?.status === 'pending'))) return
+    // Retry failures first; when all visible queries are healthy, refresh them in place.
+    if (!failed.length) historyAnchors = null
+    for (const key of failed.length ? failed : keys) historyReload.add(key)
+  }
+  const historyText = (items) => items.some(x => x.status === 'pending') ? '正在读取服务器历史行情…' : items.some(x => x.status === 'error') ? '部分或全部服务器历史读取失败，可点击刷新历史重试' : '所选窗口内历史样本不足'
 
   // UI view state (persisted preferences loaded safely)
   const savedPrefs = options.initialPrefs || storage?.get?.('quotes-prefs:v1', null) || {}
@@ -609,7 +632,7 @@ export function createQuotesBoard(host, options = {}) {
     `</div>` +
     `<div class="lsb-row-desc" data-quotes-price-note style="margin-bottom:6px">成交为挂单剩余变化的估计，含下架/撤单，不是真成交</div>` +
     `<div data-quotes-pane="quotes">` +
-      `<div class="lsb-extra-toolbar" data-history-toolbar hidden><label>历史频率 <select data-history-period><option value="">自动</option>${['5m','15m','1h','4h','1d'].map(x=>'<option>'+x+'</option>').join('')}</select></label><button class="lsb-extra-btn is-sm" data-history-reload>刷新历史</button><span class="lsb-row-desc">最近500个时间桶</span></div>` +
+      `<div class="lsb-extra-toolbar" data-history-toolbar hidden><label>历史频率 <select data-history-period><option value="">自动</option>${['5m','15m','1h','4h','1d'].map(x=>'<option>'+x+'</option>').join('')}</select></label><button type="button" class="lsb-extra-btn is-sm" data-history-reload>刷新历史</button><span class="lsb-row-desc" data-history-status aria-live="polite">最近500个时间桶</span></div>` +
       `<div class="lsb-title-quotes-anchors" data-quotes-anchors></div>` +
       `<div class="lsb-extra-toolbar"><button class="lsb-extra-btn is-sm" data-watch-view>自选行情</button><span data-watch-count></span></div><div data-watch-list hidden></div>` +
       `<div class="lsb-extra-chart-legend" data-quotes-overview-legend></div>` +
@@ -1066,12 +1089,20 @@ export function createQuotesBoard(host, options = {}) {
         if (first.totalQty != null && last.totalQty != null) analysis.textContent += ' | 在售数量变化 '+(last.totalQty-first.totalQty)+' ('+first.totalQty+' → '+last.totalQty+')'
       }
       const label = '服务器最低挂单价历史'
+      const bars = item.data?.candles || []
+      let footnote = label + ' | 非成交价'
+      if (item.data) footnote += ' | 缺失时段不补价 | ' + new Date(item.data.fetchedAt).toLocaleString('zh-CN') + ' | ' + (item.data.intervalMs / 60000) + ' min'
       if (chartKind === 'line') {
         chart.setData({ kind: 'line', series: historyLineSeries([{ data: item.data, series: { id: 'floor', label, color: '#2a9a7c' } }]), rangeDays, emptyText: historyText([item]) }, {sync: syncDraw})
       } else {
-        chart.setData({ kind: 'candles', bars: item.data?.candles || [], periodMs: item.data?.intervalMs, rangeDays, barMin, emptyText: historyText([item]) }, {sync: syncDraw})
+        chart.setData({ kind: 'candles', bars, periodMs: item.data?.intervalMs, rangeDays, barMin, emptyText: historyText([item]) }, {sync: syncDraw})
+        if (bars.length > 1) {
+          const gaps = (bars.at(-1).ts - bars[0].ts) / item.data.intervalMs + 1 - bars.length
+          if (gaps > 0) footnote += ' | K线按有记录的周期排列，中间 ' + gaps + ' 个周期无记录'
+        }
       }
-      els.detailFootnote.textContent = label + ' | 非成交价 | ' + (item.data ? '缺失时段不补价 | ' + new Date(item.data.fetchedAt).toLocaleString('zh-CN') + ' | ' + (item.data.intervalMs / 60000) + ' min' : historyText([item]))
+      if (item.status !== 'ready') footnote += ' | ' + historyText([item])
+      els.detailFootnote.textContent = footnote
       return
     }
     if (chartKind === 'line') {
@@ -1194,7 +1225,8 @@ export function createQuotesBoard(host, options = {}) {
     if (disposed) return
     if (nextProvider) adapter = buildFallbackAdapter(nextProvider)
     const state = adapter.getBoardState({ rangeDays, barMin }) || {}
-    if (state.source !== 'server' && historyAbort) clearHistory()
+    if (state.source !== 'server' && lastState?.source === 'server') clearHistory()
+    visibleHistory.clear()
     lastState = state
     const histToolbar = root.querySelector('[data-history-toolbar]')
     histToolbar.hidden = state.source !== 'server'
@@ -1252,6 +1284,13 @@ export function createQuotesBoard(host, options = {}) {
     } else {
       renderBoardPane(state, sync)
     }
+    for (const key of historyReload) if (!visibleHistory.has(key)) historyReload.delete(key)
+    if (state.source === 'server') {
+      const now = Date.now(), until = historyWaitUntil(now)
+      const status = histToolbar.querySelector('[data-history-status]')
+      const text = '最近500个时间桶' + (until > now ? ' | 请求暂缓，' + new Date(until).toLocaleTimeString('zh-CN') + ' 后可刷新' : '')
+      if (status.textContent !== text) status.textContent = text
+    }
   }
 
   function selectKey(key, { switchToQuotes = true, sync = true } = {}) {
@@ -1272,7 +1311,7 @@ export function createQuotesBoard(host, options = {}) {
     const target = e.target
     if (!target) return
 
-    if (target.closest?.('[data-history-reload]')) { clearHistory(); update(null,{sync:true}); return }
+    if (target.closest?.('[data-history-reload]')) { reloadHistory(); update(null,{sync:true}); return }
     if (target.closest?.('[data-watch-view]')) { viewWatches=!viewWatches; renderWatchList(); return }
     const watchKey = target.closest?.('[data-watch-key]')?.getAttribute('data-watch-key')
     if (watchKey) { selectKey(watchKey); return }

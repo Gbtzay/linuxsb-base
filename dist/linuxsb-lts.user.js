@@ -2,7 +2,7 @@
 // @name         LINUX.SB（LTS）
 // @name:en      LINUX.SB (LTS)
 // @namespace    https://linux.sb/
-// @version      2.0.99
+// @version      2.0.100
 // @description  【LTS】一份脚本含基座与精简功能包。请先卸掉「LINUX.SB 氢」和「LINUX.SB 氧」。冻新功能，只修阻断。
 // @description:en  [LTS] Base + feature pack in one script. Uninstall Hydrogen and Oxygen first. Feature-frozen.
 // @author       xB70sR71
@@ -49,7 +49,7 @@
     return
   }
   W.__LSB_CHANNEL__ = 'lts'
-  W.__LSB_LTS_VERSION__ = "2.0.99";
+  W.__LSB_LTS_VERSION__ = "2.0.100";
 (() => {
   var __defProp = Object.defineProperty;
   var __export = (target, all) => {
@@ -168,10 +168,10 @@
     let op = m[1] || "=", t = [Number(m[2]), m[3] === void 0 ? 0 : Number(m[3]), m[4] === void 0 ? 0 : Number(m[4])], cmp = cmpArr(v, t);
     return op === "=" ? cmp === 0 : op === ">" ? cmp > 0 : op === ">=" ? cmp >= 0 : op === "<" ? cmp < 0 : op === "<=" ? cmp <= 0 : op === "^" ? cmp >= 0 && (t[0] === 0 ? t[1] === 0 ? v[0] === 0 && v[1] === 0 && v[2] === t[2] : v[0] === 0 && v[1] === t[1] : v[0] === t[0]) : op === "~" && cmp >= 0 && v[0] === t[0] && v[1] === t[1];
   }
-  function satisfies(version, range) {
-    let vStr = String(version ?? ""), key = `${vStr.length}:${vStr}\0${range}`, cached = SATISFIES_CACHE.get(key);
+  function satisfies(version, range2) {
+    let vStr = String(version ?? ""), key = `${vStr.length}:${vStr}\0${range2}`, cached = SATISFIES_CACHE.get(key);
     if (cached !== void 0) return cached;
-    let r = String(range || "*").trim(), ok = !r || r === "*" || r === "latest";
+    let r = String(range2 || "*").trim(), ok = !r || r === "*" || r === "latest";
     if (!ok) {
       let v = parseVersion(version);
       v && (ok = r.split("||").some((part) => part.split(/\s+/).filter(Boolean).every((c) => satisfiesOne(v, c))));
@@ -220,10 +220,10 @@
     }
     return str;
   }
-  function idFrom(href, prefix) {
+  function idFrom(href, prefix2) {
     if (!href) return null;
-    let str = String(href), needle = ID_FROM_NEEDLES.get(prefix);
-    if (needle === void 0 && ID_FROM_WORD.test(prefix) && (needle = `/${prefix}/`, ID_FROM_NEEDLES.size < 64 && ID_FROM_NEEDLES.set(prefix, needle)), needle !== void 0) {
+    let str = String(href), needle = ID_FROM_NEEDLES.get(prefix2);
+    if (needle === void 0 && ID_FROM_WORD.test(prefix2) && (needle = `/${prefix2}/`, ID_FROM_NEEDLES.size < 64 && ID_FROM_NEEDLES.set(prefix2, needle)), needle !== void 0) {
       for (let pos = 0; (pos = str.indexOf(needle, pos)) !== -1; ) {
         let start = pos + needle.length, end = start, acc = 0;
         for (; end < str.length; ) {
@@ -236,12 +236,12 @@
       }
       return null;
     }
-    let re = ID_FROM_REGEXES.get(prefix);
-    re || (re = new RegExp(`/${prefix}/(\\d+)`), ID_FROM_REGEXES.size < 64 && ID_FROM_REGEXES.set(prefix, re));
+    let re = ID_FROM_REGEXES.get(prefix2);
+    re || (re = new RegExp(`/${prefix2}/(\\d+)`), ID_FROM_REGEXES.size < 64 && ID_FROM_REGEXES.set(prefix2, re));
     let m = str.match(re);
     return m ? Number(m[1]) : null;
   }
-  var uid = (prefix = "lsb") => `${prefix}-${UID_SALT}${(++uidSeq).toString(36)}`;
+  var uid = (prefix2 = "lsb") => `${prefix2}-${UID_SALT}${(++uidSeq).toString(36)}`;
   function throttle(fn, wait) {
     let last = 0, timer = null, pending = null;
     return function(...args) {
@@ -288,8 +288,8 @@
 
   // src/bus.js
   var isWildcard = (ev) => ev === "*" || ev.length >= 2 && ev.charCodeAt(ev.length - 1) === 42 && ev.charCodeAt(ev.length - 2) === 58, EventMeta = class {
-    constructor(event, source, prefix, seq, ts) {
-      this.event = event, this.source = source, this._p = prefix, this._s = seq, this._ts = ts, this._id = null;
+    constructor(event, source, prefix2, seq, ts) {
+      this.event = event, this.source = source, this._p = prefix2, this._s = seq, this._ts = ts, this._id = null;
     }
     get ts() {
       return this._ts || (this._ts = Date.now());
@@ -507,15 +507,15 @@
   }, ROUTES = {
     home: "/",
     homeSorted: (sort = "post", p = 1) => `/index.php?sort=${sort}${p > 1 ? `&p=${p}` : ""}`,
-    forum: (id, { sort, p } = {}) => `/forum/${id}${querySuffix([["sort", sort || null], ["p", p > 1 ? p : null]])}`,
-    topic: (id, p = 1) => `/topic/${id}${p > 1 ? `?p=${p}` : ""}`,
+    forum: (id2, { sort, p } = {}) => `/forum/${id2}${querySuffix([["sort", sort || null], ["p", p > 1 ? p : null]])}`,
+    topic: (id2, p = 1) => `/topic/${id2}${p > 1 ? `?p=${p}` : ""}`,
     topicReply: (topicId, postId) => {
       let topic = posInt(topicId), post = posInt(postId);
       if (!topic || !post) throw new Error("主题或回帖路由 ID 无效");
       return `/topic/${topic}?replyid=${post}`;
     },
-    user: (id, tab, p = 1) => {
-      let uid2 = posInt(id), page = posInt(p);
+    user: (id2, tab, p = 1) => {
+      let uid2 = posInt(id2), page = posInt(p);
       if (!uid2 || !page) throw new Error("用户路由 ID 或页码无效");
       if (tab != null && !USER_TABS.includes(String(tab))) throw new Error("用户路由 tab 无效");
       return `/user/${uid2}${querySuffix([["tab", tab], ["p", page > 1 ? page : null]])}`;
@@ -546,14 +546,14 @@
     resourceVoteRanking: "/resource_vote_ranking",
     footprint: "/unread_topic_notice_footprint",
     collections: "/topic_collections",
-    collection: (id) => `/topic_collection/${id}`,
+    collection: (id2) => `/topic_collection/${id2}`,
     nodes: (tab, p = 1) => {
       let page = posInt(p), key = tab === "everyone" ? "popular" : tab == null ? null : String(tab);
       if (!page || key != null && !NODE_TABS.includes(key)) throw new Error("节点目录 tab 或页码无效");
       return `/nodes${querySuffix([["tab", key], ["p", page > 1 ? page : null]])}`;
     },
-    node: (id, { sort, p = 1 } = {}) => {
-      let nodeId = posInt(id), page = posInt(p);
+    node: (id2, { sort, p = 1 } = {}) => {
+      let nodeId = posInt(id2), page = posInt(p);
       if (!nodeId || !page) throw new Error("节点路由 ID 或页码无效");
       if (sort != null && !NODE_SORTS.includes(String(sort))) throw new Error("节点路由排序无效");
       return `/node/${nodeId}${querySuffix([["sort", sort], ["p", page > 1 ? page : null]])}`;
@@ -572,8 +572,8 @@
     userModeration: "/user_moderation",
     donate: (topicId) => `/donate${topicId ? `?topic_id=${topicId}` : ""}`,
     donateFeed: "/donate_feed",
-    notify: (id) => `/notify/${id}`,
-    report: (id) => `/content_report/${id}`,
+    notify: (id2) => `/notify/${id2}`,
+    report: (id2) => `/content_report/${id2}`,
     post: {
       reply: "/reply_edit",
       topic: "/topic_edit",
@@ -705,23 +705,23 @@
     let ch1 = path.charCodeAt(1);
     if (ch1 === 116) {
       if (path.startsWith("/topic/")) {
-        let id = parseTrailingUint(path, 7);
-        if (id >= 0) return { type: "topic", id, page };
+        let id2 = parseTrailingUint(path, 7);
+        if (id2 >= 0) return { type: "topic", id: id2, page };
       } else if (path.startsWith("/topic_collection/")) {
-        let id = parseTrailingUint(path, 18);
-        if (id >= 0) return { type: "collection", id };
+        let id2 = parseTrailingUint(path, 18);
+        if (id2 >= 0) return { type: "collection", id: id2 };
       } else if (path === "/topic_collections")
         return { type: "collections", tab: qp("tab") || "mine" };
     } else if (ch1 === 102) {
       if (path.startsWith("/forum/")) {
-        let id = parseTrailingUint(path, 7);
-        if (id >= 0) return { type: "forum", id, page, sort: qp("sort") || "comment" };
+        let id2 = parseTrailingUint(path, 7);
+        if (id2 >= 0) return { type: "forum", id: id2, page, sort: qp("sort") || "comment" };
       } else if (path === "/forum_oauth_apps" && qp("view") === "directory")
         return { type: "app_directory" };
     } else if (ch1 === 117) {
       if (path.startsWith("/user/")) {
-        let id = parseTrailingUint(path, 6);
-        if (id >= 0) return { type: "user", id, tab: qp("tab") || "topics" };
+        let id2 = parseTrailingUint(path, 6);
+        if (id2 >= 0) return { type: "user", id: id2, tab: qp("tab") || "topics" };
       }
     } else if (ch1 === 110) {
       if (path === "/nodes") {
@@ -730,16 +730,16 @@
       }
       if (path.startsWith("/node/")) {
         if (path.charCodeAt(6) >= 49 && path.charCodeAt(6) <= 57) {
-          let id = parseTrailingUint(path, 6);
-          if (id > 0 && Number.isSafeInteger(id)) return { type: "node", id, sort: qp("sort") || "comment", page };
+          let id2 = parseTrailingUint(path, 6);
+          if (id2 > 0 && Number.isSafeInteger(id2)) return { type: "node", id: id2, sort: qp("sort") || "comment", page };
         }
       } else if (path.startsWith("/notify/")) {
-        let id = parseTrailingUint(path, 8);
-        if (id >= 0) return { type: "notify", id };
+        let id2 = parseTrailingUint(path, 8);
+        if (id2 >= 0) return { type: "notify", id: id2 };
       }
     } else if (ch1 === 99 && path.startsWith("/content_report/")) {
-      let id = parseTrailingUint(path, 16);
-      if (id >= 0) return { type: "report", id };
+      let id2 = parseTrailingUint(path, 16);
+      if (id2 >= 0) return { type: "report", id: id2 };
     }
     return { type: "unknown", path };
   }
@@ -824,13 +824,13 @@
     let out = /* @__PURE__ */ new Map(), addNavLink = (a) => {
       let href = a.getAttribute("href");
       if (!href || !href.startsWith("/forum/")) return;
-      let id = idFrom(href, "forum");
-      id && !out.has(id) && out.set(id, { id, name: text(a) });
+      let id2 = idFrom(href, "forum");
+      id2 && !out.has(id2) && out.set(id2, { id: id2, name: text(a) });
     }, addCountLink = (a) => {
       let href = a.getAttribute("href");
       if (!href || !href.startsWith("/forum/")) return;
-      let id = idFrom(href, "forum");
-      if (!id) return;
+      let id2 = idFrom(href, "forum");
+      if (!id2) return;
       let nameEl = null, countEl = null, stack = [a];
       for (; stack.length; ) {
         let parent = stack.pop();
@@ -839,12 +839,12 @@
           typeof cn == "string" && cn.length > 0 && cn.indexOf("forum-enhancements-") !== -1 && (!nameEl && (hasClassToken(cn, "forum-enhancements-left-name") || hasClassToken(cn, "forum-enhancements-sidebar-name") || hasClassToken(cn, "forum-enhancements-name")) && (nameEl = el), !countEl && (hasClassToken(cn, "forum-enhancements-left-count") || hasClassToken(cn, "forum-enhancements-sidebar-count") || hasClassToken(cn, "forum-enhancements-count")) && (countEl = el)), el.firstElementChild && stack.push(el);
         }
       }
-      let rec = out.get(id) || { id, name: nameEl ? text(nameEl) : text(a) };
+      let rec = out.get(id2) || { id: id2, name: nameEl ? text(nameEl) : text(a) };
       if (nameEl && (rec.name = text(nameEl)), countEl) {
         let n = num(text(countEl));
         Number.isFinite(n) && (rec.topics = n);
       }
-      out.set(id, rec);
+      out.set(id2, rec);
     };
     if (doc?.body && doc.body.nodeType === 1) {
       let scanContainer = (el, fn) => {
@@ -934,14 +934,14 @@
         if (d < 0 || d > 9) return 0;
         acc = acc * 10 + d;
       }
-      let id = len - 6 <= 15 ? acc : Number(href.slice(6));
-      return Number.isSafeInteger(id) && id > 0 ? id : 0;
+      let id2 = len - 6 <= 15 ? acc : Number(href.slice(6));
+      return Number.isSafeInteger(id2) && id2 > 0 ? id2 : 0;
     }
     try {
       let url = new URL(href, base);
       if (url.origin !== base.origin || url.search || url.hash) return 0;
-      let m = url.pathname.match(/^\/node\/([1-9]\d*)$/), id = m ? Number(m[1]) : 0;
-      return Number.isSafeInteger(id) && id > 0 ? id : 0;
+      let m = url.pathname.match(/^\/node\/([1-9]\d*)$/), id2 = m ? Number(m[1]) : 0;
+      return Number.isSafeInteger(id2) && id2 > 0 ? id2 : 0;
     } catch {
       return 0;
     }
@@ -956,10 +956,10 @@
     for (let i = 0; i < anchors.length; i++) {
       let anchor = anchors[i], href = anchor.getAttribute("href");
       if (!href) continue;
-      let id = parseNodeIdFromHref(href, base);
-      if (!id || nodes.has(id)) continue;
+      let id2 = parseNodeIdFromHref(href, base);
+      if (!id2 || nodes.has(id2)) continue;
       let name = anchor.firstElementChild ? collectTextSkipping(anchor, skipNodeTagDecor) : text(anchor);
-      name && nodes.set(id, { id, name, url: `/node/${id}` });
+      name && nodes.set(id2, { id: id2, name, url: `/node/${id2}` });
     }
     return [...nodes.values()];
   }
@@ -986,7 +986,7 @@
     if (!skipAncestorCheck) {
       for (let p = li.parentElement; p; p = p.parentElement) if (hasClassToken2(p.className, "node-node-list")) return null;
     }
-    let titleA = null, avatarAuthorA = null, metaAuthorA = null, forumA = null, stamp = null, replies = null, pinned = hasClassToken2(cn0, "topic-pinned"), badges = null, redEls = null, vcEls = null, nodeTagsEl = null, walk = (parent, inAvatar, inMeta, inForumMeta) => {
+    let titleA = null, avatarAuthorA = null, metaAuthorA = null, forumA = null, stamp2 = null, replies = null, pinned = hasClassToken2(cn0, "topic-pinned"), badges = null, redEls = null, vcEls = null, nodeTagsEl = null, walk = (parent, inAvatar, inMeta, inForumMeta) => {
       for (let el = parent.firstElementChild; el; el = el.nextElementSibling) {
         let tag = el.tagName;
         if (tag === "SVG" || tag === "svg" || tag === "IMG" || tag === "BR" || tag === "HR") continue;
@@ -997,8 +997,8 @@
             href && (href.startsWith("/user/") ? inAvatar && !avatarAuthorA ? avatarAuthorA = el : inMeta && !metaAuthorA && (metaAuthorA = el) : !forumA && (inForumMeta || inMeta) && href.startsWith("/forum/") && (forumA = el));
           }
         } else if (tag === "SPAN") {
-          if (!stamp && el.hasAttribute("data-performance-time"))
-            stamp = el;
+          if (!stamp2 && el.hasAttribute("data-performance-time"))
+            stamp2 = el;
           else if (inMeta) {
             let fc = el.firstChild;
             if (fc && fc.nodeType === 3 && !fc.nextSibling) {
@@ -1038,7 +1038,7 @@
       forumName: forumA ? text(forumA) : null,
       nodes: nodeTagsEl ? nodeAssociationsFromAnchors(nodeTagsEl.getElementsByTagName("a"), docBaseUrl(li)) : [],
       replies,
-      lastActiveTs: stamp ? num(stamp.getAttribute("data-performance-time")) : null,
+      lastActiveTs: stamp2 ? num(stamp2.getAttribute("data-performance-time")) : null,
       pinned,
       badges: badges || [],
       marks: { redPacket: redEls ? redPacketState(redEls) : null, virtualCard: vcEls ? virtualCardState(vcEls) : null },
@@ -1125,7 +1125,7 @@
       }
       ok && (postId = idStr.length - 5 <= 15 ? acc : Number(idStr.slice(5)));
     }
-    let rawFloor = li?.getAttribute ? li.getAttribute("data-floor") : li?.dataset?.floor, floor = rawFloor != null && rawFloor !== "" && Number.isSafeInteger(Number(rawFloor)) && Number(rawFloor) >= 0 ? Number(rawFloor) : null, authorTitleA = null, avatarAuthorA = null, stamp = null, likeBtn = null, likeCountEl = null, donateEl = null, floorEl = null, contentEl = null, groups = [], walk = (parent, inAvatar) => {
+    let rawFloor = li?.getAttribute ? li.getAttribute("data-floor") : li?.dataset?.floor, floor = rawFloor != null && rawFloor !== "" && Number.isSafeInteger(Number(rawFloor)) && Number(rawFloor) >= 0 ? Number(rawFloor) : null, authorTitleA = null, avatarAuthorA = null, stamp2 = null, likeBtn = null, likeCountEl = null, donateEl = null, floorEl = null, contentEl = null, groups = [], walk = (parent, inAvatar) => {
       for (let el = parent.firstElementChild; el; el = el.nextElementSibling) {
         let tag = el.tagName;
         if (tag === "SVG" || tag === "svg" || tag === "IMG" || tag === "BR" || tag === "HR") continue;
@@ -1135,7 +1135,7 @@
             let href = el.getAttribute("href");
             href && href.startsWith("/user/") && (avatarAuthorA = el);
           }
-        } else tag === "SPAN" && !stamp && el.hasAttribute("data-performance-time") && (stamp = el);
+        } else tag === "SPAN" && !stamp2 && el.hasAttribute("data-performance-time") && (stamp2 = el);
         if (!likeBtn && (tag === "BUTTON" || tag === "A" || tag === "SPAN" || tag === "DIV") && el.hasAttribute("data-like-coin-action") && (likeBtn = el), hasCls) {
           if (!contentEl && cn.indexOf("post-content") !== -1 && hasClassToken2(cn, "post-content")) {
             contentEl = el;
@@ -1167,7 +1167,7 @@
       authorId: authorA ? idFrom(authorA.getAttribute("href"), "user") : null,
       authorName,
       groups,
-      ts: stamp ? num(stamp.getAttribute("data-performance-time")) : null,
+      ts: stamp2 ? num(stamp2.getAttribute("data-performance-time")) : null,
       likes,
       liked: likeBtn ? likeBtn.getAttribute("data-like-coin-liked") === "1" : null,
       coined: likeBtn ? num(likeBtn.getAttribute("data-like-coin-coined")) : null,
@@ -1387,16 +1387,16 @@
     if (coins.length) return coins;
     let targets = /* @__PURE__ */ new Map();
     for (let btn of doc.querySelectorAll("[data-donate-btn], [data-donate-reaction]")) {
-      let replyRaw = btn.getAttribute("data-donate-reply-id") ?? btn.getAttribute("data-reply-id"), targetType = replyRaw != null && replyRaw !== "" ? "reply" : "topic", id = num(targetType === "reply" ? replyRaw : btn.getAttribute("data-donate-topic-id") ?? btn.getAttribute("data-topic-id")), countEl = btn.querySelector(".donate-reaction-count, .donate-topic-reaction-count, [data-donate-topic-like-count]") || btn, likedRaw = btn.getAttribute("data-liked"), coinedRaw = btn.getAttribute("data-coined"), row = {
+      let replyRaw = btn.getAttribute("data-donate-reply-id") ?? btn.getAttribute("data-reply-id"), targetType = replyRaw != null && replyRaw !== "" ? "reply" : "topic", id2 = num(targetType === "reply" ? replyRaw : btn.getAttribute("data-donate-topic-id") ?? btn.getAttribute("data-topic-id")), countEl = btn.querySelector(".donate-reaction-count, .donate-topic-reaction-count, [data-donate-topic-like-count]") || btn, likedRaw = btn.getAttribute("data-liked"), coinedRaw = btn.getAttribute("data-coined"), row = {
         type: "donate",
         targetType,
-        id,
+        id: id2,
         tiers: [],
         liked: likedRaw === "1" ? !0 : likedRaw === "0" ? !1 : btn.classList.contains("active") ? !0 : null,
         coined: coinedRaw === "1" ? !0 : coinedRaw === "0" ? !1 : null,
         count: num(text(countEl)),
         el: btn
-      }, key = `${targetType}:${id}`, prev = targets.get(key);
+      }, key = `${targetType}:${id2}`, prev = targets.get(key);
       prev ? (row.liked != null && (prev.liked = row.liked), row.coined != null && (prev.coined = row.coined), Number.isFinite(row.count) && (!Number.isFinite(prev.count) || row.count > prev.count) && (prev.count = row.count)) : targets.set(key, row);
     }
     return [...targets.values()];
@@ -1483,8 +1483,8 @@
       if (this._gmListeners.has(key)) return !0;
       if (typeof GM_addValueChangeListener != "function") return !1;
       try {
-        let id = GM_addValueChangeListener(key, () => this._mem.delete(key));
-        return !Number.isInteger(id) || id < 0 ? !1 : (this._gmListeners.set(key, id), !0);
+        let id2 = GM_addValueChangeListener(key, () => this._mem.delete(key));
+        return !Number.isInteger(id2) || id2 < 0 ? !1 : (this._gmListeners.set(key, id2), !0);
       } catch {
         return !1;
       }
@@ -1560,6 +1560,14 @@
         localStorage.removeItem(key);
       } catch {
       }
+    }
+    // Migration needs write errors and must not trust the ordinary read/write cache.
+    writePersisted(key, value) {
+      if (this._mem.delete(key), gmAvailable())
+        if (value !== void 0) GM_setValue(key, value);
+        else if (typeof GM_deleteValue == "function") GM_deleteValue(key);
+        else throw new Error("GM_deleteValue unavailable");
+      else value === void 0 ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value));
     }
     keys() {
       if (gmAvailable() && typeof GM_listValues == "function") return GM_listValues();
@@ -1650,7 +1658,8 @@
     saveConfig(patch) {
       return this.update("__config", (cur) => ({ ...cur || {}, ...patch }), {});
     }
-  }, makeStore = (ns) => new Store(ns), coreStore = new Store("__core"), RAW_PREFIX = PREFIX, rawKeys = () => backend.keys().filter((k) => k.startsWith(PREFIX)), rawGet = (k) => backend.get(k, void 0), rawSet = (k, v) => backend.set(k, v);
+  }, makeStore = (ns) => new Store(ns), coreStore = new Store("__core"), RAW_PREFIX = PREFIX, rawKeys = () => backend.keys().filter((k) => k.startsWith(PREFIX)), rawGet = (k) => backend.get(k, void 0);
+  var rawMigrationRead = (k) => backend.getPersisted(k, void 0), rawMigrationWrite = (k, v) => backend.writePersisted(k, v), rawMigrationCanDelete = () => !gmAvailable() || typeof GM_deleteValue == "function";
 
   // src/site/native-list.js
   var documents = /* @__PURE__ */ new WeakMap(), ownedDocuments = /* @__PURE__ */ new WeakSet(), CONFIG_NAMES = ["__sbInfiniteScrollConfig", "__infiniteScrollConfig"], defaultWin = () => typeof unsafeWindow < "u" ? unsafeWindow : globalThis.window;
@@ -1812,8 +1821,8 @@
     }
     _inflightKey(url, signal) {
       if (!signal || typeof signal != "object" && typeof signal != "function") return `GET ${url}`;
-      let id = this._signalIds.get(signal);
-      return id || (id = this._nextSignalId++, this._signalIds.set(signal, id)), `GET ${url} signal:${id}`;
+      let id2 = this._signalIds.get(signal);
+      return id2 || (id2 = this._nextSignalId++, this._signalIds.set(signal, id2)), `GET ${url} signal:${id2}`;
     }
     _sameOrigin(url) {
       try {
@@ -1996,10 +2005,10 @@
       if (target.origin !== this.origin || !/^\/(?:index\.php|search)(?:\?|$)/.test(targetPath)) throw new Error("搜索接口返回了站外或未知 redirect");
       return { url: targetPath, doc: await this.doc(targetPath, opts) };
     }
-    async form(path, fields = {}, opts = {}) {
-      let fd = fields instanceof FormData ? fields : new FormData();
-      if (!(fields instanceof FormData))
-        for (let [k, v] of Object.entries(fields)) v != null && fd.append(k, v);
+    async form(path, fields2 = {}, opts = {}) {
+      let fd = fields2 instanceof FormData ? fields2 : new FormData();
+      if (!(fields2 instanceof FormData))
+        for (let [k, v] of Object.entries(fields2)) v != null && fd.append(k, v);
       if (!fd.has("_csrf")) {
         let token = this.csrf();
         if (!token) throw new Error("缺少 _csrf：当前页面未登录或未渲染表单");
@@ -2011,24 +2020,24 @@
     constructor(net) {
       this.net = net;
     }
-    async _write(path, fields) {
-      let p = classifyWriteResponse(await this.net.form(path, fields), { actionPath: path });
+    async _write(path, fields2) {
+      let p = classifyWriteResponse(await this.net.form(path, fields2), { actionPath: path });
       return { ok: p.outcome === "success", outcome: p.outcome, status: p.status, ...p.message ? { message: p.message } : {}, ...p.redirect ? { redirect: p.redirect } : {} };
     }
     async reply(topicId, body, extra = {}) {
       if (!body || !String(body).trim()) throw new Error("回复内容不能为空");
       return this._write(ROUTES.post.reply, { topic_id: topicId, body, ...extra });
     }
-    async topic(forumId, title, body, extra = {}) {
-      if (!title || !String(title).trim()) throw new Error("主题标题不能为空");
+    async topic(forumId, title2, body, extra = {}) {
+      if (!title2 || !String(title2).trim()) throw new Error("主题标题不能为空");
       if (!body || !String(body).trim()) throw new Error("主题内容不能为空");
-      return this._write(ROUTES.post.topic, { forum_id: forumId, title, body, ...extra });
+      return this._write(ROUTES.post.topic, { forum_id: forumId, title: title2, body, ...extra });
     }
     toggleFavorite(topicId) {
       return this._write(ROUTES.post.favorite, { topic_id: topicId });
     }
-    likeCoin({ type = "reply", id, coin = 0 }) {
-      return this._write(ROUTES.post.likeCoin, { like_coin_type: type, like_coin_id: id, ...coin ? { coin } : {} });
+    likeCoin({ type = "reply", id: id2, coin = 0 }) {
+      return this._write(ROUTES.post.likeCoin, { like_coin_type: type, like_coin_id: id2, ...coin ? { coin } : {} });
     }
     async preview(body) {
       return (await this.net.form(ROUTES.post.preview, { body })).text;
@@ -2095,7 +2104,7 @@
     let input = manifest?.permissions ?? manifest?.capabilities ?? [], values = Array.isArray(input) ? input : [];
     return Object.freeze([...new Set(values.map((v) => String(v)).filter((v) => KNOWN.has(v)))]);
   }
-  var capabilityError = (code, fields, message) => Object.assign(new Error(message || code), { code }, fields || {}), safePurpose = (purpose) => String(purpose || "未说明用途").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120);
+  var capabilityError = (code, fields2, message) => Object.assign(new Error(message || code), { code }, fields2 || {}), safePurpose = (purpose) => String(purpose || "未说明用途").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120);
   function createCapabilityContext(manifest = {}, services = {}) {
     let parent = services.parent || null, owner = String(manifest.id || services.owner || "anonymous"), capabilities = normalizeCapabilities(manifest), capabilitySet = new Set(capabilities), controller = new AbortController(), disposed = !1, parentStop = null, disposers = [], parentSignal = services.signal || parent?.signal;
     parentSignal && (parentStop = () => controller.abort(), parentSignal.aborted ? controller.abort() : parentSignal.addEventListener("abort", parentStop, { once: !0 }));
@@ -2158,8 +2167,8 @@
 
   // src/runtime/request-broker.js
   var METHODS = /* @__PURE__ */ new Set(["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]), IDEMPOTENT = /* @__PURE__ */ new Set(["GET", "HEAD", "OPTIONS"]);
-  function errorWith(code, message, fields = {}) {
-    let error = Object.assign(new Error(message || code), { code }, fields);
+  function errorWith(code, message, fields2 = {}) {
+    let error = Object.assign(new Error(message || code), { code }, fields2);
     return code === "request.aborted" && (error.name = "AbortError"), error;
   }
   function nowOrigin(value) {
@@ -2521,12 +2530,12 @@
       return cut(value, low);
     }
     if (!value || typeof value != "object") return "[truncated]";
-    let result = Array.isArray(value) ? [] : {}, used = 2, keys = Object.keys(value), count = 0;
+    let result = Array.isArray(value) ? [] : {}, used = 2, keys = Object.keys(value), count2 = 0;
     for (let i = 0; i < keys.length; i++) {
-      let key = keys[i], overhead = (count ? 1 : 0) + (Array.isArray(value) ? 0 : serializedBytes(key) + 1);
+      let key = keys[i], overhead = (count2 ? 1 : 0) + (Array.isArray(value) ? 0 : serializedBytes(key) + 1);
       if (limit - used - overhead < 16) break;
       let part = fit(value[key], limit - used - overhead);
-      Object.defineProperty(result, key, { value: part, enumerable: !0, configurable: !0, writable: !0 }), used += overhead + serializedBytes(part), count++;
+      Object.defineProperty(result, key, { value: part, enumerable: !0, configurable: !0, writable: !0 }), used += overhead + serializedBytes(part), count2++;
     }
     return result;
   }
@@ -2631,13 +2640,13 @@
   }
 
   // src/runtime/action-broker.js
-  var actionError = (code, message, fields = {}) => Object.assign(new Error(message || code), { code }, fields), contextOf = (owner) => owner?.require ? owner : owner?.context?.require ? owner.context : null, randomPart = () => {
+  var actionError = (code, message, fields2 = {}) => Object.assign(new Error(message || code), { code }, fields2), contextOf = (owner) => owner?.require ? owner : owner?.context?.require ? owner.context : null, randomPart = () => {
     try {
       return crypto.randomUUID();
     } catch {
       return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     }
-  }, getAction = (actions, id) => actions instanceof Map ? actions.get(id) : actions && typeof actions == "object" ? actions[id] : null;
+  }, getAction = (actions, id2) => actions instanceof Map ? actions.get(id2) : actions && typeof actions == "object" ? actions[id2] : null;
   function assertSerializable(value, seen = /* @__PURE__ */ new WeakSet()) {
     if (!(value == null || typeof value == "string" || typeof value == "number" || typeof value == "boolean")) {
       if (typeof value == "bigint" || typeof value == "function" || typeof value == "symbol" || value instanceof WeakMap || value instanceof WeakSet)
@@ -2698,12 +2707,12 @@
       this.maxRecords = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 256, this.targetAllowlist = targetAllowlist, this._counter = 0, this._pending = /* @__PURE__ */ new Map(), this._confirmed = /* @__PURE__ */ new WeakMap(), this._idempotency = /* @__PURE__ */ new Map();
     }
     register(actionId, provider) {
-      let id = String(actionId || "");
-      if (!id || !provider || typeof provider.execute != "function") throw actionError("action.invalid-provider", "动作提供方无效");
+      let id2 = String(actionId || "");
+      if (!id2 || !provider || typeof provider.execute != "function") throw actionError("action.invalid-provider", "动作提供方无效");
       if (!(this.actions instanceof Map)) throw actionError("action.registry-immutable", "当前动作目录不可注册");
-      if (this.actions.has(id)) throw actionError("action.duplicate", "动作已注册");
-      return this.actions.set(id, provider), () => {
-        this.actions.get(id) === provider && this.actions.delete(id);
+      if (this.actions.has(id2)) throw actionError("action.duplicate", "动作已注册");
+      return this.actions.set(id2, provider), () => {
+        this.actions.get(id2) === provider && this.actions.delete(id2);
       };
     }
     _emit(event) {
@@ -2712,8 +2721,8 @@
       } catch {
       }
     }
-    _retireRecord(record) {
-      record && (this._pending.delete(record.nonce), this._idempotency.delete(record.idempotencyKey), record.owner = record.provider = record.targetScope = record.args = null);
+    _retireRecord(record2) {
+      record2 && (this._pending.delete(record2.nonce), this._idempotency.delete(record2.idempotencyKey), record2.owner = record2.provider = record2.targetScope = record2.args = null);
     }
     _pruneRecords(now = this.clock()) {
       for (let r of this._idempotency.values()) now >= r.expiresAt && this._retireRecord(r);
@@ -2722,26 +2731,26 @@
     _getRecord(item) {
       return !item || typeof item != "object" ? null : item.__actionBroker === this ? item : this._pending.get(item.nonce) || this._idempotency.get(item.idempotencyKey) || null;
     }
-    _routeCheck(record, phase) {
-      if (String(routeFingerprint(snapshotValue(this.snapshot)) ?? "") !== String(record.routeFingerprint ?? ""))
+    _routeCheck(record2, phase) {
+      if (String(routeFingerprint(snapshotValue(this.snapshot)) ?? "") !== String(record2.routeFingerprint ?? ""))
         throw actionError("action.route-mismatch", `动作在 ${phase} 阶段离开了原路由`);
     }
-    _targetCheck(record) {
-      if (!targetAllowed(record.provider, record.targetScope, this.targetAllowlist)) throw actionError("action.target-denied", "动作目标不在本地允许范围");
+    _targetCheck(record2) {
+      if (!targetAllowed(record2.provider, record2.targetScope, this.targetAllowlist)) throw actionError("action.target-denied", "动作目标不在本地允许范围");
     }
     prepare({ owner, actionId, summary = "", targetScope = null, routeFingerprint: requestedRoute, args = {}, schema } = {}) {
       this._pruneRecords();
-      let id = String(actionId || ""), provider = getAction(this.actions, id);
+      let id2 = String(actionId || ""), provider = getAction(this.actions, id2);
       if (!provider || typeof provider.execute != "function") throw actionError("action.unknown", "动作不存在");
       if (assertSerializable(args), !validateSchema(schema || provider.schema, args)) throw actionError("action.schema-invalid", "动作参数不符合 schema");
       let currentRoute = routeFingerprint(snapshotValue(this.snapshot));
       if (requestedRoute != null && String(requestedRoute) !== String(currentRoute ?? "")) throw actionError("action.route-mismatch", "动作目标已离开原路由");
       if (!targetAllowed(provider, targetScope, this.targetAllowlist)) throw actionError("action.target-denied", "动作目标不在本地允许范围");
-      let createdAt = this.clock(), nonce = `scope-${++this._counter}-${randomPart()}`, idempotencyKey = `action-${id}-${this._counter}-${randomPart()}`, record = {
+      let createdAt = this.clock(), nonce = `scope-${++this._counter}-${randomPart()}`, idempotencyKey = `action-${id2}-${this._counter}-${randomPart()}`, record2 = {
         __actionBroker: this,
         owner,
         provider,
-        actionId: id,
+        actionId: id2,
         summary: String(summary || "").slice(0, 240),
         targetScope: clone(targetScope),
         routeFingerprint: currentRoute,
@@ -2754,84 +2763,84 @@
         confirmed: !1,
         executed: !1
       };
-      return this._pending.set(nonce, record), this._idempotency.set(idempotencyKey, record), this._pruneRecords(createdAt), Object.freeze({
-        actionId: id,
-        summary: record.summary,
-        targetScope: clone(record.targetScope),
-        routeFingerprint: record.routeFingerprint,
-        args: clone(record.args),
+      return this._pending.set(nonce, record2), this._idempotency.set(idempotencyKey, record2), this._pruneRecords(createdAt), Object.freeze({
+        actionId: id2,
+        summary: record2.summary,
+        targetScope: clone(record2.targetScope),
+        routeFingerprint: record2.routeFingerprint,
+        args: clone(record2.args),
         nonce,
         idempotencyKey,
         createdAt,
-        expiresAt: record.expiresAt
+        expiresAt: record2.expiresAt
       });
     }
     async confirm(pending, { nonce, userConfirmed = !1 } = {}) {
-      let record = this._pending.get(pending?.nonce);
-      if (!record || record !== this._getRecord(pending)) throw actionError("action.pending-invalid", "动作 scope 无效");
-      if (record.nonceUsed) throw actionError("action.nonce-used", "动作确认 nonce 已使用");
-      if (String(nonce || "") !== record.nonce) throw actionError("action.nonce-invalid", "动作确认 nonce 无效");
-      if (this.clock() > record.expiresAt)
-        throw record.nonceUsed = !0, this._retireRecord(record), actionError("action.scope-expired", "动作确认 scope 已过期");
+      let record2 = this._pending.get(pending?.nonce);
+      if (!record2 || record2 !== this._getRecord(pending)) throw actionError("action.pending-invalid", "动作 scope 无效");
+      if (record2.nonceUsed) throw actionError("action.nonce-used", "动作确认 nonce 已使用");
+      if (String(nonce || "") !== record2.nonce) throw actionError("action.nonce-invalid", "动作确认 nonce 无效");
+      if (this.clock() > record2.expiresAt)
+        throw record2.nonceUsed = !0, this._retireRecord(record2), actionError("action.scope-expired", "动作确认 scope 已过期");
       if (!userConfirmed) throw actionError("action.confirmation-required", "动作需要用户明确确认");
-      let context = contextOf(record.owner);
+      let context = contextOf(record2.owner);
       if (!context) throw actionError("capability.denied", "动作没有能力上下文", { capability: "write" });
-      context.require("write", `确认动作 ${record.actionId}`), this._routeCheck(record, "confirm"), this._targetCheck(record), record.nonceUsed = record.confirmed = !0;
+      context.require("write", `确认动作 ${record2.actionId}`), this._routeCheck(record2, "confirm"), this._targetCheck(record2), record2.nonceUsed = record2.confirmed = !0;
       let confirmedAt = this.clock();
-      record.expiresAt = confirmedAt + this.scopeTtlMs;
+      record2.expiresAt = confirmedAt + this.scopeTtlMs;
       let confirmed = Object.freeze({
-        actionId: record.actionId,
-        summary: record.summary,
-        targetScope: clone(record.targetScope),
-        routeFingerprint: record.routeFingerprint,
-        args: clone(record.args),
-        nonce: record.nonce,
-        idempotencyKey: record.idempotencyKey,
+        actionId: record2.actionId,
+        summary: record2.summary,
+        targetScope: clone(record2.targetScope),
+        routeFingerprint: record2.routeFingerprint,
+        args: clone(record2.args),
+        nonce: record2.nonce,
+        idempotencyKey: record2.idempotencyKey,
         confirmedAt
       });
-      return this._confirmed.set(confirmed, record), this._emit({ kind: "confirm", owner: context.owner, actionId: record.actionId, idempotencyKey: record.idempotencyKey }), confirmed;
+      return this._confirmed.set(confirmed, record2), this._emit({ kind: "confirm", owner: context.owner, actionId: record2.actionId, idempotencyKey: record2.idempotencyKey }), confirmed;
     }
     async execute(confirmed) {
-      let record = this._confirmed.get(confirmed) || this._getRecord(confirmed);
-      if (!record || !record.confirmed) throw actionError("action.confirmation-required", "动作尚未确认");
-      if (record.executed) throw actionError("action.duplicate", "动作幂等键已执行");
-      if (this.clock() > record.expiresAt)
-        throw this._retireRecord(record), actionError("action.scope-expired", "动作执行 scope 已过期");
-      if (this._idempotency.get(record.idempotencyKey) !== record) throw actionError("action.pending-invalid", "动作 scope 已失效");
-      let context = contextOf(record.owner);
+      let record2 = this._confirmed.get(confirmed) || this._getRecord(confirmed);
+      if (!record2 || !record2.confirmed) throw actionError("action.confirmation-required", "动作尚未确认");
+      if (record2.executed) throw actionError("action.duplicate", "动作幂等键已执行");
+      if (this.clock() > record2.expiresAt)
+        throw this._retireRecord(record2), actionError("action.scope-expired", "动作执行 scope 已过期");
+      if (this._idempotency.get(record2.idempotencyKey) !== record2) throw actionError("action.pending-invalid", "动作 scope 已失效");
+      let context = contextOf(record2.owner);
       if (!context) throw actionError("capability.denied", "动作没有能力上下文", { capability: "write" });
-      context.require("write", `执行动作 ${record.actionId}`), this._routeCheck(record, "execute"), this._targetCheck(record), record.executed = !0;
-      let meta = { actionId: record.actionId, idempotencyKey: record.idempotencyKey, targetScope: clone(record.targetScope), routeFingerprint: record.routeFingerprint, owner: context.owner, request: this.request, signal: context.signal }, result, thrown = null;
+      context.require("write", `执行动作 ${record2.actionId}`), this._routeCheck(record2, "execute"), this._targetCheck(record2), record2.executed = !0;
+      let meta = { actionId: record2.actionId, idempotencyKey: record2.idempotencyKey, targetScope: clone(record2.targetScope), routeFingerprint: record2.routeFingerprint, owner: context.owner, request: this.request, signal: context.signal }, result, thrown = null;
       try {
-        result = await record.provider.execute(clone(record.args), meta);
+        result = await record2.provider.execute(clone(record2.args), meta);
       } catch (error) {
         thrown = error;
       }
       let kind = thrown ? /network|timeout|abort|unknown|fetch/i.test(String(thrown.code || "")) ? "unknown" : "failure" : classifyExecution(result), rawStatus = Number(result?.status), receipt = Object.freeze({
-        actionId: record.actionId,
-        idempotencyKey: record.idempotencyKey,
+        actionId: record2.actionId,
+        idempotencyKey: record2.idempotencyKey,
         owner: context.owner,
-        targetScope: sanitizeDiagnostic(record.targetScope),
-        routeFingerprint: record.routeFingerprint,
+        targetScope: sanitizeDiagnostic(record2.targetScope),
+        routeFingerprint: record2.routeFingerprint,
         status: Number.isFinite(rawStatus) ? rawStatus : 0,
         kind,
         at: this.clock()
       });
-      return this._emit({ kind: "execute", owner: context.owner, actionId: record.actionId, idempotencyKey: record.idempotencyKey, outcome: kind }), this._pending.delete(record.nonce), record.args = null, record.expiresAt = this.clock() + this.scopeTtlMs, { kind, receipt };
+      return this._emit({ kind: "execute", owner: context.owner, actionId: record2.actionId, idempotencyKey: record2.idempotencyKey, outcome: kind }), this._pending.delete(record2.nonce), record2.args = null, record2.expiresAt = this.clock() + this.scopeTtlMs, { kind, receipt };
     }
     async check(receipt) {
       this._pruneRecords();
-      let record = this._idempotency.get(receipt?.idempotencyKey);
-      if (!record || record.idempotencyKey !== receipt.idempotencyKey || !record.executed) throw actionError("action.receipt-invalid", "动作回执无效");
-      let context = contextOf(record.owner);
+      let record2 = this._idempotency.get(receipt?.idempotencyKey);
+      if (!record2 || record2.idempotencyKey !== receipt.idempotencyKey || !record2.executed) throw actionError("action.receipt-invalid", "动作回执无效");
+      let context = contextOf(record2.owner);
       if (!context) throw actionError("capability.denied", "动作没有能力上下文", { capability: "read" });
-      if (context.require("read", `只读检查动作 ${record.actionId}`), typeof record.provider.check != "function") throw actionError("action.check-unavailable", "动作没有只读结果检查器");
+      if (context.require("read", `只读检查动作 ${record2.actionId}`), typeof record2.provider.check != "function") throw actionError("action.check-unavailable", "动作没有只读结果检查器");
       let result;
       try {
-        result = await record.provider.check({ ...receipt }, {
-          actionId: record.actionId,
-          targetScope: clone(record.targetScope),
-          routeFingerprint: record.routeFingerprint,
+        result = await record2.provider.check({ ...receipt }, {
+          actionId: record2.actionId,
+          targetScope: clone(record2.targetScope),
+          routeFingerprint: record2.routeFingerprint,
           owner: context.owner,
           request: this.request,
           signal: context.signal,
@@ -2841,7 +2850,7 @@
         result = { kind: "unknown" };
       }
       let kind = classifyCheck(result);
-      return this._emit({ kind: "check", owner: context.owner, actionId: record.actionId, idempotencyKey: record.idempotencyKey, outcome: kind }), kind !== "unknown" && this._retireRecord(record), { kind };
+      return this._emit({ kind: "check", owner: context.owner, actionId: record2.actionId, idempotencyKey: record2.idempotencyKey, outcome: kind }), kind !== "unknown" && this._retireRecord(record2), { kind };
     }
     async legacy(owner, actionId, execute) {
       let context = contextOf(owner);
@@ -2933,11 +2942,11 @@
     }, { passive: !1 });
   }
   var UI = class {
-    constructor({ title = "LINUX.SB · 氢", version = "", onError } = {}) {
-      this.title = title, this.version = version, this._onError = typeof onError == "function" ? onError : null, this._tabs = [], this._tabsById = /* @__PURE__ */ new Map(), this._tabsVersion = 0, this._shellAsideViews = [], this._shellAsideController = null, this._shellWindows = [], this._shellWindowController = null, this._shellScrollRootController = null, this._panel = this._active = this._renderDisposer = this._renderOwner = this._toastHost = this._launcher = null, this._renderTransition = 0, this._closingPanel = this._styleDone = !1, this._postOpsCache = /* @__PURE__ */ new WeakMap(), this._postHostCache = /* @__PURE__ */ new WeakMap();
+    constructor({ title: title2 = "LINUX.SB · 氢", version = "", onError } = {}) {
+      this.title = title2, this.version = version, this._onError = typeof onError == "function" ? onError : null, this._tabs = [], this._tabsById = /* @__PURE__ */ new Map(), this._tabsVersion = 0, this._shellAsideViews = [], this._shellAsideController = null, this._shellWindows = [], this._shellWindowController = null, this._shellScrollRootController = null, this._panel = this._active = this._renderDisposer = this._renderOwner = this._toastHost = this._launcher = null, this._renderTransition = 0, this._closingPanel = this._styleDone = !1, this._postOpsCache = /* @__PURE__ */ new WeakMap(), this._postHostCache = /* @__PURE__ */ new WeakMap();
     }
-    injectStyle(css, id) {
-      let key = id || uid("lsb-style");
+    injectStyle(css, id2) {
+      let key = id2 || uid("lsb-style");
       if (document.getElementById(key)) return;
       let el = document.createElement("style");
       el.id = key, el.textContent = css, document.head.appendChild(el);
@@ -2945,12 +2954,12 @@
     ensureBase() {
       this._styleDone || (this.injectStyle(CSS, "lsb-base-style"), this._styleDone = !0);
     }
-    toast(message, { type = "info", title = "", timeout = 2600 } = {}) {
+    toast(message, { type = "info", title: title2 = "", timeout = 2600 } = {}) {
       this.ensureBase(), this._toastHost || (this._toastHost = document.createElement("div"), this._toastHost.className = "lsb-toast-host", document.body.appendChild(this._toastHost));
       let el = document.createElement("div");
-      if (el.className = `lsb-toast${type === "error" ? " is-err" : type === "success" ? " is-ok" : ""}`, title) {
+      if (el.className = `lsb-toast${type === "error" ? " is-err" : type === "success" ? " is-ok" : ""}`, title2) {
         let titleEl = document.createElement("div");
-        titleEl.className = "lsb-toast-title", titleEl.textContent = title, el.appendChild(titleEl);
+        titleEl.className = "lsb-toast-title", titleEl.textContent = title2, el.appendChild(titleEl);
       }
       let bodyEl = document.createElement("div");
       bodyEl.textContent = message, el.appendChild(bodyEl), this._toastHost.appendChild(el), requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("is-in")));
@@ -2959,13 +2968,13 @@
       };
       return timeout && setTimeout(close, timeout), el.addEventListener("click", close), close;
     }
-    confirm(message, { title = "确认" } = {}) {
+    confirm(message, { title: title2 = "确认" } = {}) {
       return new Promise((resolve) => {
         this.ensureBase();
         let mask = document.createElement("div");
         mask.className = "lsb-mask";
         let box = document.createElement("div");
-        box.className = "lsb-panel", box.style.width = "min(400px,92vw)", box.innerHTML = `<div class="lsb-panel-head"><strong>${esc(title)}</strong></div><div class="lsb-view">${esc(message)}</div><div class="lsb-actions"><button class="lsb-btn" data-no>取消</button><button class="lsb-btn is-primary" data-yes>确定</button></div>`;
+        box.className = "lsb-panel", box.style.width = "min(400px,92vw)", box.innerHTML = `<div class="lsb-panel-head"><strong>${esc(title2)}</strong></div><div class="lsb-view">${esc(message)}</div><div class="lsb-actions"><button class="lsb-btn" data-no>取消</button><button class="lsb-btn is-primary" data-yes>确定</button></div>`;
         let done = (v) => {
           mask.remove(), box.remove(), resolve(v);
         };
@@ -2980,8 +2989,8 @@
       }
       list.splice(lo, 0, item);
     }
-    registerTab({ id, name, order: order2 = 100, render, owner = "core" }) {
-      let tid = id || uid("tab"), tab = this._tabsById.get(tid);
+    registerTab({ id: id2, name, order: order2 = 100, render, owner = "core" }) {
+      let tid = id2 || uid("tab"), tab = this._tabsById.get(tid);
       if (tab) {
         let orderChanged = tab.order !== order2 || tab.name !== name;
         if (Object.assign(tab, { name, order: order2, render, owner }), orderChanged) {
@@ -3000,18 +3009,18 @@
     panelCatalog() {
       return this._tabs.map((tab) => ({ id: String(tab.id), label: String(tab.name || tab.id) }));
     }
-    registerShellAsideView({ id, label, order: order2 = 100, visible, render, windowId = "site" }) {
-      if (!id || typeof render != "function") throw new Error("侧栏视图需要 id/render");
-      let record = {
-        id: String(id),
-        label: String(label || id),
+    registerShellAsideView({ id: id2, label, order: order2 = 100, visible, render, windowId = "site" }) {
+      if (!id2 || typeof render != "function") throw new Error("侧栏视图需要 id/render");
+      let record2 = {
+        id: String(id2),
+        label: String(label || id2),
         order: Number.isFinite(Number(order2)) ? Number(order2) : 100,
         visible: typeof visible == "function" ? visible : () => !0,
         render,
         windowId: String(windowId || "site")
-      }, oldIdx = this._shellAsideViews.findIndex((item) => item.id === record.id);
-      return oldIdx !== -1 && this._shellAsideViews.splice(oldIdx, 1), this._insertSorted(this._shellAsideViews, record, "label"), () => {
-        this._shellAsideViews = this._shellAsideViews.filter((item) => item !== record);
+      }, oldIdx = this._shellAsideViews.findIndex((item) => item.id === record2.id);
+      return oldIdx !== -1 && this._shellAsideViews.splice(oldIdx, 1), this._insertSorted(this._shellAsideViews, record2, "label"), () => {
+        this._shellAsideViews = this._shellAsideViews.filter((item) => item !== record2);
       };
     }
     shellAsideViews(context = {}) {
@@ -3029,21 +3038,21 @@
         this._shellAsideController === fn && (this._shellAsideController = null);
       };
     }
-    shellAsideSelect(id) {
-      let wanted = String(id || ""), next = wanted === "site" || this._shellAsideViews.some((v) => v.id === wanted) ? wanted : "site";
+    shellAsideSelect(id2) {
+      let wanted = String(id2 || ""), next = wanted === "site" || this._shellAsideViews.some((v) => v.id === wanted) ? wanted : "site";
       if (typeof this._shellAsideController != "function") return next;
       try {
-        let selected = this._shellAsideController(next);
-        return selected === "site" || this._shellAsideViews.some((v) => v.id === selected) ? String(selected) : next;
+        let selected2 = this._shellAsideController(next);
+        return selected2 === "site" || this._shellAsideViews.some((v) => v.id === selected2) ? String(selected2) : next;
       } catch {
         return next;
       }
     }
-    registerShellWindow({ id, label, order: order2 = 100, visible, render, host, defaultRect, windowId } = {}) {
-      let wid = String(id || "");
+    registerShellWindow({ id: id2, label, order: order2 = 100, visible, render, host, defaultRect, windowId } = {}) {
+      let wid = String(id2 || "");
       if (!/^[a-z][a-z0-9-]{0,63}$/.test(wid)) throw new Error("氢壳窗口需要有效 id");
       if (typeof render != "function" && !host) throw new Error("氢壳窗口需要 render 或 host");
-      let record = {
+      let record2 = {
         id: wid,
         label: String(label || wid),
         order: Number.isFinite(Number(order2)) ? Number(order2) : 100,
@@ -3054,8 +3063,8 @@
         windowId: String(windowId || wid)
       }, oldIdx = this._shellWindows.findIndex((item) => item.id === wid);
       if (oldIdx !== -1 && this._shellWindows.splice(oldIdx, 1), oldIdx === -1 && this._shellWindows.length >= MAX_SHELL_WINDOWS) throw new Error("氢壳窗口数量超过上限");
-      return this._insertSorted(this._shellWindows, record, "label"), () => {
-        this._shellWindows = this._shellWindows.filter((item) => item !== record);
+      return this._insertSorted(this._shellWindows, record2, "label"), () => {
+        this._shellWindows = this._shellWindows.filter((item) => item !== record2);
       };
     }
     shellWindows(context = {}) {
@@ -3081,15 +3090,15 @@
         return null;
       }
     }
-    shellWindowFocus(id) {
-      let r = this._shellWindowCall("focus", String(id || ""));
+    shellWindowFocus(id2) {
+      let r = this._shellWindowCall("focus", String(id2 || ""));
       return r == null ? "" : String(r);
     }
     shellWindowArrange() {
       return this._shellWindowCall("arrange");
     }
-    shellWindowReset(id) {
-      return this._shellWindowCall("reset", id == null ? "" : String(id));
+    shellWindowReset(id2) {
+      return this._shellWindowCall("reset", id2 == null ? "" : String(id2));
     }
     shellWindowLayout() {
       return this._shellWindowCall("layout");
@@ -3116,25 +3125,25 @@
       let btn = document.createElement("button");
       btn.className = "lsb-launcher", btn.type = "button", btn.title = this.title, btn.textContent = "H", btn.onclick = () => this.openPanel(), document.body.appendChild(btn), this._launcher = btn;
     }
-    menuCommand(title, fn) {
+    menuCommand(title2, fn) {
       let reg = typeof GM_registerMenuCommand == "function" && GM_registerMenuCommand || typeof globalThis.GM_registerMenuCommand == "function" && globalThis.GM_registerMenuCommand;
       if (typeof reg != "function") return () => {
       };
-      let id = reg(String(title), fn);
+      let id2 = reg(String(title2), fn);
       return () => {
         let unreg = typeof GM_unregisterMenuCommand == "function" && GM_unregisterMenuCommand || typeof globalThis.GM_unregisterMenuCommand == "function" && globalThis.GM_unregisterMenuCommand;
-        if (typeof unreg == "function" && id != null) try {
-          unreg(id);
+        if (typeof unreg == "function" && id2 != null) try {
+          unreg(id2);
         } catch {
         }
       };
     }
-    _mountPanel(title = this.title) {
+    _mountPanel(title2 = this.title) {
       this.ensureBase();
       let mask = document.createElement("div");
       mask.className = "lsb-mask";
       let panel = document.createElement("div");
-      panel.className = "lsb-panel lsb-panel-settings", panel.innerHTML = `<div class="lsb-panel-head"><strong>${esc(title)}</strong><span class="lsb-ver">v${esc(this.version)}</span><button class="lsb-panel-close" title="关闭">×</button></div><div class="lsb-panel-body"><div class="lsb-tabs"></div><div class="lsb-view"></div></div>`;
+      panel.className = "lsb-panel lsb-panel-settings", panel.innerHTML = `<div class="lsb-panel-head"><strong>${esc(title2)}</strong><span class="lsb-ver">v${esc(this.version)}</span><button class="lsb-panel-close" title="关闭">×</button></div><div class="lsb-panel-body"><div class="lsb-tabs"></div><div class="lsb-view"></div></div>`;
       let close = () => this.closePanel();
       panel.querySelector(".lsb-panel-close").onclick = mask.onclick = close;
       let onKey = (e) => {
@@ -3160,16 +3169,16 @@
         this._mountPanel(), this.showTab(tabId || this._tabs[0]?.id);
       }
     }
-    openSettingsPanel({ id, name, render, owner = "core" }) {
+    openSettingsPanel({ id: id2, name, render, owner = "core" }) {
       if (this._closingPanel) return;
-      if (!id || typeof render != "function") throw new Error("插件设置面板需要 id/render");
+      if (!id2 || typeof render != "function") throw new Error("插件设置面板需要 id/render");
       let transition = ++this._renderTransition;
       if (this._closePanel(transition), transition !== this._renderTransition) return;
-      this._mountPanel(`${name || id} · 设置`);
+      this._mountPanel(`${name || id2} · 设置`);
       let panel = this._panel;
-      panel.tabsHost.hidden = !0, this._active = `__settings__:${id}`, this._activeTab = null;
+      panel.tabsHost.hidden = !0, this._active = `__settings__:${id2}`, this._activeTab = null;
       let heading = document.createElement("h2");
-      heading.textContent = `${name || id} 设置`, heading.style.margin = "0 0 12px", panel.view.appendChild(heading);
+      heading.textContent = `${name || id2} 设置`, heading.style.margin = "0 0 12px", panel.view.appendChild(heading);
       try {
         this._keepRenderCleanup(render(panel.view), owner, transition, panel);
       } catch (e) {
@@ -3228,9 +3237,9 @@
     }
     showTab(idOrTab) {
       if (this._closingPanel) return;
-      let byObj = typeof idOrTab == "object" && idOrTab && this._tabsById.get(idOrTab.id) === idOrTab, id = byObj ? idOrTab.id : idOrTab;
-      if (!this._panel) return this.openPanel(id);
-      let transition = ++this._renderTransition, panel = this._panel, tab = byObj ? idOrTab : this._tabsById.get(id) || this._tabs[0];
+      let byObj = typeof idOrTab == "object" && idOrTab && this._tabsById.get(idOrTab.id) === idOrTab, id2 = byObj ? idOrTab.id : idOrTab;
+      if (!this._panel) return this.openPanel(id2);
+      let transition = ++this._renderTransition, panel = this._panel, tab = byObj ? idOrTab : this._tabsById.get(id2) || this._tabs[0];
       if (this._disposeRender(), transition !== this._renderTransition || panel !== this._panel) return;
       if (panel.view.replaceChildren(), panel.view.dataset.lsbViewEnter = panel.view.dataset.lsbViewEnter === "a" ? "b" : "a", this._active = tab?.id || null, this._activeTab = tab || null, this._renderTabs(), !tab) {
         panel.view.innerHTML = '<div class="lsb-empty">还没有插件注册设置页。</div>';
@@ -3285,7 +3294,7 @@
         onSave(out), this.toast("已保存", { type: "success" });
       }, bar.appendChild(save), container.append(form, bar), inputs;
     }
-    addPostAction(postEl, { label, title, onClick, icon = "" }) {
+    addPostAction(postEl, { label, title: title2, onClick, icon = "" }) {
       let ops = this._postOpsCache.get(postEl);
       if (!ops || ops.parentNode === null || !postEl.contains(ops)) {
         if (ops = postEl.getElementsByClassName ? postEl.getElementsByClassName("post-ops")[0] : postEl.querySelector(".post-ops"), !ops) return null;
@@ -3297,15 +3306,15 @@
         host = last && last.classList.contains("lsb-ops") ? last : ops.getElementsByClassName ? ops.getElementsByClassName("lsb-ops")[0] : ops.querySelector(".lsb-ops"), host || (host = document.createElement("span"), host.className = "lsb-ops", ops.appendChild(host)), this._postHostCache.set(ops, host);
       }
       let btn = document.createElement("button");
-      return btn.type = "button", btn.className = "lsb-op", btn.title = title || label, icon ? btn.innerHTML = `${icon}${esc(label)}` : btn.textContent = label, btn.onclick = (e) => {
+      return btn.type = "button", btn.className = "lsb-op", btn.title = title2 || label, icon ? btn.innerHTML = `${icon}${esc(label)}` : btn.textContent = label, btn.onclick = (e) => {
         e.preventDefault(), onClick(e);
       }, host.appendChild(btn), btn;
     }
-    addTopLink({ label, href = "#", onClick, title }) {
+    addTopLink({ label, href = "#", onClick, title: title2 }) {
       let topMenus = document.getElementsByClassName("themes-top-menu"), nav = (topMenus.length ? topMenus[0].getElementsByClassName("forum-nav")[0] : null) || document.getElementsByClassName("forum-nav")[0] || null;
       if (!nav) return null;
       let a = document.createElement("a");
-      return a.className = "forum-link forum-enhancements-custom-top-link lsb-top-link", a.href = href, a.textContent = label, title && (a.title = title), onClick && (a.onclick = (e) => {
+      return a.className = "forum-link forum-enhancements-custom-top-link lsb-top-link", a.href = href, a.textContent = label, title2 && (a.title = title2), onClick && (a.onclick = (e) => {
         e.preventDefault(), onClick(e);
       }), nav.appendChild(a), a;
     }
@@ -3627,11 +3636,11 @@
         return;
       }
       if (typeof GM_addValueChangeListener == "function" && this.store) {
-        let key = "__channel", id = GM_addValueChangeListener(`lsb_base:__core:${key}`, (_k, _o, val, remote) => {
+        let key = "__channel", id2 = GM_addValueChangeListener(`lsb_base:__core:${key}`, (_k, _o, val, remote) => {
           remote && this._dispatch(val, !1);
         });
         this._unsub = () => {
-          typeof GM_removeValueChangeListener == "function" && GM_removeValueChangeListener(id);
+          typeof GM_removeValueChangeListener == "function" && GM_removeValueChangeListener(id2);
         }, this._fallbackKey = key;
       }
     }
@@ -3648,10 +3657,230 @@
     }
   };
 
+  // src/core/migration.js
+  var MIGRATION_LIMIT = 8 * 1024 * 1024, MIGRATION_CATEGORIES = Object.freeze(["preferences", "reading", "notes", "watches"]), prefix = RAW_PREFIX + ":", watchKey = prefix + "points-title-workbench-extra:quotes-watchlist:v1", skinKey = prefix + "skin:__config", resumeKey = prefix + "resume-reading:__config", posKey = prefix + "resume-reading:positions", own = (o, k) => Object.prototype.hasOwnProperty.call(o, k), record = (x) => x !== null && typeof x == "object" && !Array.isArray(x) && Object.prototype.toString.call(x) === "[object Object]", int = (x, min = 0) => Number.isSafeInteger(x) && x >= min, id = (x) => typeof x == "string" && /^[1-9]\d{0,15}$/.test(x) && int(Number(x), 1), notePattern = /^lsb_base:social-tools:(note|note-tags):([1-9]\d*):([1-9]\d*)$/, metaPattern = /^lsb_base:reading-center:reading-meta:([1-9]\d*)$/, bad = () => {
+    throw new Error("备份数据格式无效或超出限制");
+  }, string = (n) => (x) => typeof x == "string" && x.length <= n, bool = (x) => typeof x == "boolean", range = (min, max) => (x) => typeof x == "number" && x >= min && x <= max, oneOf = (...xs) => (x) => xs.includes(x), stamp = (x) => typeof x == "number" && Number.isFinite(x) && x > 0, count = (x) => int(x), positive = (x) => int(x, 1), nullable = (check) => (x) => x === null || check(x), title = string(500), schemas = {
+    [skinKey]: {
+      uiMode: oneOf("legacy", "ios27"),
+      shell: bool,
+      topicSpa: bool,
+      glass: bool,
+      glassOpacity: range(0.35, 1),
+      glassBlur: range(0, 32),
+      baseFontSize: range(12, 32),
+      typography: bool,
+      compactPostImages: bool,
+      density: oneOf("紧凑", "舒适"),
+      codeblock: bool,
+      floors: bool,
+      measure: bool
+    },
+    [resumeKey]: { minAsk: count, keepDays: positive, cap: positive }
+  }, readingMaps = {
+    [prefix + "reading-center:later"]: [{ title, addedAt: stamp }, ["title", "addedAt"], 500],
+    [prefix + "reading-center:held-topics"]: [{ title, addedAt: stamp, baseline: count, latest: count }, ["title", "addedAt", "baseline", "latest"], 500],
+    [posKey]: [{ title, f: count, p: positive, ts: stamp, observedReplies: count, observedAt: stamp }, ["f", "ts"], 2e3]
+  }, metaSchema = { group: (x) => string(40)(x) && x !== "*", priority: oneOf("normal", "high", "low"), replies: nullable(count), observedAt: nullable(stamp) }, tags = (x) => Array.isArray(x) && x.length <= 10 && x.every(string(20)) && new Set(x).size === x.length, watchRule = {
+    key: (x) => string(160)(x) && x.lastIndexOf("@") > 0 && !/[\x00-\x1f]/.test(x),
+    below: nullable(range(Number.MIN_VALUE, Number.MAX_SAFE_INTEGER)),
+    above: nullable(range(Number.MIN_VALUE, Number.MAX_SAFE_INTEGER)),
+    enabled: bool
+  };
+  function category(k) {
+    if (own(schemas, k)) return "preferences";
+    if (own(readingMaps, k) || metaPattern.test(k)) return "reading";
+    if (notePattern.test(k)) return "notes";
+    if (k === watchKey) return "watches";
+  }
+  function selected(c) {
+    return (!Array.isArray(c) || c.some((x) => !MIGRATION_CATEGORIES.includes(x)) || new Set(c).size !== c.length) && bad(), c;
+  }
+  function fields(x, schema, required, strict) {
+    (!record(x) || required.some((k) => !own(x, k))) && bad();
+    let result = {};
+    for (let [key, val] of Object.entries(x))
+      own(schema, key) && schema[key](val) ? result[key] = val : (strict || own(schema, key)) && bad();
+    return result;
+  }
+  function itemList(entries, limit, map) {
+    return entries.length > limit && bad(), entries.map(map);
+  }
+  function clean(key, value, strict) {
+    let note = key.match(notePattern), meta = key.match(metaPattern);
+    if (note)
+      return (!id(note[2]) || !id(note[3]) || note[2] === note[3] || !(note[1] === "note" ? string(200) : tags)(value)) && bad(), value;
+    if (meta)
+      return id(meta[1]) || bad(), fields(value, metaSchema, [], strict);
+    if (own(schemas, key)) return fields(value, schemas[key], [], strict);
+    if (key === watchKey) {
+      Array.isArray(value) || bad();
+      let rows = itemList(value, 100, (row) => fields(row, watchRule, Object.keys(watchRule), strict));
+      return (new Set(rows.map((r) => r.key)).size !== rows.length || rows.some((r) => r.below != null && r.above != null && r.above <= r.below)) && bad(), rows;
+    }
+    let [schema, required, limit] = readingMaps[key];
+    return record(value) || bad(), Object.fromEntries(itemList(Object.entries(value), limit, ([k, v]) => {
+      id(k) || bad();
+      let x = fields(v, schema, required, strict);
+      return x.latest < x.baseline && bad(), [k, x];
+    }));
+  }
+  function validateJSON(input) {
+    let nodes = 0, chars = 0;
+    function check(x, depth) {
+      if ((++nodes > 3e5 || depth > 24 || chars > MIGRATION_LIMIT) && bad(), !(x === null || typeof x == "boolean" || typeof x == "number" && Number.isFinite(x))) {
+        if (typeof x == "string") {
+          chars += x.length;
+          return;
+        }
+        !Array.isArray(x) && !record(x) && bad(), Array.isArray(x) && x.length > 3e5 && bad();
+        for (let [k, v] of Object.entries(x))
+          (k === "__proto__" || k === "prototype" || k === "constructor") && bad(), chars += k.length, check(v, depth + 1);
+      }
+    }
+    check(input, 0), new Blob([JSON.stringify(input)]).size > MIGRATION_LIMIT && bad();
+  }
+  function exportMigration(categories = ["preferences"], owner = "") {
+    let chosen = selected(categories);
+    if (chosen.includes("notes") && !id(owner)) throw new Error("请登录当前账号后再备份备注");
+    let data = /* @__PURE__ */ Object.create(null), omitted = 0, badNotes = /* @__PURE__ */ new Set();
+    for (let key of rawKeys()) {
+      let kind = category(key), note = kind === "notes" ? key.match(notePattern) : null;
+      if (!(!chosen.includes(kind) || note && note[2] !== owner))
+        try {
+          let val = rawMigrationRead(key);
+          val !== void 0 && (data[key] = clean(key, val, !1));
+        } catch {
+          omitted++, note && badNotes.add(note[3]);
+        }
+    }
+    for (let key of Object.keys(data)) {
+      let note = key.match(notePattern);
+      note && badNotes.has(note[3]) && (delete data[key], omitted++);
+    }
+    if (Object.keys(data).length > 4e3) throw new Error("备份项目超过 4000 个键，请分组导出");
+    let payload = {
+      app: "lsb",
+      schemaVersion: 2,
+      exportedAt: Date.now(),
+      categories: [...chosen],
+      ...chosen.includes("notes") ? { ownerUid: owner } : {},
+      count: Object.keys(data).length,
+      data
+    };
+    return validateJSON(payload), { payload, omitted };
+  }
+  function packed(x) {
+    return JSON.stringify(x, (_, v) => record(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+  }
+  function rollback(steps) {
+    let rolledBack = 0, unrestored = 0;
+    for (let { key, before, after } of steps.reverse())
+      try {
+        let current = packed(rawMigrationRead(key));
+        if (current === before) continue;
+        if (current !== after) {
+          unrestored++;
+          continue;
+        }
+        rawMigrationWrite(key, before === void 0 ? void 0 : JSON.parse(before)), packed(rawMigrationRead(key)) === before ? rolledBack++ : unrestored++;
+      } catch {
+        unrestored++;
+      }
+    return { rolledBack, unrestored };
+  }
+  function planMigration(payload, { categories = ["preferences"], legacy = !1, merge = !0 } = {}, owner = "") {
+    if ((!record(payload) || payload.app !== "lsb" || !record(payload.data) || Object.keys(payload.data).length > 4e3) && bad(), validateJSON(payload), payload.schemaVersion !== 2 && (own(payload, "schemaVersion") || !legacy))
+      throw new Error(own(payload, "schemaVersion") ? "不支持此备份版本" : "旧版备份请启用兼容模式后预览");
+    let oldFormat = payload.schemaVersion !== 2, overwrite = oldFormat && !merge, summary = { inserted: 0, replaced: 0, conflicts: 0, unchanged: 0, skipped: 0, writes: 0, entries: [], legacy: oldFormat }, steps = [], notes = /* @__PURE__ */ new Map(), excludedNotes = /* @__PURE__ */ new Set(), track = (type, label) => {
+      summary[type]++, summary.entries.length < 60 && summary.entries.push({ type, label });
+    }, stage = (key, current, next) => {
+      current !== void 0 && validateJSON(current);
+      let before = packed(current), after = packed(next);
+      steps.push({ key, before, after });
+    };
+    function mergeRows(key, value, current, asList = !1) {
+      if (current !== void 0 && !(asList ? Array.isArray(current) : record(current))) throw new Error("目标库中的数据格式异常，未执行迁移");
+      if (asList && current?.some((row) => !record(row) || typeof row.key != "string")) throw new Error("目标行情关注规则格式异常");
+      let destination = new Map(asList ? (current ?? []).map((v) => [v.key, v]) : Object.entries(current ?? {})), incoming = asList ? value.map((v) => [v.key, v]) : Object.entries(value), cap = asList ? 100 : readingMaps[key]?.[2] ?? 1 / 0, changed = !1;
+      for (let [k, v] of incoming) {
+        let label = key.slice(prefix.length) + " / " + k;
+        destination.has(k) ? packed(v) === packed(destination.get(k)) ? track("unchanged", label) : overwrite ? (destination.set(k, v), track("replaced", label), changed = !0) : track("conflicts", label) : destination.size >= cap ? track("skipped", label) : (destination.set(k, v), track("inserted", label), changed = !0);
+      }
+      changed && stage(key, current, asList ? [...destination.values()] : Object.fromEntries(destination));
+    }
+    let available = oldFormat ? MIGRATION_CATEGORIES : selected(payload.categories), want = oldFormat ? available : selected(categories);
+    !oldFormat && (available.includes("notes") !== own(payload, "ownerUid") || available.includes("notes") && !id(payload.ownerUid)) && bad();
+    for (let [key, val] of Object.entries(payload.data)) {
+      let kind = category(key), note = key.match(notePattern);
+      if (oldFormat && (!kind || note && note[2] !== owner)) {
+        track("skipped", "非支持项或不属于当前账号的旧键");
+        continue;
+      }
+      (!available.includes(kind) || !oldFormat && note && note[2] !== payload.ownerUid) && bad();
+      let value;
+      try {
+        value = clean(key, val, !oldFormat);
+      } catch (e) {
+        if (!oldFormat) throw e;
+        note && notes.set(note[3], null), track("skipped", "旧版记录格式无效");
+        continue;
+      }
+      if (note && (!want.includes("notes") || !oldFormat && payload.ownerUid !== owner)) {
+        excludedNotes.has(note[3]) || (excludedNotes.add(note[3]), track("skipped", "未选备注或 UID 不匹配"));
+        continue;
+      }
+      if (note) {
+        notes.has(note[3]) || notes.set(note[3], []), notes.get(note[3])?.push([key, value]);
+        continue;
+      }
+      if (!want.includes(kind)) {
+        track("skipped", kind + " 未选择");
+        continue;
+      }
+      let current = rawMigrationRead(key);
+      if (key === watchKey || own(readingMaps, key) || own(schemas, key)) mergeRows(key, value, current, key === watchKey);
+      else {
+        let label = key.slice(prefix.length);
+        current === void 0 ? (track("inserted", label), stage(key, current, value)) : packed(current) === packed(value) ? track("unchanged", label) : overwrite ? (track("replaced", label), stage(key, current, value)) : track("conflicts", label);
+      }
+    }
+    for (let [target, rows] of notes) {
+      if (!rows) continue;
+      let label = "备注 UID " + target, observed = ["note", "note-tags"].map((type) => prefix + "social-tools:" + type + ":" + owner + ":" + target).map((k) => [k, rawMigrationRead(k)]);
+      if (observed.every(([, v]) => v === void 0)) {
+        track("inserted", label);
+        for (let [key, val] of rows) stage(key, void 0, val);
+        for (let [key] of observed) rows.some(([k]) => k === key) || steps.push({ key, guard: !0 });
+      } else {
+        let matches = observed.every(([k, v]) => packed(v) === packed(rows.find(([key]) => key === k)?.[1]));
+        track(matches ? "unchanged" : "conflicts", label);
+      }
+    }
+    return summary.writes = steps.filter((s) => !s.guard).length, { summary, steps, owner };
+  }
+  function applyMigration(plan, owner) {
+    if (plan.owner !== owner) throw new Error("当前账号已变，请重新预览");
+    if (!rawMigrationCanDelete() && plan.steps.some((s) => s.before === void 0 && !s.guard)) throw new Error("当前存储不支持回退新增键，未执行迁移");
+    if (plan.steps.some((s) => packed(rawMigrationRead(s.key)) !== s.before)) throw new Error("本地数据在预览后已变化，请重新预览");
+    let touched = [], skipped = plan.summary.skipped + plan.summary.conflicts;
+    try {
+      for (let step of plan.steps)
+        if (!step.guard) {
+          if (packed(rawMigrationRead(step.key)) !== step.before) throw new Error("storage changed");
+          if (touched.push(step), rawMigrationWrite(step.key, JSON.parse(step.after)), packed(rawMigrationRead(step.key)) !== step.after) throw new Error("readback mismatch");
+        }
+      if (plan.steps.some((s) => packed(rawMigrationRead(s.key)) !== s.after)) throw new Error("storage changed");
+    } catch {
+      return { imported: 0, skipped, failed: !0, ...rollback(touched) };
+    }
+    return { imported: touched.length, skipped, failed: !1, rolledBack: 0, unrestored: 0 };
+  }
+
   // src/election.js
   var Election = class {
-    constructor(tabs, { onPromote, onDemote, jitter = 800, id = null, beatMs = 1e4, leaderTimeoutMs = 3e4, scope = "" } = {}) {
-      this.tabs = tabs, this.onPromote = onPromote, this.onDemote = onDemote, this.jitter = Math.max(0, Number(jitter) || 0), this.beatMs = Math.max(200, Number(beatMs) || 1e4), this.leaderTimeoutMs = Math.max(this.beatMs * 2, Number(leaderTimeoutMs) || 3e4), this.id = id || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, this.scope = String(scope), this.role = "pending", this.lastBeat = Date.now(), this.lastLeaderBeat = 0, this.leaderId = null, this._beatTimer = this._promoteTimer = this._offBeat = null, this._lastAnnounce = 0;
+    constructor(tabs, { onPromote, onDemote, jitter = 800, id: id2 = null, beatMs = 1e4, leaderTimeoutMs = 3e4, scope = "" } = {}) {
+      this.tabs = tabs, this.onPromote = onPromote, this.onDemote = onDemote, this.jitter = Math.max(0, Number(jitter) || 0), this.beatMs = Math.max(200, Number(beatMs) || 1e4), this.leaderTimeoutMs = Math.max(this.beatMs * 2, Number(leaderTimeoutMs) || 3e4), this.id = id2 || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, this.scope = String(scope), this.role = "pending", this.lastBeat = Date.now(), this.lastLeaderBeat = 0, this.leaderId = null, this._beatTimer = this._promoteTimer = this._offBeat = null, this._lastAnnounce = 0;
     }
     start() {
       this._offBeat = this.tabs.on("beat", (msg) => this._onBeat(msg)), this._beatTimer = setInterval(() => {
@@ -3737,7 +3966,7 @@
   };
 
   // src/core/core-version.js
-  var VERSION = "2.4.26";
+  var VERSION = "2.4.27";
 
   // src/core/permissions.js
   var PERMISSIONS = {
@@ -3771,10 +4000,10 @@
     snapRect: () => snapRect,
     widthBucket: () => widthBucket
   });
-  var GRID = 12, SNAP_THRESHOLD = 12, WINDOW_LIMIT = 12, LAYOUT_VERSION = 1, DEFAULT_MIN = Object.freeze({ width: 240, height: 160 }), WORKSPACE_MARGIN = 12, WORKSPACE_GAP = 12, FREE_DRAG_SPACE = 96, finite = (v, fb = 0) => Number.isFinite(Number(v)) ? Number(v) : fb, positive = (v, fb) => {
+  var GRID = 12, SNAP_THRESHOLD = 12, WINDOW_LIMIT = 12, LAYOUT_VERSION = 1, DEFAULT_MIN = Object.freeze({ width: 240, height: 160 }), WORKSPACE_MARGIN = 12, WORKSPACE_GAP = 12, FREE_DRAG_SPACE = 96, finite = (v, fb = 0) => Number.isFinite(Number(v)) ? Number(v) : fb, positive2 = (v, fb) => {
     let n = finite(v, fb);
     return n > 0 ? n : fb;
-  }, integer = (v, fb = 0) => Math.round(finite(v, fb)), clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi)), validId = (id) => /^[a-z][a-z0-9-]{0,63}$/.test(String(id || "")), snapValue = (v, g) => Math.round(v / g) * g;
+  }, integer = (v, fb = 0) => Math.round(finite(v, fb)), clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi)), validId = (id2) => /^[a-z][a-z0-9-]{0,63}$/.test(String(id2 || "")), snapValue = (v, g) => Math.round(v / g) * g;
   function copy(v) {
     if (v === null || typeof v != "object") return v;
     if (Array.isArray(v)) return v.map(copy);
@@ -3789,16 +4018,16 @@
   function normalizeRegistry(registry = []) {
     let seen = /* @__PURE__ */ new Set();
     return (Array.isArray(registry) ? registry : []).map((item, index) => {
-      let id = String(item?.id || "");
-      if (!validId(id) || seen.has(id)) return null;
-      seen.add(id);
+      let id2 = String(item?.id || "");
+      if (!validId(id2) || seen.has(id2)) return null;
+      seen.add(id2);
       let min = normalizeMin(item), dr = item?.defaultRect || {};
       return {
         ...item,
-        id,
+        id: id2,
         order: finite(item?.order, index),
         min,
-        defaultRect: { x: finite(dr.x, 0), y: finite(dr.y, 0), width: positive(dr.width, min.width), height: positive(dr.height, min.height) }
+        defaultRect: { x: finite(dr.x, 0), y: finite(dr.y, 0), width: positive2(dr.width, min.width), height: positive2(dr.height, min.height) }
       };
     }).filter(Boolean).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).slice(0, 12);
   }
@@ -3807,7 +4036,7 @@
     return { x: 0, y: 0, width: s.width, height: s.height };
   }, preferredWindowHeight = (item, b) => {
     let min = normalizeMin(item).height;
-    return clamp(positive(item?.defaultRect?.height, b.height), min, Math.max(min, b.height - WORKSPACE_MARGIN * 2 - FREE_DRAG_SPACE));
+    return clamp(positive2(item?.defaultRect?.height, b.height), min, Math.max(min, b.height - WORKSPACE_MARGIN * 2 - FREE_DRAG_SPACE));
   };
   function rectFrom(raw, item, b) {
     let min = item?.min || DEFAULT_MIN, s = raw || item?.defaultRect || {}, minW = Math.min(min.width, b.width), minH = Math.min(min.height, b.height), width = clamp(integer(s.width, item?.defaultRect?.width || minW), minW, b.width), height = clamp(integer(s.height, item?.defaultRect?.height || minH), minH, b.height);
@@ -3848,24 +4077,24 @@
   }
   function sanitizeShellLayout(raw, { width, height, registry = [] } = {}) {
     let viewport = normalizeViewport({ width, height }), normalized = normalizeRegistry(registry), byId = new Map(normalized.map((i) => [i.id, i])), b = boundsFor(viewport), windows = {};
-    for (let [id, st] of Object.entries(raw && typeof raw.windows == "object" ? raw.windows : {})) {
-      let item = byId.get(id);
+    for (let [id2, st] of Object.entries(raw && typeof raw.windows == "object" ? raw.windows : {})) {
+      let item = byId.get(id2);
       if (!item || item.visible === !1) continue;
       let s = st && typeof st == "object" ? st : {};
-      windows[id] = { ...rectFrom(s, item, b), visible: s.visible !== !1, collapsed: s.collapsed === !0, overrides: s.overrides && typeof s.overrides == "object" ? copy(s.overrides) : {} };
+      windows[id2] = { ...rectFrom(s, item, b), visible: s.visible !== !1, collapsed: s.collapsed === !0, overrides: s.overrides && typeof s.overrides == "object" ? copy(s.overrides) : {} };
     }
     let zOrder = [];
-    for (let id of Array.isArray(raw?.zOrder) ? raw.zOrder : []) Object.prototype.hasOwnProperty.call(windows, id) && !zOrder.includes(id) && zOrder.push(id);
-    for (let id of Object.keys(windows)) !zOrder.includes(id) && windows[id].visible && zOrder.push(id);
+    for (let id2 of Array.isArray(raw?.zOrder) ? raw.zOrder : []) Object.prototype.hasOwnProperty.call(windows, id2) && !zOrder.includes(id2) && zOrder.push(id2);
+    for (let id2 of Object.keys(windows)) !zOrder.includes(id2) && windows[id2].visible && zOrder.push(id2);
     return { version: 1, viewport, windows, zOrder, updatedAt: finite(raw?.updatedAt, 0), ...raw?.compat && typeof raw.compat == "object" ? { compat: copy(raw.compat) } : {} };
   }
   function arrangeShellWindows(layout, registry = [], viewport = {}) {
-    let normalized = normalizeRegistry(registry), size = normalizeViewport(viewport), clean = sanitizeShellLayout(layout, { ...size, registry: normalized }), defaults = defaultShellLayout({ ...size, registry: normalized }), windows = {};
+    let normalized = normalizeRegistry(registry), size = normalizeViewport(viewport), clean2 = sanitizeShellLayout(layout, { ...size, registry: normalized }), defaults = defaultShellLayout({ ...size, registry: normalized }), windows = {};
     for (let item of normalized) {
-      let fallback = defaults.windows[item.id], prev = clean.windows[item.id];
+      let fallback = defaults.windows[item.id], prev = clean2.windows[item.id];
       fallback && (windows[item.id] = { ...fallback, ...prev ? { visible: prev.visible, collapsed: prev.collapsed, overrides: copy(prev.overrides) } : {} });
     }
-    return { ...defaults, windows, zOrder: Object.keys(windows), updatedAt: clean.updatedAt };
+    return { ...defaults, windows, zOrder: Object.keys(windows), updatedAt: clean2.updatedAt };
   }
   function candidatesFor(value, candidates, threshold) {
     let best = value, distance = threshold + 1;
@@ -3961,8 +4190,8 @@
     } catch {
     }
     carried && shouldDispatch && dispatchScroll(win);
-    let restoreAxis = (own, name, desc) => {
-      if (own)
+    let restoreAxis = (own2, name, desc) => {
+      if (own2)
         try {
           desc ? Object.defineProperty(win, name, desc) : delete win[name];
         } catch {
@@ -4056,14 +4285,14 @@
     }
     return out.join(";");
   }
-  function moduleInspectorModel(layout = {}, id = "") {
-    let state = layout?.windows?.[id] && typeof layout.windows[id] == "object" ? layout.windows[id] : {}, overrides = state.overrides && typeof state.overrides == "object" ? state.overrides : {}, values = {}, inherited = {};
+  function moduleInspectorModel(layout = {}, id2 = "") {
+    let state = layout?.windows?.[id2] && typeof layout.windows[id2] == "object" ? layout.windows[id2] : {}, overrides = state.overrides && typeof state.overrides == "object" ? state.overrides : {}, values = {}, inherited = {};
     for (let name of Object.keys(TOKEN_SCHEMA)) {
       let v = sanitizeTokenValue(name, overrides[name]);
       values[name] = v, inherited[name] = v == null;
     }
     return {
-      id: String(id || ""),
+      id: String(id2 || ""),
       values,
       inherited,
       visible: state.visible !== !1,
@@ -4192,7 +4421,10 @@
     let need = (p, what) => {
       if (rec.context) return rec.context.require(p, what);
       if (!rec.permissions.includes(p)) throw new Error(`插件 ${rec.id} 未声明 '${p}' 权限，无法 ${what}`);
-    }, own = (fn) => (rec.disposers.push(fn), fn), wrapApi = (perm, mod, entries) => Object.freeze(Object.fromEntries(entries.map(([k, what]) => [k, (...a) => (need(perm, what), mod[k](...a))]))), requestOpts = (opts) => ({ ...opts && typeof opts == "object" ? opts : {}, signal: opts?.signal || rec.abortController?.signal }), store = makeStore(rec.id), emitOpts = { source: rec.id }, pluginEventPrefix = `plugin:${rec.id}:`, loggingContext = rec.context, loggingActive = () => loggingContext && !loggingContext.disposed && !loggingContext.signal.aborted, brokerReq = (path, opts, defaultPurpose, response) => core.requestBroker.request({
+    }, own2 = (fn) => (rec.disposers.push(fn), fn), wrapApi = (perm, mod, entries) => Object.freeze(Object.fromEntries(entries.map(([k, what]) => [k, (...a) => (need(perm, what), mod[k](...a))]))), requestOpts = (opts) => ({ ...opts && typeof opts == "object" ? opts : {}, signal: opts?.signal || rec.abortController?.signal }), store = makeStore(rec.id), emitOpts = { source: rec.id }, pluginEventPrefix = `plugin:${rec.id}:`, migrationPlan, migrationOwner = () => {
+      let uid2 = core.snapshot.me?.uid;
+      return !core.snapshot.me?.guest && Number.isSafeInteger(Number(uid2)) && Number(uid2) > 0 ? String(uid2) : "";
+    }, loggingContext = rec.context, loggingActive = () => loggingContext && !loggingContext.disposed && !loggingContext.signal.aborted, brokerReq = (path, opts, defaultPurpose, response) => core.requestBroker.request({
       owner: rec.context,
       purpose: opts.purpose || defaultPurpose,
       path,
@@ -4243,16 +4475,16 @@
       get signal() {
         return rec.abortController?.signal || null;
       },
-      on: (ev, fn) => (need("events", "订阅事件"), own(core.bus.on(ev, fn, { owner: rec.id }))),
-      once: (ev, fn) => (need("events", "订阅事件"), own(core.bus.once(ev, fn, { owner: rec.id }))),
+      on: (ev, fn) => (need("events", "订阅事件"), own2(core.bus.on(ev, fn, { owner: rec.id }))),
+      once: (ev, fn) => (need("events", "订阅事件"), own2(core.bus.once(ev, fn, { owner: rec.id }))),
       emit: (ev, payload, opts) => (need("events", "广播事件"), core.bus.emit(pluginEventPrefix + ev, payload, opts === void 0 ? emitOpts : { ...opts, source: rec.id })),
       emitGlobal: (ev, payload, opts) => (need("events", "广播事件"), core.bus.emit(ev, payload, opts === void 0 ? emitOpts : { ...opts, source: rec.id })),
-      handle: (name, fn, opts) => (need("events", "注册 RPC"), own(core.bus.handle(name, fn, opts && typeof opts == "object" ? { owner: rec.id, fallback: !!opts.fallback, onYield: opts.onYield } : { owner: rec.id }))),
+      handle: (name, fn, opts) => (need("events", "注册 RPC"), own2(core.bus.handle(name, fn, opts && typeof opts == "object" ? { owner: rec.id, fallback: !!opts.fallback, onYield: opts.onYield } : { owner: rec.id }))),
       request: (name, payload, opts) => (need("events", "调用 RPC"), core.bus.request(name, payload, opts)),
       hasHandler: (name) => core.bus.hasHandler(name),
-      plugin(id) {
-        if (!(rec.requires.plugins || {})[id] && id !== rec.id) throw new Error(`插件 ${rec.id} 未在 requires.plugins 声明依赖 ${id}`);
-        return core.plugins.get(id)?.exports ?? null;
+      plugin(id2) {
+        if (!(rec.requires.plugins || {})[id2] && id2 !== rec.id) throw new Error(`插件 ${rec.id} 未在 requires.plugins 声明依赖 ${id2}`);
+        return core.plugins.get(id2)?.exports ?? null;
       },
       store: {
         get: (k, d) => (need("storage", "读取存储"), store.get(k, d)),
@@ -4261,7 +4493,7 @@
         update: (k, fn, d) => (need("storage", "更新存储"), store.update(k, fn, d)),
         keys: () => (need("storage", "列出存储"), store.keys()),
         clear: () => (need("storage", "清空存储"), store.clear()),
-        watch: (fn) => (need("storage", "监听存储"), own(store.watch(fn)))
+        watch: (fn) => (need("storage", "监听存储"), own2(store.watch(fn)))
       },
       config: () => (need("storage", "读取配置"), store.config(rec.configSchema || {})),
       saveConfig: (patch) => {
@@ -4312,17 +4544,17 @@
         toast: (msg, opts) => (need("ui", "弹提示"), core.ui.toast(msg, opts)),
         confirm: (msg, opts) => (need("ui", "弹确认框"), core.ui.confirm(msg, opts)),
         style: (css) => (need("ui", "注入样式"), core.ui.injectStyle(css, `lsb-style-${rec.id}`)),
-        showTab: (id) => {
-          need("ui", "切换面板页"), core.ui.showTab(id);
+        showTab: (id2) => {
+          need("ui", "切换面板页"), core.ui.showTab(id2);
         },
         buildForm: (host, schema, values, onSave) => (need("ui", "生成设置表单"), core.ui.buildForm(host, schema, values, onSave)),
-        tab: (opt) => (need("ui", "注册设置页"), own(core.ui.registerTab({ id: opt.id || rec.id, name: opt.name || rec.name, order: opt.order, render: opt.render, owner: rec.id }))),
-        openPanel: (id) => (need("ui", "打开面板"), core.ui.openPanel(id)),
+        tab: (opt) => (need("ui", "注册设置页"), own2(core.ui.registerTab({ id: opt.id || rec.id, name: opt.name || rec.name, order: opt.order, render: opt.render, owner: rec.id }))),
+        openPanel: (id2) => (need("ui", "打开面板"), core.ui.openPanel(id2)),
         panels: () => (need("ui", "读取面板目录"), core.ui.panelCatalog()),
-        settingsPlugins: () => (need("ui", "读取插件设置目录"), [...core.plugins.values()].filter((p) => !!p.configSchema).map(({ id, name, state }) => ({ id, name, state }))),
-        openPluginSettings: (id) => {
+        settingsPlugins: () => (need("ui", "读取插件设置目录"), [...core.plugins.values()].filter((p) => !!p.configSchema).map(({ id: id2, name, state }) => ({ id: id2, name, state }))),
+        openPluginSettings: (id2) => {
           need("ui", "打开插件设置");
-          let pluginId = String(id || ""), plugin = core.plugins.get(pluginId);
+          let pluginId = String(id2 || ""), plugin = core.plugins.get(pluginId);
           if (!plugin) throw new Error(`插件 ${pluginId || "(空)"} 不存在`);
           if (!plugin.configSchema) throw new Error(`插件 ${pluginId} 未声明配置项`);
           core.ui.openSettingsPanel({
@@ -4332,7 +4564,7 @@
             render: (host) => typeof plugin.configTabRenderer == "function" ? plugin.configTabRenderer(host) : core._renderConfigForm(plugin, host)
           });
         },
-        menuCommand: (title, fn) => (need("ui", "注册油猴菜单"), core.ui.menuCommand(title, fn)),
+        menuCommand: (title2, fn) => (need("ui", "注册油猴菜单"), core.ui.menuCommand(title2, fn)),
         postAction: (postEl, opt) => (need("ui", "注入楼层按钮"), core.ui.addPostAction(postEl, opt)),
         topLink: (opt) => (need("ui", "注入顶栏"), core.ui.addTopLink(opt)),
         configTab: (opt = {}) => {
@@ -4346,23 +4578,23 @@
           };
           return rec.configSchema && (rec.configTabRenderer = render), core.ui.registerTab({ id: opt.id || rec.id, name: opt.name || rec.name, order: opt.order, render, owner: rec.id });
         },
-        shellAsideView: (opt) => (need("ui", "注册侧栏视图"), own(core.ui.registerShellAsideView(opt))),
+        shellAsideView: (opt) => (need("ui", "注册侧栏视图"), own2(core.ui.registerShellAsideView(opt))),
         shellAsideViews: (ctx) => (need("ui", "读取侧栏视图"), core.ui.shellAsideViews(ctx)),
-        shellAsideController: (fn) => (need("ui", "注册侧栏控制器"), own(core.ui.registerShellAsideController(fn))),
-        shellAsideSelect: (id) => (need("ui", "切换侧栏视图"), core.ui.shellAsideSelect(id)),
-        shellWindowRegister: (opt) => (need("ui", "注册氢壳窗口"), own(core.ui.registerShellWindow(opt))),
+        shellAsideController: (fn) => (need("ui", "注册侧栏控制器"), own2(core.ui.registerShellAsideController(fn))),
+        shellAsideSelect: (id2) => (need("ui", "切换侧栏视图"), core.ui.shellAsideSelect(id2)),
+        shellWindowRegister: (opt) => (need("ui", "注册氢壳窗口"), own2(core.ui.registerShellWindow(opt))),
         shellWindows: (ctx) => (need("ui", "读取氢壳窗口"), core.ui.shellWindows(ctx)),
-        shellWindowController: (fn) => (need("ui", "注册氢壳窗口控制器"), own(core.ui.registerShellWindowController(fn))),
-        shellWindowFocus: (id) => (need("ui", "聚焦氢壳窗口"), core.ui.shellWindowFocus(id)),
+        shellWindowController: (fn) => (need("ui", "注册氢壳窗口控制器"), own2(core.ui.registerShellWindowController(fn))),
+        shellWindowFocus: (id2) => (need("ui", "聚焦氢壳窗口"), core.ui.shellWindowFocus(id2)),
         shellWindowArrange: () => (need("ui", "整理氢壳窗口"), core.ui.shellWindowArrange()),
-        shellWindowReset: (id) => (need("ui", "重置氢壳窗口"), core.ui.shellWindowReset(id)),
+        shellWindowReset: (id2) => (need("ui", "重置氢壳窗口"), core.ui.shellWindowReset(id2)),
         shellWindowLayout: () => (need("ui", "读取氢壳布局"), core.ui.shellWindowLayout()),
-        shellScrollRootController: (fn) => (need("ui", "注册氢壳滚动根"), own(core.ui.registerShellScrollRoot(fn))),
+        shellScrollRootController: (fn) => (need("ui", "注册氢壳滚动根"), own2(core.ui.registerShellScrollRoot(fn))),
         shellScrollRoot: () => (need("ui", "读取氢壳滚动根"), core.ui.shellScrollRoot()),
         shellScrollBridge: (options) => {
           need("ui", "安装氢壳滚动桥");
           let b = installShellScrollBridge(options);
-          return own(() => b.dispose()), b;
+          return own2(() => b.dispose()), b;
         },
         shellStyle: wrapApi("ui", style_exports, ["sanitizeTokenValue", "mergeShellTokens", "tokenCss", "moduleInspectorModel"].map((k) => [k, "读取氢壳样式函数"])),
         shellMedia: wrapApi("ui", media_exports, [
@@ -4380,26 +4612,23 @@
       admin: {
         exportAll: () => {
           need("admin", "导出全部数据");
-          let data = {};
-          for (let k of rawKeys()) data[k] = rawGet(k);
-          return { app: "lsb", version: VERSION, exportedAt: Date.now(), count: Object.keys(data).length, data };
+          let owner = migrationOwner(), { payload: { app, exportedAt, count: count2, data } } = exportMigration(MIGRATION_CATEGORIES.filter((x) => x !== "notes" || owner), owner);
+          return { app, version: VERSION, exportedAt, count: count2, data };
         },
-        importAll: (payload, opts = {}) => {
-          if (need("admin", "导入全部数据"), !payload || payload.app !== "lsb" || typeof payload.data != "object") throw new Error("备份文件格式不正确（缺少 app/data 字段）");
-          let imported = 0, skipped = 0;
-          for (let [k, v] of Object.entries(payload.data))
-            if (k.startsWith(RAW_PREFIX)) {
-              if (opts?.merge && rawGet(k) !== void 0) {
-                skipped++;
-                continue;
-              }
-              rawSet(k, v), imported++;
-            }
-          return { imported, skipped };
+        importAll: (payload, opts = {}) => (need("admin", "导入旧备份"), applyMigration(planMigration(payload, { merge: opts?.merge === !0, legacy: !0 }, migrationOwner()), migrationOwner())),
+        exportMigration: (categories) => (need("admin", "选择性备份"), exportMigration(categories, migrationOwner())),
+        previewMigration: (payload, opts) => (need("admin", "预览迁移"), migrationPlan = null, migrationPlan = planMigration(payload, opts, migrationOwner()), Object.freeze(migrationPlan.summary)),
+        applyMigration: (preview) => {
+          if (need("admin", "执行迁移"), !migrationPlan || migrationPlan.summary !== preview) throw new Error("请重新预览后再导入");
+          let plan = migrationPlan;
+          return migrationPlan = null, applyMigration(plan, migrationOwner());
+        },
+        cancelMigration: () => {
+          need("admin", "关闭迁移预览"), migrationPlan = null;
         }
       },
       dom: {
-        each: (sel, fn) => (need("read", "监听 DOM"), own(core.dom.onEach(sel, fn, { owner: rec.id }))),
+        each: (sel, fn) => (need("read", "监听 DOM"), own2(core.dom.onEach(sel, fn, { owner: rec.id }))),
         posts: () => {
           if (typeof document > "u" || !document?.body) return [];
           let out = [], walk = (el) => {
@@ -4441,7 +4670,7 @@
         post: (event, payload) => {
           need("events", "跨标签广播"), core.channel?.post({ plugin: rec.id, event, payload });
         },
-        on: (event, fn) => (need("events", "跨标签订阅"), own(core.bus.on(`tab:${rec.id}:${event}`, fn, { owner: rec.id })))
+        on: (event, fn) => (need("events", "跨标签订阅"), own2(core.bus.on(`tab:${rec.id}:${event}`, fn, { owner: rec.id })))
       },
       election: (opts = {}) => {
         need("events", "参与选主");
@@ -4454,14 +4683,14 @@
           leaderTimeoutMs: opts.leaderTimeoutMs,
           scope: opts.scope
         });
-        return el.start(), own(() => el.stop()), el;
+        return el.start(), own2(() => el.stop()), el;
       },
       util: { esc, num, text, sleep, throttle, clone, satisfies },
       logger: core._pluginLogger(rec, loggingContext),
       log: (...a) => loggingActive() ? core.log(rec.id, ...a) : null,
       error: (msg) => loggingActive() ? core._reportError(rec.id, msg, "module-error") : null,
       track: (event, detail) => loggingActive() ? core._writeLog("info", rec.id, event, detail, { event, kind: "track" }) : null,
-      onDispose: (fn) => own(fn)
+      onDispose: (fn) => own2(fn)
     };
     return api;
   }
@@ -4486,7 +4715,7 @@
     let suite = (plugins || []).find((p) => p.id === "suite");
     return suite?.version ? String(suite.version) : null;
   }
-  var installHref = (parsed, fallback) => parsed?.url || fallback, hostWindow = () => typeof unsafeWindow < "u" ? unsafeWindow : typeof window < "u" ? window : globalThis, isLtsChannel = (win = hostWindow()) => !!win && win.__LSB_CHANNEL__ === "lts", ltsDisplayVersion = (win = hostWindow()) => typeof win?.__LSB_LTS_VERSION__ == "string" ? win.__LSB_LTS_VERSION__.trim() : "";
+  var installHref = (parsed, fallback) => parsed?.url || fallback, hostWindow = () => typeof unsafeWindow < "u" ? unsafeWindow : typeof window < "u" ? window : globalThis, isLtsChannel = (win = hostWindow()) => !!win && win.__LSB_CHANNEL__ === "lts", ltsDisplayVersion = (win = hostWindow()) => typeof win?.__LSB_LTS_VERSION__ == "string" ? win.__LSB_LTS_VERSION__.trim() : "", isExtraChannel = (win = hostWindow()) => win?.__LSB_EXTRA_ALL_IN_ONE__ === !0, extraDisplayVersion = (pluginVersion) => typeof __LSB_EXTRA_VERSION__ == "string" ? __LSB_EXTRA_VERSION__ : typeof pluginVersion == "string" ? pluginVersion.trim() : "";
 
   // src/core/panels/log-tab.js
   var CSS2 = `
@@ -4557,8 +4786,8 @@
       let html = entries.map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("");
       select._logOptions !== html && (select.innerHTML = html, select._logOptions = html), select.value !== value && (select.value = value);
     }, ensureDetail = (entry) => {
-      let stamp = `${entry.ts}:${entry.count}`;
-      entry.detailEl && entry.detailStamp === stamp || (entry.detailEl || (entry.detailEl = doc.createElement("div"), entry.detailEl.className = "lsb-log-detail", entry.el.appendChild(entry.detailEl)), entry.detailEl.innerHTML = buildDetailHtml(entry.row, entry.timeText), entry.detailStamp = stamp);
+      let stamp2 = `${entry.ts}:${entry.count}`;
+      entry.detailEl && entry.detailStamp === stamp2 || (entry.detailEl || (entry.detailEl = doc.createElement("div"), entry.detailEl.className = "lsb-log-detail", entry.el.appendChild(entry.detailEl)), entry.detailEl.innerHTML = buildDetailHtml(entry.row, entry.timeText), entry.detailStamp = stamp2);
     }, getOrUpdateEntry = (row) => {
       let entry = rowPool.get(row.id);
       if (entry)
@@ -4590,7 +4819,7 @@
       let logger = core.logger, queryFn = logger.query;
       if ((dataDirty || cachedAll === null || logger !== cachedLogger || queryFn !== cachedQueryFn) && (cachedAll = logger.query(), cachedLogger = logger, cachedQueryFn = queryFn, dataDirty = !1, rowPool.size > cachedAll.length + 64)) {
         let liveIds = new Set(cachedAll.map((r) => r.id));
-        for (let id of rowPool.keys()) liveIds.has(id) || rowPool.delete(id);
+        for (let id2 of rowPool.keys()) liveIds.has(id2) || rowPool.delete(id2);
       }
       let all = cachedAll, shown = filterAll(all), health = logger.status();
       if (all !== lastDropdownAll || st.scope !== lastScopeSel || st.session !== lastSessionSel || health.sessionId !== lastSessionId || core.plugins.size !== lastPluginCount) {
@@ -4641,12 +4870,12 @@
     rows.addEventListener("toggle", (event) => {
       let detail = event.target;
       if (disposed || !rows.contains(detail) || !detail.hasAttribute("data-log-row")) return;
-      let id = detail.dataset.logRow;
+      let id2 = detail.dataset.logRow;
       if (detail.open) {
-        expanded.add(id);
-        let e = rowPool.get(id);
+        expanded.add(id2);
+        let e = rowPool.get(id2);
         e && ensureDetail(e);
-      } else expanded.delete(id);
+      } else expanded.delete(id2);
     }, !0);
     let pauseLabel = () => {
       let label = st.paused ? "恢复实时更新" : "暂停实时更新";
@@ -4667,7 +4896,7 @@
           let data = core.logger.export({
             filters: filters(),
             diagnostic,
-            environment: { baseVersion: core.version, product: "release", plugins: [...core.plugins.values()].map(({ id, version, state }) => ({ id, version, state })) }
+            environment: { baseVersion: core.version, product: "release", plugins: [...core.plugins.values()].map(({ id: id2, version, state }) => ({ id: id2, version, state })) }
           }), url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
           urls.set(url, setTimeout(() => revoke(url), 4e3));
           let a = doc.createElement("a");
@@ -4707,17 +4936,23 @@
   function renderUpdateTab(host, core) {
     let wrap = document.createElement("div");
     host.appendChild(wrap);
-    let gen = 0, inflight = null, lts = isLtsChannel(), byId = (id) => SCRIPTS.find((s) => s.id === id), scripts = lts ? { lts: byId("lts") } : { hydrogen: byId("hydrogen"), oxygen: byId("oxygen") }, snapshot2 = () => {
+    let lts = isLtsChannel();
+    if (!lts && isExtraChannel()) {
+      let version = extraDisplayVersion(core.plugins.get("points-title-workbench-extra")?.version), ver = version ? `<span class="lsb-badge">v${esc(version)}</span>` : "";
+      wrap.innerHTML = `<div class="lsb-row" data-script="extra"><div class="lsb-row-main"><div class="lsb-row-name">H₂O Extra ${ver}<span class="lsb-badge">更新状态未知</span></div><div class="lsb-row-desc">未配置 Extra 专用更新来源，无法判断全家桶是否为最新版。请勿与氢、氧或 LTS 同时启用。</div></div></div>`;
+      return;
+    }
+    let gen = 0, inflight = null, byId = (id2) => SCRIPTS.find((s) => s.id === id2), scripts = lts ? { lts: byId("lts") } : { hydrogen: byId("hydrogen"), oxygen: byId("oxygen") }, snapshot2 = () => {
       if (lts) return { lts: { local: ltsDisplayVersion() || VERSION, missing: !1 } };
       let ox = localOxygenVersion([...core.plugins.values()]);
       return { hydrogen: { local: VERSION, missing: !1 }, oxygen: { local: ox, missing: !ox } };
     }, paint = (states, { busy = !1 } = {}) => {
-      let loc = snapshot2(), badgeCls = (s) => s === "behind" || s === "fail" || s === "invalid" ? "lsb-badge is-err" : s === "equal" ? "lsb-badge is-on" : "lsb-badge", desc = (id, st) => {
-        let local = loc[id].local;
-        return st?.status ? st.status === "missing" ? "" : st.status === "unlisted" ? "LTS 商店页公布后即可对照" : st.status === "behind" || st.status === "ahead" ? `本地 ${local} · 商店 ${st.store}` : st.status === "equal" ? `本地与商店同为 ${local}` : st.status === "invalid" ? [local, st.store].filter(Boolean).join(" · ") : st.status === "fail" ? st.connect ? id === "lts" ? "LTS 需要允许 greasyfork.org 跨域" : "氢需要允许 greasyfork.org 跨域" : "无法读取 Greasy Fork" : "" : local ? `本地 ${local}` : "";
-      }, row = (id) => {
-        let st = states[id] || (loc[id].missing ? { status: "missing" } : null), local = loc[id].local, bt = st?.status && BADGE_TEXT[st.status] || "", ver = local ? `<span class="lsb-badge">v${esc(local)}</span>` : "", bd = bt ? `<span class="${badgeCls(st.status)}">${esc(bt)}</span>` : "", d = desc(id, st), sc = scripts[id], inst = st && (st.status === "behind" || st.status === "missing") ? `<a class="lsb-btn is-primary" data-install href="${esc(st.status === "missing" ? sc.installUrl : installHref(st.parsed, sc.installUrl))}" target="_blank" rel="noopener noreferrer">打开安装页</a>` : "";
-        return `<div class="lsb-row" data-script="${id}"><div class="lsb-row-main"><div class="lsb-row-name">${esc(sc.label)} ${ver}${bd}</div>${d ? `<div class="lsb-row-desc">${esc(d)}</div>` : ""}</div>${inst}</div>`;
+      let loc = snapshot2(), badgeCls = (s) => s === "behind" || s === "fail" || s === "invalid" ? "lsb-badge is-err" : s === "equal" ? "lsb-badge is-on" : "lsb-badge", desc = (id2, st) => {
+        let local = loc[id2].local;
+        return st?.status ? st.status === "missing" ? "" : st.status === "unlisted" ? "LTS 商店页公布后即可对照" : st.status === "behind" || st.status === "ahead" ? `本地 ${local} · 商店 ${st.store}` : st.status === "equal" ? `本地与商店同为 ${local}` : st.status === "invalid" ? [local, st.store].filter(Boolean).join(" · ") : st.status === "fail" ? st.connect ? id2 === "lts" ? "LTS 需要允许 greasyfork.org 跨域" : "氢需要允许 greasyfork.org 跨域" : "无法读取 Greasy Fork" : "" : local ? `本地 ${local}` : "";
+      }, row = (id2) => {
+        let st = states[id2] || (loc[id2].missing ? { status: "missing" } : null), local = loc[id2].local, bt = st?.status && BADGE_TEXT[st.status] || "", ver = local ? `<span class="lsb-badge">v${esc(local)}</span>` : "", bd = bt ? `<span class="${badgeCls(st.status)}">${esc(bt)}</span>` : "", d = desc(id2, st), sc = scripts[id2], inst = st && (st.status === "behind" || st.status === "missing") ? `<a class="lsb-btn is-primary" data-install href="${esc(st.status === "missing" ? sc.installUrl : installHref(st.parsed, sc.installUrl))}" target="_blank" rel="noopener noreferrer">打开安装页</a>` : "";
+        return `<div class="lsb-row" data-script="${id2}"><div class="lsb-row-main"><div class="lsb-row-name">${esc(sc.label)} ${ver}${bd}</div>${d ? `<div class="lsb-row-desc">${esc(d)}</div>` : ""}</div>${inst}</div>`;
       }, rows = lts ? row("lts") : row("hydrogen") + row("oxygen"), footer = lts ? "安装仍由油猴接管。请只留 LINUX.SB（LTS），不要同时开氢或氧。" : "安装仍由油猴接管；两个都要装，先氢后氧。";
       wrap.innerHTML = `<div class="lsb-actions" style="border:0;padding:0 0 8px;justify-content:flex-start"><button class="lsb-btn is-primary" type="button" data-check${busy ? " disabled" : ""}>${busy ? "查询中…" : "对照 Greasy Fork"}</button></div>${rows}<div class="lsb-row-desc">${footer}</div>`;
       let btn = wrap.querySelector("[data-check]");
@@ -4786,7 +5021,7 @@
       }
       entry.sig !== sig && (entry.nameTextNode.nodeValue = `${rec.name} `, entry.verBadge.textContent = `v${rec.version}`, entry.stateBadge.className !== stateCls && (entry.stateBadge.className = stateCls), entry.stateBadge.textContent !== stateLabel && (entry.stateBadge.textContent = stateLabel), entry.descEl.textContent !== descText && (entry.descEl.textContent = descText), entry.permEl.textContent !== permText && (entry.permEl.textContent = permText), entry.btn.textContent !== btnText && (entry.btn.textContent = btnText), entry.sig = sig), sameOrder && host.children[idx] !== entry.row && (sameOrder = !1), nextRows.push(entry.row), idx++;
     }
-    if (pool.size > core.plugins.size) for (let id of pool.keys()) core.plugins.has(id) || pool.delete(id);
+    if (pool.size > core.plugins.size) for (let id2 of pool.keys()) core.plugins.has(id2) || pool.delete(id2);
     if (!sameOrder) {
       let frag = doc.createDocumentFragment();
       for (let i = 0; i < nextRows.length; i++) frag.appendChild(nextRows[i]);
@@ -4795,8 +5030,8 @@
     host._lsbPluginListBound || (host._lsbPluginListBound = !0, host.addEventListener("click", (e) => {
       let btn = e.target?.closest?.("[data-plugin-toggle]");
       if (!btn || !host.contains(btn)) return;
-      let id = btn.getAttribute("data-plugin-toggle"), c = host._lsbPluginListCore, rec = c?.plugins.get(id);
-      rec && (rec.state === "disabled" ? c.enable(id) : c.disable(id), c.ui.toast("设置已生效，刷新页面后完全应用", { type: "info" }), renderPluginList(host, c));
+      let id2 = btn.getAttribute("data-plugin-toggle"), c = host._lsbPluginListCore, rec = c?.plugins.get(id2);
+      rec && (rec.state === "disabled" ? c.enable(id2) : c.disable(id2), c.ui.toast("设置已生效，刷新页面后完全应用", { type: "info" }), renderPluginList(host, c));
     })), host._lsbPluginListCore = core;
   }
 
@@ -4940,11 +5175,11 @@
   }
   function normalizeRecord(raw, session, now) {
     try {
-      let id = ownValue(raw, "id"), ts = ownValue(raw, "ts"), firstTs = ownValue(raw, "firstTs"), level = ownValue(raw, "level"), count = ownValue(raw, "count");
-      if (typeof id != "string" || !id || id.length > 240 || !timestamp(ts) || !timestamp(firstTs) || firstTs > ts || ts < now - LIMITS.ttlMs || !LEVELS.includes(level) || level === "debug" || !Number.isSafeInteger(count) || count < 1 || ownValue(raw, "sessionId") !== session) return null;
+      let id2 = ownValue(raw, "id"), ts = ownValue(raw, "ts"), firstTs = ownValue(raw, "firstTs"), level = ownValue(raw, "level"), count2 = ownValue(raw, "count");
+      if (typeof id2 != "string" || !id2 || id2.length > 240 || !timestamp(ts) || !timestamp(firstTs) || firstTs > ts || ts < now - LIMITS.ttlMs || !LEVELS.includes(level) || level === "debug" || !Number.isSafeInteger(count2) || count2 < 1 || ownValue(raw, "sessionId") !== session) return null;
       for (let key of ["scope", "event", "message", "page"]) if (typeof ownValue(raw, key) != "string") return null;
       let row = {
-        id: sanitizeLogText(id, 240),
+        id: sanitizeLogText(id2, 240),
         ts,
         firstTs,
         level,
@@ -4953,7 +5188,7 @@
         message: sanitizeLogText(ownValue(raw, "message"), 1600),
         page: sanitizeLogText(ownValue(raw, "page"), 120),
         sessionId: session,
-        count
+        count: count2
       }, data = ownValue(raw, "data");
       data !== void 0 && (row.data = sanitizeLogValue(data));
       for (let key of ["stack", "where", "correlationId", "kind", "phase"]) {
@@ -5051,7 +5286,7 @@
     _readGenerations() {
       let all = this._pendingClear ?? generation(this._get(CLEAR, this._clear)), errors = this._pendingErrorsClear ?? generation(this._get(ERRORS_CLEAR, this._errorsClear));
       if (all !== this._clear && (this._rows.clear(), this._recentBySig.clear(), this._oldestTs = 1 / 0, this._storm.clear(), this._dirty = this._legacyPending = !1, this._clear = all), errors !== this._errorsClear) {
-        for (let [id, row] of this._rows) row.level === "error" && this._rows.delete(id);
+        for (let [id2, row] of this._rows) row.level === "error" && this._rows.delete(id2);
         for (let [sig, row] of this._recentBySig) row.level === "error" && this._recentBySig.delete(sig);
         this._errorsClear = errors;
       }
@@ -5275,7 +5510,7 @@
         this._readGenerations();
         let errorsOnly = ownValue(options, "errorsOnly") === !0, token = identifier();
         if (this._set(errorsOnly ? ERRORS_CLEAR : CLEAR, token) || (this[errorsOnly ? "_pendingErrorsClear" : "_pendingClear"] = token), errorsOnly) {
-          for (let [id, row] of this._rows) row.level === "error" && this._rows.delete(id);
+          for (let [id2, row] of this._rows) row.level === "error" && this._rows.delete(id2);
           for (let [sig, row] of this._recentBySig) row.level === "error" && this._recentBySig.delete(sig);
           this._errorsClear = token;
         } else
@@ -5322,8 +5557,8 @@
         }
         let now = this._now(), rows = [];
         for (let i = 0; i < Math.min(length, LIMITS.memory); i++) {
-          let old = ownValue(raw, String(i)), ts = ownValue(old, "t"), message = ownValue(old, "msg"), count = ownValue(old, "n");
-          if (!timestamp(ts) || ts < now - LIMITS.ttlMs || typeof message != "string" || count !== void 0 && (!Number.isSafeInteger(count) || count < 1)) continue;
+          let old = ownValue(raw, String(i)), ts = ownValue(old, "t"), message = ownValue(old, "msg"), count2 = ownValue(old, "n");
+          if (!timestamp(ts) || ts < now - LIMITS.ttlMs || typeof message != "string" || count2 !== void 0 && (!Number.isSafeInteger(count2) || count2 < 1)) continue;
           let kind = sanitizeLogText(ownValue(old, "kind"), 120), row = {
             id: "",
             ts,
@@ -5335,7 +5570,7 @@
             page: sanitizeLogText(ownValue(old, "page"), 120),
             sessionId: LEGACY,
             kind,
-            count: count || 1
+            count: count2 || 1
           };
           for (let key of ["phase", "where", "stack"]) ownValue(old, key) !== void 0 && (row[key] = sanitizeLogText(ownValue(old, key), key === "stack" ? 2400 : key === "where" ? 1600 : 120));
           row.id = `legacy:${i}:${hash(JSON.stringify(row))}`, (row.level !== "error" || !this._errorsClear) && rows.push(boundRecord(row));
@@ -5656,12 +5891,12 @@
       let baseRange = rec.requires.base, legacyBaseBridge = /^\^0\.(?:1|2)\./.test(String(baseRange || "")) && /^2\./.test(VERSION);
       if (baseRange && !satisfies(VERSION, baseRange) && !legacyBaseBridge) return { ok: !1, fatal: !0, state: "error", reason: `需要基座 ${baseRange}，当前 ${VERSION}` };
       if (rec.pages && !rec.pages.includes(this.snapshot.page.type)) return { ok: !1, fatal: !0, state: "skipped", reason: `不适用于 ${this.snapshot.page.type} 页` };
-      for (let [dep, range] of Object.entries(rec.requires.plugins || {})) {
+      for (let [dep, range2] of Object.entries(rec.requires.plugins || {})) {
         let d = this.plugins.get(dep);
         if (!d) return { ok: !1, fatal: !1, reason: `等待依赖 ${dep}` };
         if (["error", "disabled", "skipped"].includes(d.state)) return { ok: !1, fatal: !0, state: "error", reason: `依赖 ${dep} 不可用（${d.state}）` };
         if (d.state !== "active") return { ok: !1, fatal: !1, reason: `等待依赖 ${dep} 激活` };
-        if (range && !satisfies(d.version, range)) return { ok: !1, fatal: !0, state: "error", reason: `依赖 ${dep} 需要 ${range}，实际 ${d.version}` };
+        if (range2 && !satisfies(d.version, range2)) return { ok: !1, fatal: !0, state: "error", reason: `依赖 ${dep} 需要 ${range2}，实际 ${d.version}` };
       }
       return { ok: !0 };
     }
@@ -5693,13 +5928,13 @@
         }
       this.bus.offOwner(rec.id), this.dom.offOwner(rec.id);
     }
-    disable(id) {
-      let rec = this.plugins.get(id);
-      return rec ? (coreStore.set(`disabled:${id}`, !0), this._pending.delete(rec), this._dispose(rec), rec.state = "disabled", this._writeLog("info", rec.id, `停用 ${rec.id}`, void 0, { event: "plugin.disabled" }), this.bus.emit("plugin:disabled", { id }, { source: "core" }), !0) : !1;
+    disable(id2) {
+      let rec = this.plugins.get(id2);
+      return rec ? (coreStore.set(`disabled:${id2}`, !0), this._pending.delete(rec), this._dispose(rec), rec.state = "disabled", this._writeLog("info", rec.id, `停用 ${rec.id}`, void 0, { event: "plugin.disabled" }), this.bus.emit("plugin:disabled", { id: id2 }, { source: "core" }), !0) : !1;
     }
-    enable(id) {
-      coreStore.del(`disabled:${id}`);
-      let rec = this.plugins.get(id);
+    enable(id2) {
+      coreStore.del(`disabled:${id2}`);
+      let rec = this.plugins.get(id2);
       return rec ? (rec.state === "disabled" && (rec.state = "registered", rec.error = null, this._pending.add(rec), this._activateAll()), !0) : !1;
     }
     _onPluginError(owner, err, phase) {
@@ -5712,12 +5947,12 @@
       return createPluginApi(rec, this);
     }
     _registerCoreTabs() {
-      for (let [id, name, order2, fn] of [
+      for (let [id2, name, order2, fn] of [
         ["__core_logs", "运行日志", 2, renderLogTab],
         ["__core_plugins", "插件", 0, renderPluginList],
         ["__core_settings", "基座设置", 1, renderBaseSettings],
         ["__core_updates", "检查更新", 3, renderUpdateTab]
-      ]) this.ui.registerTab({ id, name, order: order2, render: (host) => fn(host, this) });
+      ]) this.ui.registerTab({ id: id2, name, order: order2, render: (host) => fn(host, this) });
     }
     _renderLogTab(host) {
       return renderLogTab(host, this);
@@ -5997,14 +6232,14 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           environment: {
             baseVersion: core.version,
             product: "release",
-            plugins: [...core.plugins.values()].map(({ id, version, state }) => ({ id, version, state }))
+            plugins: [...core.plugins.values()].map(({ id: id2, version, state }) => ({ id: id2, version, state }))
           }
         }),
         clear: (options) => ownValue(options, "errorsOnly") === !0 ? core.clearErrors() : core.logger.clear(options)
       }),
       open: (tab) => core.ui.openPanel(tab),
-      enable: (id) => core.enable(id),
-      disable: (id) => core.disable(id),
+      enable: (id2) => core.enable(id2),
+      disable: (id2) => core.disable(id2),
       bus: core.bus
     }, queue = Array.isArray(W.LSB_PLUGINS) ? W.LSB_PLUGINS.slice() : [];
     W.LSB = LSB, W.LSB_PLUGINS = { push(...items) {
@@ -6130,7 +6365,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   'use strict'
 
   const manifest = {
-    id: 'resume-reading', name: '断点续读', version: '1.0.8',
+    id: 'resume-reading', name: '断点续读', version: '1.0.9',
     description: '记住每帖读到哪层，回来一键续读，未读楼层标 NEW',
     author: 'you', requires: { base: '^0.1.0' }, permissions: ['read', 'storage', 'ui', 'events'],
     config: {
@@ -6145,6 +6380,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     let cfg = api.config()
     api.on('config:changed:resume-reading', () => { cfg = api.config() })
     const tidOf = () => api.page.id
+    const clearMarker = () => api.store.get('positions-cleared', '')
+    const validPoint = (f, p) => Number.isSafeInteger(f) && f >= 0 && Number.isSafeInteger(p) && p >= 1
     const floorOf = (li) => {
       const raw = li.getAttribute('data-floor')
       if (raw && /^\d+$/.test(raw)) return Number(raw)
@@ -6165,10 +6402,18 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       const t = tidArg || tidOf()
       if (!Number.isSafeInteger(Number(t)) || Number(t) <= 0) return null
       const all = loadAll()
-      all[t] = { ...(all[t] || {}), ...rec, ts: rec.ts || Date.now() }
-      api.store.set('positions', prune(all))
+      const old = all[t]
+      const oldFloor = Number(old?.f), oldPage = Number(old?.p || 1), floor = Number(rec.f), page = Number(rec.p || 1)
+      const keep = validPoint(oldFloor, oldPage) && (!validPoint(floor, page) || oldFloor >= floor)
+      if (!keep && !validPoint(floor, page)) return null
+      const next = { ...old, ...rec, f: keep ? oldFloor : floor, p: keep ? oldPage : page, ts: Math.max(Number(old?.ts) || 0, rec.ts || Date.now()) }
+      if (!next.title && old?.title) next.title = old.title
+      if ((old?.observedAt || 0) > (rec.observedAt || 0)) {
+        next.observedAt = old.observedAt; next.observedReplies = old.observedReplies
+      }
+      api.store.set('positions', prune({ ...all, [t]: next }))
       api.emit('changed', { topicId: Number(t) })
-      return all[t]
+      return next
     }
     const load = () => loadAll()[tidOf()] || null
 
@@ -6186,8 +6431,9 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
 
     function startTopic() {
       const topicId = api.page.id, page = api.page.page || 1, title = api.snapshot?.topic?.title || ''
-      const disposers = [], own = (fn) => disposers.push(fn), hideTimers = new Set(), hiding = new WeakSet()
+      const marker = clearMarker(), disposers = [], own = (fn) => disposers.push(fn), hideTimers = new Set(), hiding = new WeakSet()
       let alive = true, curFloor = 0, dirty = false
+      const saveHere = rec => marker === clearMarker() ? saveRec({ title, ...rec }, topicId) : null
 
       function throttle(fn, wait) {
         let t = null, last = 0
@@ -6199,7 +6445,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           else if (!t) t = setTimeout(() => { t = null; last = Date.now(); if (alive) fn() }, rem)
         }
       }
-      const flush = () => { if (!dirty) return; dirty = false; saveRec({ f: curFloor, p: page, title }, topicId) }
+      const flush = () => { if (!dirty) return; dirty = false; saveHere({ f: curFloor, p: page }) }
       const flushLater = throttle(flush, 1200)
 
       function lastVisibleFloor() {
@@ -6225,7 +6471,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       const observedTopic=api.snapshot?.topic
       const observed=Number(observedTopic?.id)===Number(topicId)?observedTopic.replies:null
       const observation=Number.isSafeInteger(observed)&&observed>=0?{observedReplies:observed,observedAt:Date.now()}:{}
-      saveRec({ f: saved?.f || 0, p: saved?.p || page, title: title || saved?.title || '', ...observation }, topicId)
+      saveHere({ f: saved?.f || 0, p: saved?.p || page, ...observation })
 
       api.ui.style(
         '.lsb-new{display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:#fff;background:var(--brand,#5eaaa0);border-radius:4px;padding:1px 5px;vertical-align:middle;line-height:1.3}' +
@@ -6300,7 +6546,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           bar.className = 'lsb-resume-bar'
           info.textContent = `上次读到 #${saved.f}${unreadCount ? ` · 还有 ${unreadCount} 层没看` : ''}${samePage ? '' : ` · 在第 ${saved.p} 页`}`
           go.className = 'lsb-btn is-primary'; go.textContent = samePage ? '接着看' : `去第 ${saved.p} 页`
-          go.onclick = () => { if (samePage) jump(saved.f); else window.location.assign(api.routes.topic(topicId, saved.p)); bar.remove() }
+          go.onclick = () => { if (marker === clearMarker()) { if (samePage) jump(saved.f); else window.location.assign(api.routes.topic(topicId, saved.p)) } bar.remove() }
           no.className = 'lsb-btn'; no.textContent = '忽略'; no.onclick = () => bar.remove()
           bar.append(info, go, no); document.body.appendChild(bar)
           const autoHide = setTimeout(() => bar.remove(), 15000)
@@ -6309,8 +6555,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       }
 
       return {
-        load: () => loadAll()[topicId] || null, jump, markNode, unreadCount,
-        saveFloor: (f) => { if (!alive) return null; curFloor = f; return saveRec({ f, p: page, title }, topicId) },
+        marker, jump, markNode, unreadCount,
+        saveFloor: (f) => { if (!alive) return null; curFloor = Math.max(curFloor, f); return saveHere({ f, p: page }) },
         markCount: () => markUnread(curFloor || (saved ? saved.f : 0)),
         dispose() { alive = false; for (const fn of disposers.splice(0)) fn() },
       }
@@ -6327,6 +6573,14 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     api.on('route:changed', syncTopic)
     api.dom.each('li.post-entry', (li) => session?.markNode(li))
     api.onDispose(() => { session?.dispose(); session = null })
+    let seenClear
+    function observeClear({ marker } = {}) {
+      if (!marker || marker === seenClear || marker !== clearMarker()) return
+      seenClear = marker
+      if (session && session.marker !== marker) { session.dispose(); session = null }
+      api.emit('changed', {})
+    }
+    api.tabs?.on?.('cleared', observeClear)
 
     const timeAgo = (ts) => {
       const s = Math.max(1, (Date.now() - ts) / 1000)
@@ -6343,9 +6597,21 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         const clear = document.createElement('button')
         clear.className = 'lsb-btn'; clear.textContent = '清空全部记录'; clear.style.marginTop = '10px'
         clear.onclick = async () => {
-          if (await api.ui.confirm('确定清空所有阅读记录？不可恢复。')) {
-            api.store.set('positions', {}); api.emit('changed', {}); api.ui.toast('已清空', { type: 'success' }); host.innerHTML = ''; api.ui.showTab('resume-reading')
+          if (!await api.ui.confirm('确定清空所有阅读记录？不可恢复。重新打开帖子后才会记录新位置。')) return
+          if (api.signal?.aborted) return
+          const marker = Date.now().toString(36) + ':' + Math.random().toString(36).slice(2)
+          try {
+            api.store.set('positions-cleared', marker)
+            if (clearMarker() !== marker) throw new Error('clear marker not saved')
+            api.store.set('positions', {})
+            if (Object.keys(loadAll()).length) throw new Error('positions not cleared')
+          } catch {
+            api.ui.toast('无法清空阅读记录，请检查本地存储后重试。', { type: 'error' })
+            return
           }
+          observeClear({ marker }); api.tabs?.post?.('cleared', { marker })
+          api.ui.toast('已清空', { type: 'success' })
+          if (host.isConnected) api.ui.showTab('resume-reading')
         }
         host.appendChild(clear)
       },
@@ -7379,64 +7645,137 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   'use strict'
 
   const manifest = {
-    id: 'data-migration', name: '配置迁移', version: '1.0.0',
-    description: '全库数据备份/恢复（JSON），支持文件下载、剪贴板、合并或覆盖导入',
-    author: 'you', requires: { base: '^0.1.1' }, permissions: ['read', 'storage', 'ui', 'events', 'admin'],
+    id: 'data-migration', name: '配置迁移', version: '1.1.0',
+    description: '本地分类备份、导入预览与验证恢复', author: 'you',
+    requires: { base: '^0.1.1' }, permissions: ['read', 'storage', 'ui', 'events', 'admin'],
   }
 
   function setup(api) {
-    const today = () => { const x = new Date(), p = (n) => String(n).padStart(2, '0'); return x.getFullYear() + p(x.getMonth() + 1) + p(x.getDate()) }
+    const limit = 8 * 1024 * 1024
+    const chosen = { preferences:'基础外观与阅读偏好', reading:'阅读记录、队列与分组（旧数据不区分账号）',
+      notes:'当前 UID 的私有备注与标签', watches:'行情关注与阈值规则（不含缓存与提醒状态）' }
+    const labels = {inserted:'新增',replaced:'覆盖',conflicts:'保留本地冲突',unchanged:'相同',skipped:'跳过'}
+    const notice = (msg, type = 'info') => api.ui.toast(msg,{type})
+    const today = () => { const x = new Date(), p = n => String(n).padStart(2,'0'); return x.getFullYear()+p(x.getMonth()+1)+p(x.getDate()) }
     function download(name, text) {
-      try {
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-        a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
-        return true
-      } catch (e) { api.log('下载失败', e); return false }
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([text],{type:'application/json'}))
+      a.download = name
+      setTimeout(() => URL.revokeObjectURL(a.href),4000)
+      a.click()
     }
 
     api.ui.tab({
       name: '配置迁移', order: 68,
       render(host) {
-        const dump = api.admin.exportAll(), kb = (JSON.stringify(dump).length / 1024).toFixed(1), per = {}
-        for (const k of Object.keys(dump.data)) { const m = k.match(/^lsb_base:([^:]+):/)?.[1] || '(其它)'; per[m] = (per[m] || 0) + 1 }
-        const breakdown = Object.entries(per).sort((a, b) => b[1] - a[1]).map(([m, n]) => `${api.util.esc(m)}(${n})`).join(' · ')
-        host.innerHTML =
-          `<div class="lsb-row"><div class="lsb-row-main"><div class="lsb-row-name">当前库：${dump.count} 个键 · ${kb} KB</div><div class="lsb-row-desc">${breakdown || '空库'}</div></div></div>` +
-          '<div class="lsb-actions" style="border:0;padding:8px 0"><button class="lsb-btn is-primary" data-export>⬇ 导出备份文件</button><button class="lsb-btn" data-copy>复制到剪贴板</button></div>' +
-          '<label class="lsb-field"><span>导入：选择备份文件或直接粘贴 JSON</span><input type="file" accept=".json,application/json" data-file style="margin-bottom:6px"><textarea data-json rows="6" placeholder=\'{"app":"lsb", ...}\'></textarea></label>' +
-          '<div class="lsb-row" style="border:0"><label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" data-merge> 合并模式（保留现有同名键，只补缺失）</label><button class="lsb-btn is-primary" data-import style="margin-left:auto">⬆ 导入</button></div>' +
-          '<div class="lsb-row-desc" style="margin-top:10px">⚠️ 覆盖模式会替换同名键的全部现值；导入后建议刷新页面。备份包含各模块数据与配置，请勿分享给不信任的人（可能含 Cookie 以外的敏感本地数据）。</div>'
+        if (!api.admin.previewMigration) { host.textContent = '新版迁移需要同时更新基座。'; return }
+        host.innerHTML = '<p>勾选类别后备份或导入。默认仅含安全偏好，不迁移密钥、自动操作、媒体文件或缓存。备份留在本机，请勿分享。</p>'+
+          '<fieldset><legend>迁移类别</legend>'+Object.entries(chosen).map(([key,label]) =>
+            '<label class="lsb-field"><span><input type="checkbox" data-category="'+key+'" '+(key==='preferences'?'checked':'')+'> '+label+'</span></label>').join('')+
+          '</fieldset><div class="lsb-actions" style="border:0;padding:8px 0"><button type="button" class="lsb-btn is-primary" data-export>导出备份文件</button><button type="button" class="lsb-btn" data-copy>复制备份</button></div>'+
+          '<label class="lsb-field"><span>选择备份文件或粘贴 JSON（最多 8 MiB）</span><input type="file" accept=".json,application/json" data-file><textarea data-json rows="6" spellcheck="false" autocomplete="off"></textarea></label>'+
+          '<details><summary>兼容旧版备份</summary><p>仅导入可信旧文件。旧备份只恢复支持的记录，密钥、缓存和未知模块跳过。旧文件本身仍可能含敏感数据。</p>'+
+          '<label><input type="checkbox" data-legacy> 启用旧版兼容导入</label><br><label><input type="checkbox" data-overwrite disabled> 允许旧版备份替换冲突记录（仍保留本地备注）</label></details>'+
+          '<div class="lsb-actions"><button type="button" class="lsb-btn" data-preview>预览导入</button><button type="button" class="lsb-btn is-primary" data-apply disabled>确认导入</button></div>'+
+          '<p data-result role="status"></p><details data-breakdown hidden><summary>变更明细（最多显示 60 项）</summary><pre data-entries style="white-space:pre-wrap"></pre></details>'
 
-        host.querySelector('[data-export]').onclick = () => {
-          const name = `lsb-backup-${today()}.json`, ok = download(name, JSON.stringify(dump))
-          api.ui.toast(ok ? `已下载 ${name}` : '下载失败，请用「复制到剪贴板」', { type: ok ? 'success' : 'error' })
+        const el = sel => host.querySelector(sel)
+        const categories = () => [...host.querySelectorAll('[data-category]:checked')].map(x=>x.dataset.category)
+        const ta=el('[data-json]'), legacy=el('[data-legacy]'), overwrite=el('[data-overwrite]')
+        const result=el('[data-result]'), breakdown=el('[data-breakdown]'), apply=el('[data-apply]')
+        let preview = null, generation = 0
+        const reset = () => {
+          ++generation; preview=null; apply.disabled=true; result.textContent=''
+          breakdown.hidden=true; el('[data-entries]').textContent=''; api.admin.cancelMigration()
         }
-        host.querySelector('[data-copy]').onclick = async () => {
-          try { await navigator.clipboard.writeText(JSON.stringify(dump)); api.ui.toast('已复制到剪贴板', { type: 'success' }) }
-          catch { api.ui.toast('剪贴板不可用', { type: 'error' }) }
+        const onInput=e=>{
+          if (e.target.matches('[data-json],[data-category],[data-legacy],[data-overwrite]')) reset()
         }
-        const ta = host.querySelector('[data-json]')
-        host.querySelector('[data-file]').onchange = async (e) => {
-          const f = e.target.files?.[0]
-          if (!f) return
-          ta.value = await f.text()
-          api.ui.toast(`已读取 ${f.name}，点击「导入」确认`)
-        }
-        host.querySelector('[data-import]').onclick = async () => {
-          let payload
-          try { payload = JSON.parse(ta.value) } catch { api.ui.toast('JSON 解析失败', { type: 'error' }); return }
-          const merge = host.querySelector('[data-merge]').checked
-          if (!(await api.ui.confirm(merge ? `以合并模式导入 ${payload.count ?? '?'} 键？现有同名键保留。` : '以覆盖模式导入？同名键将被替换！', { title: '导入确认' }))) return
+        host.addEventListener('input',onInput)
+        legacy.onchange = () => { overwrite.disabled=!legacy.checked; if (!legacy.checked) overwrite.checked=false }
+        const fail = e => { result.textContent=e.message || '本地迁移失败'; notice(result.textContent,'error') }
+        async function exportSelected(copy) {
           try {
-            const r = api.admin.importAll(payload, { merge })
-            api.ui.toast(`导入完成：写入 ${r.imported}，跳过 ${r.skipped}；建议刷新页面`, { type: 'success', timeout: 5000 })
-          } catch (e) { api.ui.toast(e.message, { type: 'error' }) }
+            const opts=categories()
+            if (!opts.length) throw new Error('先选择一个备份类别')
+            if (opts.includes('notes')) {
+              const at=generation, uid=api.me?.uid
+              if (!await api.ui.confirm('将当前账号的私有备注写入本地备份？请勿分享文件或内容。',{title:'包含私有备注'})) return
+              if (at!==generation || !host.isConnected || uid!==api.me?.uid) return
+            }
+            const { payload, omitted }=api.admin.exportMigration(opts), text=JSON.stringify(payload)
+            if (new Blob([text]).size > limit) throw new Error('备份超过 8 MiB，请分组导出')
+            if (copy) await navigator.clipboard.writeText(text)
+            else download('lsb-backup-'+today()+'.json',text)
+            notice((copy?'已复制备份':'已生成备份')+(omitted?'；'+omitted+' 个异常键未导出':''),omitted?'info':'success')
+          } catch (e) { fail(e) }
+        }
+        el('[data-export]').onclick=()=>exportSelected(false)
+        el('[data-copy]').onclick=()=>exportSelected(true)
+        el('[data-file]').onchange=async e=>{
+          reset()
+          const file=e.target.files?.[0], at=generation
+          if (!file) return
+          ta.value=''
+          if(file.size>limit) { fail(new Error('文件超过 8 MiB')); return }
+          try {
+            const text=await file.text()
+            if (generation===at && host.isConnected) { ta.value=text; result.textContent='文件已读取，请先预览。' }
+          } catch { if (generation===at) fail(new Error('读取备份文件失败')) }
+        }
+        el('[data-preview]').onclick=()=>{
+          reset()
+          if (new Blob([ta.value]).size > limit) { fail(new Error('备份超过 8 MiB')); return }
+          let payload
+          try { payload=JSON.parse(ta.value) } catch { fail(new Error('JSON 解析失败')); return }
+          const opts=categories()
+          if (!opts.length && payload?.schemaVersion===2) { fail(new Error('先选择一个导入类别')); return }
+          try {
+            preview=api.admin.previewMigration(payload,{categories:opts,legacy:legacy.checked,merge:!overwrite.checked})
+            const s=preview
+            result.textContent='预览：'+s.writes+' 个存储键待写入；'+(s.inserted+s.replaced)+' 项可导入（'+s.replaced+' 项覆盖）、'+s.conflicts+' 项冲突保留、'+s.unchanged+' 项已相同、'+s.skipped+' 项跳过。'+
+              (s.legacy&&overwrite.checked?' 旧版覆盖仅替换有冲突的受支持记录，其他记录保留。':'')+
+              (!s.legacy&&opts.includes('watches')?' 已启用的规则可在下一次有效巡检时提醒。':'')
+            el('[data-entries]').textContent=s.entries.map(row=>labels[row.type]+'：'+row.label).join('\n')
+            breakdown.hidden=!s.entries.length
+            apply.disabled=!s.writes
+          } catch(e) { fail(e) }
+        }
+        apply.onclick=async()=>{
+          if (!preview) return
+          const current=preview, at=generation, original=ta.value
+          apply.disabled=true
+          if (!await api.ui.confirm('执行预览的 '+current.writes+' 个本地存储写入？建议保留原备份。',{title:'确认迁移'})) {
+            if (preview===current) apply.disabled=false
+            return
+          }
+          if (generation!==at || preview!==current || !host.isConnected) return
+          if (ta.value!==original) { reset(); return }
+          preview=null
+          try {
+            const r=api.admin.applyMigration(current)
+            if (r.failed) {
+              result.textContent=r.unrestored
+                ? '导入失败：'+r.rolledBack+' 键已回退；'+r.unrestored+' 键无法确认回退，请保留原备份并检查本地数据。'
+                : '导入失败，未保留本次写入；'+r.rolledBack+' 键已核对回退。'
+              notice(result.textContent,'error')
+            } else {
+              result.textContent='已核对 '+r.imported+' 个写入键；请刷新页面后检查。'
+              ta.value=''
+              el('[data-file]').value=''
+              notice(result.textContent,'success')
+            }
+          } catch(e) { fail(e) }
+        }
+        return ()=>{
+          ++generation; preview=null
+          host.removeEventListener('input',onInput)
+          api.admin.cancelMigration()
         }
       },
     })
 
-    api.handle('data-migration:debug', () => ({ export: () => api.admin.exportAll(), import: (p, opts) => api.admin.importAll(p, opts) }))
+    if (api.base.debug) api.handle('data-migration:debug', () => ({ export: () => api.admin.exportAll(), import: (p, opts) => api.admin.importAll(p, opts) }))
     return {}
   }
 
@@ -15000,7 +15339,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
 ;(function () {
   'use strict'
   const manifest = {
-    id: 'suite', name: '重装套件', version: '2.0.99',
+    id: 'suite', name: '重装套件', version: '2.0.100',
     description: '全家桶总览：各模块状态卡片、快捷开关、跨模块关键指标',
     author: 'you', requires: { base: '^2.4.1' }, permissions: ['read', 'ui', 'events'],
   }

@@ -34,23 +34,27 @@ async function loadBase(w, ...plugins) {
   await new Promise((r) => setTimeout(r, 30))
 }
 /* ─────────── 配置迁移 ─────────── */
-test('迁移：全库导出包含各模块键；破坏后覆盖导入恢复；合并模式保留新增', async () => {
-  const now = Date.now()
+test('迁移：旧格式仅保留支持的记录；覆盖恢复、合并保留本地，未知键或密钥不导入', async () => {
+  const cfg = 'lsb_base:skin:__config', later = 'lsb_base:reading-center:later', resume = 'lsb_base:resume-reading:__config'
+  const unknown = 'lsb_base:custom:__config', now = Date.now()
   const { w } = makeSite({
-    'lsb_base:points-ledger:series': [{ t: now - 864e5, p: 4100 }],
-    'lsb_base:x:y': { a: 1 },
-    'not_lsb:junk': true,
+    [cfg]: { shell: false, compactPostImages: true }, [later]: { 2: { title: 'saved', addedAt: now } },
+    [resume]: { keepDays: 120 }, [unknown]: { apiKey: 'hidden' }, 'not_lsb:junk': true, 'lsb_base:__core:debug': true,
   })
   await loadBase(w, PLUG('data-migration')); const dbg = await w.LSB.bus.request('data-migration:debug'); const dump = dbg.export()
   assert.equal(dump.app, 'lsb')
-  assert.ok(dump.count >= 3, `应含种子键与核心键（${dump.count}）`)
-  assert.equal(JSON.stringify(dump.data['lsb_base:x:y']), '{"a":1}'); assert.ok(!('not_lsb:junk' in dump.data), '非 lsb 键不纳入')
-  // 破坏后覆盖导入
-  w.localStorage.setItem('lsb_base:x:y', JSON.stringify({ a: 999 })); const r1 = dbg.import(dump, { merge: false }); assert.ok(r1.imported >= 3)
-  assert.equal(JSON.stringify(JSON.parse(w.localStorage.getItem('lsb_base:x:y'))), '{"a":1}')
-  // 合并模式：dump 之后新出现的键不被清除
-  w.localStorage.setItem('lsb_base:newmod:k', '"keepme"'); dbg.import(dump, { merge: true })
-  assert.equal(w.localStorage.getItem('lsb_base:newmod:k'), '"keepme"')
+  assert.equal(dump.count, 3, '只导出支持的 3 个键')
+  assert.equal(dump.data[cfg].shell, false)
+  assert.ok(!(unknown in dump.data) && !('not_lsb:junk' in dump.data), '未知键与非 lsb 键不纳入')
+  w.localStorage.setItem(cfg, JSON.stringify({ shell: true, fontUrl: 'https://example.invalid/local-only' }))
+  const r1 = dbg.import(dump, { merge: false }); assert.equal(r1.imported, 1)
+  const restored = JSON.parse(w.localStorage.getItem(cfg))
+  assert.equal(restored.shell, false); assert.equal(restored.fontUrl, 'https://example.invalid/local-only')
+  w.localStorage.setItem(later, JSON.stringify({ 1: { title: 'keepme', addedAt: now } }))
+  dump.data[unknown] = { apiKey: 'never-import' }
+  const r2 = dbg.import(dump, { merge: true }); assert.equal(r2.skipped, 1)
+  assert.equal(JSON.parse(w.localStorage.getItem(unknown)).apiKey, 'hidden')
+  assert.deepEqual(Object.keys(JSON.parse(w.localStorage.getItem(later))), ['1','2'])
   // 权限门：未声明 admin 的插件拿不到全库
   w.__err = null
   w.LSB.register({ id: 'no-admin-x', version: '1.0.0', permissions: ['read'] }, (a) => {

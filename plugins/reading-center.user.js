@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSB·阅读中心
 // @namespace    https://linux.sb/
-// @version      1.1.2
+// @version      1.1.3
 // @description  最近阅读、稍后阅读与按楼层继续阅读，数据保存在本地。
 // @author       you
 // @match        https://linux.sb/*
@@ -14,7 +14,7 @@
   'use strict'
 
   const manifest = {
-    id: 'reading-center', name: '阅读中心', version: '1.1.2',
+    id: 'reading-center', name: '阅读中心', version: '1.1.3',
     description: '统一最近阅读、稍后阅读与继续阅读', author: 'you',
     requires: { base: '^2.4.2' }, permissions: ['read', 'storage', 'ui', 'events'],
   }
@@ -27,6 +27,8 @@
     let alive = true, generation = 0, view = null, viewRefs = null
     let history = [], sourceStatus = 'unavailable', activeTab = 'recent', query = '', limit = BATCH
     let laterRaw = null, laterParsed = null, onlyObserved = false
+    let replyUid = null, replies = [], replyStatus = '', replyTicket = 0
+    const currentUid = () => !api.me?.guest && validId(api.me?.uid) ? Number(api.me.uid) : null
     const EMPTY_LATER = Object.freeze({})
     const PRIORITIES = ['normal','high','low']
     let groupFilter = '*', priorityFilter = '*', historyIds = new Set(), editingId = null, editingBaseline=null, batchingObservations=false
@@ -175,8 +177,63 @@
       return needle ? list.filter((x) => `${x.title} ${x.topicId}`.toLowerCase().includes(needle)) : list
     }
 
+    function paintReplies() {
+      const uid = currentUid(), needle = query.trim().toLowerCase(), sameAccount = replyUid === uid
+      const available = sameAccount ? replies : []
+      const list = needle ? available.filter(x => `${x.title} ${x.topicId} ${x.postId || ''}`.toLowerCase().includes(needle)) : available
+      const status = !uid ? '请登录后查看本账号的本地回帖存档。' : !sameAccount ? '正在切换账号…' : replyStatus || `${available.length} 条已存档回帖（仅本地）`
+      if (viewRefs.status.textContent !== status) viewRefs.status.textContent = status
+      viewRefs.rows.innerHTML = list.length ? list.slice(0, limit).map(({topicId, title, postId}) => {
+        const exact = postId && api.routes.topicReply
+        const url = exact ? api.routes.topicReply(topicId, postId) : api.routes.topic(topicId)
+        return `<article class="lsb-reading-row"><a class="lsb-reading-title" href="${url}">${esc(title || '帖子 #' + topicId)}</a><p>${exact ? '回帖 ID ' + postId : '旧记录，仅定位主题'}</p></article>`
+      }).join('') : needle && available.length ? '<p class="lsb-empty">没有匹配的回帖记录。</p>' : ''
+      viewRefs.more.hidden = list.length <= limit
+      viewRefs.more.textContent = `加载更多（已显示 ${Math.min(limit, list.length)} / ${list.length}）`
+      viewRefs.nativeReplies.hidden = !uid
+      if (uid) viewRefs.nativeReplies.href = api.routes.user(uid, 'replies')
+      else viewRefs.nativeReplies.removeAttribute('href')
+    }
+
+    async function refreshReplies() {
+      if (!view?.isConnected) return
+      const ticket = ++replyTicket, uid = currentUid()
+      if (replyUid !== uid) { query = ''; limit = BATCH; viewRefs.search.value = '' }
+      replyUid = uid; replies = []; replyStatus = !uid ? '' : '正在读取本地回帖存档…'
+      paint()
+      if (uid && api.hasHandler('my-archive:participation')) {
+        let data
+        try { data = await api.request('my-archive:participation', null, { timeout: 2000 }) } catch { /* status below */ }
+        if (ticket !== replyTicket || !alive || activeTab !== 'replies' || uid !== currentUid()) return
+        if (data?.uid === uid && Array.isArray(data.topics)) {
+          replies = data.topics.flatMap(entry => {
+            const { topicId, title, postIds } = entry || {}
+            if (!validId(topicId) || typeof title !== 'string') return []
+            const row = { topicId: Number(topicId), title }
+            const ids = Array.isArray(postIds) ? [...new Set(postIds.filter(validId).map(Number))] : []
+            return ids.length ? ids.map(postId => ({ ...row, postId })) : [row]
+          })
+          replyStatus = replies.length ? '' : '本账号没有已存档的回帖。'
+        } else replyStatus = '本地回帖存档暂时无法读取。'
+      } else if (uid) replyStatus = '启用「个人存档」后可查看已备份的回帖。'
+      paint()
+      if (view?.isConnected) view.dataset.ready = 'true'
+    }
+
     function paint() {
       if (!alive || !view?.isConnected) return
+      for (const b of viewRefs.tabs) {
+        const sel = b.dataset.readingTab === activeTab
+        if (b.getAttribute('aria-selected') !== String(sel)) b.setAttribute('aria-selected', String(sel))
+        if (b.classList.contains('is-primary') !== sel) b.classList.toggle('is-primary', sel)
+      }
+      const showReplies = activeTab === 'replies'
+      if (viewRefs.filters.hidden !== showReplies) viewRefs.filters.hidden = showReplies
+      if (viewRefs.note.hidden !== showReplies) viewRefs.note.hidden = showReplies
+      const placeholder = showReplies ? '标题、主题或回帖 ID' : '标题或主题 ID'
+      if (viewRefs.search.placeholder !== placeholder) viewRefs.search.placeholder = placeholder
+      if (showReplies) { if (!viewRefs.heldFilter.hidden) viewRefs.heldFilter.hidden = true; paintReplies(); return }
+      if (!viewRefs.nativeReplies.hidden) viewRefs.nativeReplies.hidden = true
       const editorInput=view.querySelector('[data-reading-group]'),editorPriority=view.querySelector('[data-reading-priority]')
       const draft=editingId&&editorInput?.closest('[data-reading-topic]')?.dataset.readingTopic===String(editingId)?{group:editorInput.value,priority:editorPriority.value}:null
       const later = loadLater(), tracked = activeTab === 'held' ? Object.entries(readHolds()) : []
@@ -206,11 +263,6 @@
         : sourceStatus === 'error' ? '阅读记录暂时无法读取，请刷新重试；稍后阅读仍可使用。'
           : '未启用断点续读，暂不能显示最近阅读；稍后阅读仍可使用。'
       if (statusEl.textContent !== nextStatus) statusEl.textContent = nextStatus
-      for (const b of viewRefs?.tabs || view.querySelectorAll('[data-reading-tab]')) {
-        const sel = b.dataset.readingTab === activeTab
-        if (b.getAttribute('aria-selected') !== String(sel)) b.setAttribute('aria-selected', String(sel))
-        if (b.classList.contains('is-primary') !== sel) b.classList.toggle('is-primary', sel)
-      }
       const rowsEl = viewRefs?.rows || view.querySelector('[data-reading-rows]')
       if (draft && view.contains(document.activeElement) && (document.activeElement===editorInput||document.activeElement===editorPriority)) return
       rowsEl.innerHTML = list.length ? list.slice(0, limit).map((x) => {
@@ -233,6 +285,7 @@
     async function refresh() {
       if (!alive) return
       const ticket = ++generation
+      if (activeTab === 'replies') return refreshReplies()
       let records = [], status = 'unavailable'
       if (api.hasHandler('resume-reading:list')) {
         try {
@@ -254,14 +307,16 @@
       query = ''; limit = BATCH; onlyObserved = false; groupFilter='*';priorityFilter='*';editingId=null
       view.innerHTML =
         '<header><h2>阅读中心</h2><p>找回读过的帖子，也留一些给下次。</p></header>' +
-        '<div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="held">收起的帖子</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div>' +
+        '<div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="held">收起的帖子</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="replies">我回过的</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div>' +
         '<div class="lsb-reading-held-filter" data-reading-held-filter hidden><button type="button" class="lsb-btn" data-reading-observed aria-pressed="false">只看已观察到的新回复</button><span data-reading-held-count role="status"></span></div>' +
         '<label class="lsb-reading-search">搜索本地记录<input type="search" placeholder="标题或主题 ID" aria-label="搜索本地阅读记录"></label>' +
         '<div class="lsb-reading-org-filter"><label>分组 <select data-reading-group-filter><option value="*">全部分组</option></select></label><label>优先级 <select data-reading-priority-filter><option value="*">全部</option><option value="high">高</option><option value="normal">普通</option><option value="low">低</option></select></label><button type="button" class="lsb-btn" data-reading-delete-group disabled>解散分组</button></div>' +
         '<p class="lsb-reading-status" data-reading-status role="status" aria-live="polite">正在读取本地记录…</p>' +
         '<div data-reading-rows></div><button type="button" class="lsb-btn" data-reading-more hidden>加载更多</button>' +
-        '<p class="lsb-reading-note">稍后阅读仅保存在本地，不会加入站点收藏。阅读记录的保留时间由「断点续读」设置决定。</p>'
+        '<p class="lsb-reading-note">稍后阅读仅保存在本地，不会加入站点收藏。阅读记录的保留时间由「断点续读」设置决定。</p>' +
+        '<a class="lsb-btn" data-reading-native-replies hidden>在站点个人主页查看回帖</a>'
       viewRefs = { status: view.querySelector('[data-reading-status]'), tabs: [...view.querySelectorAll('[data-reading-tab]')], rows: view.querySelector('[data-reading-rows]'), more: view.querySelector('[data-reading-more]'),
+        filters: view.querySelector('.lsb-reading-org-filter'), note: view.querySelector('.lsb-reading-note'), search: view.querySelector('input[type=search]'), nativeReplies: view.querySelector('[data-reading-native-replies]'),
         heldFilter: view.querySelector('[data-reading-held-filter]'), observed: view.querySelector('[data-reading-observed]'), heldCount: view.querySelector('[data-reading-held-count]') }
       view.addEventListener('input', (e) => { if (alive && e.target.type === 'search') { query = e.target.value; limit = BATCH; paint() } })
       view.addEventListener('change',e=>{
@@ -273,7 +328,17 @@
       view.addEventListener('click', (e) => {
         if (!alive) return
         const btn = e.target.closest('button')
-        if (btn?.hasAttribute('data-reading-tab')) { activeTab = btn.dataset.readingTab; limit = BATCH; paint() }
+        if (btn?.hasAttribute('data-reading-tab')) {
+          const next = btn.dataset.readingTab
+          if (next === activeTab) return
+          const enteringReplies = next === 'replies', leavingReplies = activeTab === 'replies'
+          activeTab = next; limit = BATCH
+          if (enteringReplies || leavingReplies) {
+            query = ''; viewRefs.search.value = ''; editingId = null
+            if (leavingReplies) { replyTicket++; replies = []; replyUid = null }
+            void refresh()
+          } else paint()
+        }
         else if (btn === viewRefs?.observed && activeTab === 'held') { onlyObserved = !onlyObserved; limit = BATCH; paint() }
         else if (btn?.hasAttribute('data-reading-delete-group')) void clearGroup()
         else if (btn?.hasAttribute('data-reading-refresh')) refresh()
@@ -297,6 +362,7 @@
         }
       })
       host.append(view); refresh()
+      return () => { replyTicket++; replies = []; replyUid = null; view = null; viewRefs = null }
     }
 
     function paintButton(b, all) {
@@ -391,11 +457,21 @@
         trackListItem(li, entry.button.parentElement, api.parse.listItem(li))
       }
     })
-    api.on('plugin:resume-reading:changed', () => { if (view?.isConnected) refresh() })
-    for (const ev of ['plugin:activated', 'plugin:disabled']) api.on(ev, ({ id } = {}) => { if (id === 'resume-reading' && view?.isConnected) refresh() })
+    api.on('plugin:resume-reading:changed', () => { if (view?.isConnected && activeTab !== 'replies') refresh() })
+    for (const ev of ['plugin:activated', 'plugin:disabled']) api.on(ev, ({ id } = {}) => {
+      if (view?.isConnected && id === (activeTab === 'replies' ? 'my-archive' : 'resume-reading')) refresh()
+    })
+    api.on('plugin:my-archive:changed', ({ uid } = {}) => {
+      if (view?.isConnected && activeTab === 'replies' && uid === currentUid()) void refresh()
+    })
     api.store.watch(() => { if (alive&&!batchingObservations) { paintButtons(); refreshHolds(); paint() } })
     api.ui.tab({ name: '阅读中心', order: 59, render })
-    api.handle('reading-center:open', () => { if (alive) api.ui.openPanel('reading-center') })
+    api.handle('reading-center:open', (opts) => {
+      if (!alive) return
+      const tab = opts?.tab
+      if (['recent', 'later', 'held', 'replies'].includes(tab)) activeTab = tab
+      api.ui.openPanel('reading-center')
+    })
     api.handle('reading-center:debug', () => ({ refresh, state: () => ({ activeTab, sourceStatus, recentCount: history.length, laterCount: Object.keys(loadLater()).length }) }))
     api.ui.style(
       '.lsb-reading-held{display:none!important}.lsb-reading-center{color:var(--text,#222);min-width:0}.lsb-reading-center h2{margin:0 0 6px;font-size:22px}' +

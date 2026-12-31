@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSB·断点续读
 // @namespace    https://linux.sb/
-// @version      1.0.8
+// @version      1.0.9
 // @description  记住每个帖子读到的楼层；再次进入时提示「继续阅读」，并把没读过的楼层标为 NEW。需要 LINUX.SB 基座。
 // @author       you
 // @match        https://linux.sb/*
@@ -14,7 +14,7 @@
   'use strict'
 
   const manifest = {
-    id: 'resume-reading', name: '断点续读', version: '1.0.8',
+    id: 'resume-reading', name: '断点续读', version: '1.0.9',
     description: '记住每帖读到哪层，回来一键续读，未读楼层标 NEW',
     author: 'you', requires: { base: '^0.1.0' }, permissions: ['read', 'storage', 'ui', 'events'],
     config: {
@@ -29,6 +29,8 @@
     let cfg = api.config()
     api.on('config:changed:resume-reading', () => { cfg = api.config() })
     const tidOf = () => api.page.id
+    const clearMarker = () => api.store.get('positions-cleared', '')
+    const validPoint = (f, p) => Number.isSafeInteger(f) && f >= 0 && Number.isSafeInteger(p) && p >= 1
     const floorOf = (li) => {
       const raw = li.getAttribute('data-floor')
       if (raw && /^\d+$/.test(raw)) return Number(raw)
@@ -49,10 +51,18 @@
       const t = tidArg || tidOf()
       if (!Number.isSafeInteger(Number(t)) || Number(t) <= 0) return null
       const all = loadAll()
-      all[t] = { ...(all[t] || {}), ...rec, ts: rec.ts || Date.now() }
-      api.store.set('positions', prune(all))
+      const old = all[t]
+      const oldFloor = Number(old?.f), oldPage = Number(old?.p || 1), floor = Number(rec.f), page = Number(rec.p || 1)
+      const keep = validPoint(oldFloor, oldPage) && (!validPoint(floor, page) || oldFloor >= floor)
+      if (!keep && !validPoint(floor, page)) return null
+      const next = { ...old, ...rec, f: keep ? oldFloor : floor, p: keep ? oldPage : page, ts: Math.max(Number(old?.ts) || 0, rec.ts || Date.now()) }
+      if (!next.title && old?.title) next.title = old.title
+      if ((old?.observedAt || 0) > (rec.observedAt || 0)) {
+        next.observedAt = old.observedAt; next.observedReplies = old.observedReplies
+      }
+      api.store.set('positions', prune({ ...all, [t]: next }))
       api.emit('changed', { topicId: Number(t) })
-      return all[t]
+      return next
     }
     const load = () => loadAll()[tidOf()] || null
 
@@ -70,8 +80,9 @@
 
     function startTopic() {
       const topicId = api.page.id, page = api.page.page || 1, title = api.snapshot?.topic?.title || ''
-      const disposers = [], own = (fn) => disposers.push(fn), hideTimers = new Set(), hiding = new WeakSet()
+      const marker = clearMarker(), disposers = [], own = (fn) => disposers.push(fn), hideTimers = new Set(), hiding = new WeakSet()
       let alive = true, curFloor = 0, dirty = false
+      const saveHere = rec => marker === clearMarker() ? saveRec({ title, ...rec }, topicId) : null
 
       function throttle(fn, wait) {
         let t = null, last = 0
@@ -83,7 +94,7 @@
           else if (!t) t = setTimeout(() => { t = null; last = Date.now(); if (alive) fn() }, rem)
         }
       }
-      const flush = () => { if (!dirty) return; dirty = false; saveRec({ f: curFloor, p: page, title }, topicId) }
+      const flush = () => { if (!dirty) return; dirty = false; saveHere({ f: curFloor, p: page }) }
       const flushLater = throttle(flush, 1200)
 
       function lastVisibleFloor() {
@@ -109,7 +120,7 @@
       const observedTopic=api.snapshot?.topic
       const observed=Number(observedTopic?.id)===Number(topicId)?observedTopic.replies:null
       const observation=Number.isSafeInteger(observed)&&observed>=0?{observedReplies:observed,observedAt:Date.now()}:{}
-      saveRec({ f: saved?.f || 0, p: saved?.p || page, title: title || saved?.title || '', ...observation }, topicId)
+      saveHere({ f: saved?.f || 0, p: saved?.p || page, ...observation })
 
       api.ui.style(
         '.lsb-new{display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:#fff;background:var(--brand,#5eaaa0);border-radius:4px;padding:1px 5px;vertical-align:middle;line-height:1.3}' +
@@ -184,7 +195,7 @@
           bar.className = 'lsb-resume-bar'
           info.textContent = `上次读到 #${saved.f}${unreadCount ? ` · 还有 ${unreadCount} 层没看` : ''}${samePage ? '' : ` · 在第 ${saved.p} 页`}`
           go.className = 'lsb-btn is-primary'; go.textContent = samePage ? '接着看' : `去第 ${saved.p} 页`
-          go.onclick = () => { if (samePage) jump(saved.f); else window.location.assign(api.routes.topic(topicId, saved.p)); bar.remove() }
+          go.onclick = () => { if (marker === clearMarker()) { if (samePage) jump(saved.f); else window.location.assign(api.routes.topic(topicId, saved.p)) } bar.remove() }
           no.className = 'lsb-btn'; no.textContent = '忽略'; no.onclick = () => bar.remove()
           bar.append(info, go, no); document.body.appendChild(bar)
           const autoHide = setTimeout(() => bar.remove(), 15000)
@@ -193,8 +204,8 @@
       }
 
       return {
-        load: () => loadAll()[topicId] || null, jump, markNode, unreadCount,
-        saveFloor: (f) => { if (!alive) return null; curFloor = f; return saveRec({ f, p: page, title }, topicId) },
+        marker, jump, markNode, unreadCount,
+        saveFloor: (f) => { if (!alive) return null; curFloor = Math.max(curFloor, f); return saveHere({ f, p: page }) },
         markCount: () => markUnread(curFloor || (saved ? saved.f : 0)),
         dispose() { alive = false; for (const fn of disposers.splice(0)) fn() },
       }
@@ -211,6 +222,14 @@
     api.on('route:changed', syncTopic)
     api.dom.each('li.post-entry', (li) => session?.markNode(li))
     api.onDispose(() => { session?.dispose(); session = null })
+    let seenClear
+    function observeClear({ marker } = {}) {
+      if (!marker || marker === seenClear || marker !== clearMarker()) return
+      seenClear = marker
+      if (session && session.marker !== marker) { session.dispose(); session = null }
+      api.emit('changed', {})
+    }
+    api.tabs?.on?.('cleared', observeClear)
 
     const timeAgo = (ts) => {
       const s = Math.max(1, (Date.now() - ts) / 1000)
@@ -227,9 +246,21 @@
         const clear = document.createElement('button')
         clear.className = 'lsb-btn'; clear.textContent = '清空全部记录'; clear.style.marginTop = '10px'
         clear.onclick = async () => {
-          if (await api.ui.confirm('确定清空所有阅读记录？不可恢复。')) {
-            api.store.set('positions', {}); api.emit('changed', {}); api.ui.toast('已清空', { type: 'success' }); host.innerHTML = ''; api.ui.showTab('resume-reading')
+          if (!await api.ui.confirm('确定清空所有阅读记录？不可恢复。重新打开帖子后才会记录新位置。')) return
+          if (api.signal?.aborted) return
+          const marker = Date.now().toString(36) + ':' + Math.random().toString(36).slice(2)
+          try {
+            api.store.set('positions-cleared', marker)
+            if (clearMarker() !== marker) throw new Error('clear marker not saved')
+            api.store.set('positions', {})
+            if (Object.keys(loadAll()).length) throw new Error('positions not cleared')
+          } catch {
+            api.ui.toast('无法清空阅读记录，请检查本地存储后重试。', { type: 'error' })
+            return
           }
+          observeClear({ marker }); api.tabs?.post?.('cleared', { marker })
+          api.ui.toast('已清空', { type: 'success' })
+          if (host.isConnected) api.ui.showTab('resume-reading')
         }
         host.appendChild(clear)
       },

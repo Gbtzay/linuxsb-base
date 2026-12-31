@@ -21,3 +21,7 @@
 - Explicit 5m/15m/1h/4h/1d history periods, at most 500 buckets per query; manual reload. No history requests while the market embed is collapsed; per-tab 20 requests/minute and per-board 4 simultaneous, 32 cached. Missing buckets remain missing.
 - Local watchlist (100 titles), inclusive low/high asking-floor alerts with an enable switch; evaluate only fresh complete snapshots collected by the leader; persist source-specific crossing state; no additional polling or notification permission.
 - Detail analysis: lowest-price historical close change, observed quantity change when available, current quantity per price level (first 8 levels); never infer trading.
+
+## 2.4.27
+- 历史请求临时失败不丢弃已有图线；历史手动刷新遵守服务端退避；有失败项时仅重试失败项，其他情况下仍可手动更新已显示的历史。有响应但无历史记录与传输失败分别显示，普通快照更新不轮询历史。
+- 服务端 K 线按有记录的周期排列，缺测时标明缺失桶数量，折线仍按时间留空。既不插值或补零，也不把挂牌推断为成交。

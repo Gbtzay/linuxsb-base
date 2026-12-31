@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSB·饼友备注与过滤
 // @namespace    https://linux.sb/
-// @version      1.0.2
+// @version      1.0.3
 // @description  本地保存饼友备注，并按关键词折叠列表标题或帖子正文。
 // @author       you
 // @match        https://linux.sb/*
@@ -13,7 +13,7 @@
 (function () {
   'use strict'
   const manifest = {
-    id: 'social-tools', name: '饼友备注与过滤', version: '1.0.2', description: '本地保存饼友备注，并按关键词折叠列表标题或帖子正文。',
+    id: 'social-tools', name: '饼友备注与过滤', version: '1.0.3', description: '本地保存饼友备注，并按关键词折叠列表标题或帖子正文。',
     author: 'you', requires: { base: '^2.4.17' }, permissions: ['read', 'storage', 'ui', 'events'],
     config: {
       notes: { type: 'switch', label: '显示饼友备注按钮', default: true },
@@ -115,16 +115,16 @@
     }
     // A list row normally has two links to its author: avatar and username.
     // Only mount one note by the name; never mount it inside the fixed avatar box.
-    function noteAnchor(anchor) {
-      const row = anchor.closest('li.post-item')
-      if (!row) return anchor
+    function noteAnchor(row) {
       const named = row.querySelector('a.post-author[href]')
       if (named && uidOf(named)) return named
       const avatar = row.querySelector('a.avatar-profile-link[href]')
       const avatarUid = avatar && uidOf(avatar)
-      const meta = [...row.querySelectorAll('.post-meta a[href]')].filter((a) => uidOf(a))
-      if (avatarUid) return meta.find((a) => uidOf(a) === avatarUid) || avatar
-      return meta[0] || null
+      for (const anchor of row.querySelectorAll('.post-meta a[href]')) {
+        const uid = uidOf(anchor)
+        if (uid && (!avatarUid || uid === avatarUid)) return anchor
+      }
+      return avatarUid ? avatar : null
     }
     function mountNote(anchor, button) {
       if (anchor.matches('a.avatar-profile-link')) {
@@ -135,16 +135,19 @@
       } else anchor.after(button)
       return true
     }
-    function note(anchor, config) {
-      const uid = uidOf(anchor), account = owner()
-      if (!config.notes || !anchor.isConnected || !uid || !account || uid === account || noteAnchor(anchor) !== anchor) {
-        noteNodes.get(anchor)?.remove(); noteNodes.delete(anchor); return
-      }
+    function removeNote(anchor) {
+      noteNodes.get(anchor)?.remove(); noteNodes.delete(anchor)
+    }
+    function paintNote(anchor, account) {
+      const uid = account && anchor.isConnected ? uidOf(anchor) : null
+      if (!uid || uid === account) { removeNote(anchor); return }
       let btn = noteNodes.get(anchor)
+      if (btn && !btn.isConnected) { removeNote(anchor); btn = null }
       if (!btn) {
         btn = document.createElement('button')
         btn.type = 'button'
         btn.className = 'lsb-social-button lsb-social-note'
+        btn.title = '编辑这位饼友的本地私有备注'
         btn.addEventListener('click', (event) => {
           event.preventDefault(); event.stopPropagation()
           const currentAccount = owner(), currentUid = uidOf(anchor)
@@ -162,7 +165,13 @@
       const label = api.store.get(noteKey(account, uid), '')
       const display = label ? '备注：' + label : '备注'
       if (btn.textContent !== display) btn.textContent = display
-      btn.title = '编辑这位饼友的本地私有备注'
+    }
+    function paintAddedNote(anchor) {
+      const account = api.config().notes ? owner() : ''
+      if (!account) return removeNote(anchor)
+      const row = anchor.closest('li.post-item')
+      if (row && noteAnchor(row) !== anchor) return removeNote(anchor)
+      paintNote(anchor, account)
     }
     function clearFilter(el) {
       filters.get(el)?.button.remove()
@@ -170,7 +179,7 @@
       el.classList.remove('lsb-social-collapsed')
     }
     function screen(el, config, words) {
-      if (!el.isConnected || opened.has(el) || (el.matches('.post-content') && !config.bodies)) return clearFilter(el)
+      if (!words.length || !el.isConnected || opened.has(el) || (el.matches('.post-content') && !config.bodies)) return clearFilter(el)
       const content = el.textContent.toLocaleLowerCase()
       const keyword = words.find((word) => content.includes(word))
       if (!keyword) return clearFilter(el)
@@ -192,12 +201,25 @@
     const wordsFor = (config) => String(config.keywords || '').split(/\r?\n/).map((word) => word.trim().toLocaleLowerCase()).filter(Boolean).slice(0, 80)
     function refresh() {
       const config = api.config(), words = wordsFor(config)
-      for (const [el, btn] of noteNodes) if (!el.isConnected || !config.notes || !owner() || !uidOf(el) || noteAnchor(el) !== el || !btn.isConnected) {
-        btn.remove(); noteNodes.delete(el)
+      const account = config.notes ? owner() : ''
+      const keep = new Set()
+      if (account) {
+        const rows = new Set()
+        for (const anchor of document.querySelectorAll(authorSelector)) {
+          const row = anchor.closest('li.post-item')
+          if (row) {
+            // Avatar, author and last-responder links share a row; resolve its author only once.
+            if (rows.has(row)) continue
+            rows.add(row)
+          }
+          const selected = row ? noteAnchor(row) : anchor
+          if (selected && (!row || selected.closest('li.post-item') === row)) { keep.add(selected); paintNote(selected, account) }
+        }
       }
-      for (const el of filters.keys()) if (!el.isConnected) clearFilter(el)
-      document.querySelectorAll(authorSelector).forEach((el) => note(el, config))
-      document.querySelectorAll(targetSelector).forEach((el) => screen(el, config, words))
+      for (const anchor of noteNodes.keys()) if (!keep.has(anchor)) removeNote(anchor)
+      for (const el of filters.keys()) if (!el.isConnected || !words.length) clearFilter(el)
+      if (words.length) document.querySelectorAll(targetSelector).forEach(el => screen(el, config, words))
+      else document.querySelectorAll('.lsb-social-collapsed').forEach(el => clearFilter(el))
     }
     api.ui.style('.lsb-social-button{font:inherit;color:inherit;margin-inline:4px;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lsb-social-note{display:inline-block;vertical-align:middle;font-size:.82em;line-height:1.25;padding:1px 4px;max-width:14ch;margin:0 3px;border:1px solid var(--line,#bbb);border-radius:4px;background:transparent;cursor:pointer;flex:0 0 auto;min-width:0}.lsb-social-collapsed{display:none!important}')
     api.ui.configTab({ order: 42 })
@@ -209,7 +231,7 @@
     const onStorage=e=>{if(!e.key||e.key.startsWith('lsb_base:social-tools:note'))onFocus()}
     window.addEventListener('focus',onFocus);window.addEventListener('storage',onStorage);document.addEventListener('visibilitychange',onVisible)
     api.store.watch?.((key)=>{if(!batchNotes&&String(key).startsWith('note'))paintNotes()})
-    api.dom.each(authorSelector, (el) => note(el, api.config()))
+    api.dom.each(authorSelector, paintAddedNote)
     api.dom.each(targetSelector, (el) => { const config = api.config(); screen(el, config, wordsFor(config)) })
     api.on('route:changed', () => { opened = new WeakSet(); refresh();paintNotes() })
     api.on('config:changed:social-tools', () => { opened = new WeakSet(); refresh() })

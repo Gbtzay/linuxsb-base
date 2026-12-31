@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
+import { renderUpdateTab } from '../src/core/panels/update-tab.js'
+import { VERSION } from '../src/core/core-version.js'
 import {
   SCRIPTS,
   gfJsonUrl,
@@ -55,4 +58,74 @@ test('检查更新：isLtsChannel 只认 __LSB_CHANNEL__ === lts', () => {
   } finally {
     w.__LSB_CHANNEL__ = prevC; w.__LSB_LTS_VERSION__ = prevV
   }
+})
+
+async function withUpdatePanel(markers, plugins, verify) {
+  const dom = new JSDOM('<main></main>')
+  const oldDocument = globalThis.document
+  const oldWindow = globalThis.unsafeWindow
+  try {
+    const { window } = dom
+    Object.assign(window, markers)
+    globalThis.document = window.document
+    globalThis.unsafeWindow = window
+    const host = window.document.querySelector('main')
+    const calls = []
+    const rows = Object.fromEntries(plugins.map(({ id, version }) => [id, version]))
+    const replies = {
+      [gfJsonUrl(592914)]: { version: VERSION },
+      [gfJsonUrl(592915)]: { version: rows.suite },
+      [gfJsonUrl(593319)]: { version: '3.0.1' },
+    }
+    const core = {
+      plugins: new Map(plugins.map((plugin) => [plugin.id, plugin])),
+      net: { json: async (url, options) => {
+        calls.push([url, options])
+        return replies[url]
+      } },
+      log() {},
+    }
+    renderUpdateTab(host, core)
+    assert.deepEqual(calls, [], '打开面板本身不应访问商店')
+    await verify(host, calls)
+  } finally {
+    globalThis.document = oldDocument
+    globalThis.unsafeWindow = oldWindow
+    dom.window.close()
+  }
+}
+
+test('检查更新：Extra 只显示自身整包版本，不查商店或推荐叠装', async () => {
+  await withUpdatePanel({ __LSB_EXTRA_ALL_IN_ONE__: true }, [
+    { id: 'points-title-workbench-extra', version: '3.0.7', state: 'disabled' },
+    { id: 'suite', version: '1.2.3' },
+  ], (host, calls) => {
+    assert.deepEqual([...host.querySelectorAll('[data-script]')].map((row) => row.dataset.script), ['extra'])
+    assert.match(host.textContent, /H₂O Extra/)
+    assert.match(host.textContent, /v3\.0\.7/)
+    assert.match(host.textContent, /更新状态未知/)
+    assert.match(host.textContent, /未配置 Extra 专用更新来源/)
+    assert.match(host.textContent, /请勿与氢、氧或 LTS 同时启用/)
+    assert.doesNotMatch(host.textContent, /v1\.2\.3|已是最新|两个都要装/)
+    assert.equal(host.querySelector('[data-check], [data-install], a'), null)
+    assert.deepEqual(calls, [])
+  })
+})
+
+test('检查更新：氢氧的比较仍只请求各自商店条目', async () => {
+  await withUpdatePanel({}, [{ id: 'suite', version: '1.2.3' }], async (host, calls) => {
+    assert.deepEqual([...host.querySelectorAll('[data-script]')].map((row) => row.dataset.script), ['hydrogen', 'oxygen'])
+    await host.querySelector('[data-check]').onclick()
+    assert.deepEqual(calls, [592914, 592915].map((id) => [gfJsonUrl(id), { external: true }]))
+    assert.equal(host.querySelectorAll('.lsb-badge.is-on').length, 2)
+  })
+})
+
+test('检查更新：LTS 的比较仍只使用其整包版本与商店条目', async () => {
+  await withUpdatePanel({ __LSB_CHANNEL__: 'lts', __LSB_LTS_VERSION__: '3.0.1' }, [], async (host, calls) => {
+    assert.deepEqual([...host.querySelectorAll('[data-script]')].map((row) => row.dataset.script), ['lts'])
+    await host.querySelector('[data-check]').onclick()
+    assert.deepEqual(calls, [[gfJsonUrl(593319), { external: true }]])
+    assert.match(host.querySelector('[data-script="lts"]').textContent, /v3\.0\.1.*已是最新/)
+  })
 })

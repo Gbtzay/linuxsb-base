@@ -74,11 +74,11 @@
 
 ## 2.2 正式版（当前）
 
-氢 **2.4.26** / 正式氧 **2.0.99** / LTS **2.0.99**。正式 Oxygen 收录 **22** 个非 AI 模块；开发版 Hydrogen + Oxygen 位于 `dist-dev/`，仅提供 AI 总结所需的流式、诊断、取消和 trace API，skin 保留 AI 总结历史目录入口，共 **23** 个套件模块，不构建开发版 LTS。正式 Hydrogen、Oxygen 与 LTS 均不含 AI 专用基座 API 或 AI 模块；各构建都不生成 AI 工作台卡片、快捷入口或事件桥接。Platform v2 已启用能力上下文、RequestBroker 与 ActionBroker；仍声明旧 `^0.1.x` / `^0.2.x` 的插件通过 2.x legacy facade 兼容桥继续运行。不得改对外产品名隐喻（H₂O 等）。
+氢 **2.4.27** / 正式氧 **2.0.100** / LTS **2.0.100**。正式 Oxygen 收录 **22** 个非 AI 模块；开发版 Hydrogen + Oxygen 位于 `dist-dev/`，仅提供 AI 总结所需的流式、诊断、取消和 trace API，skin 保留 AI 总结历史目录入口，共 **23** 个套件模块，不构建开发版 LTS。正式 Hydrogen、Oxygen 与 LTS 均不含 AI 专用基座 API 或 AI 模块；各构建都不生成 AI 工作台卡片、快捷入口或事件桥接。Platform v2 已启用能力上下文、RequestBroker 与 ActionBroker；仍声明旧 `^0.1.x` / `^0.2.x` 的插件通过 2.x legacy facade 兼容桥继续运行。不得改对外产品名隐喻（H₂O 等）。
 
 已移除行情采集（`title-quotes`）、UR 合成规划（`title-forge-planner`）与积分-称号工作台（`points-title-workbench`）。`points-ledger` **1.0.3** 恢复独立「积分趋势」面板页签并接入氢壳插件目录；原熔炼页材料选择增强拆分为独立模块 `title-forge-select` **1.0.0**（仅进入 Oxygen，不进入 LTS），支持在熔炼页全选材料、排除 SSR、默认排除 R 级“反贼”并恢复本地保存的勾选状态，不提交熔炼操作。
 
-`reading-center` 1.1.2 提供双界面统一阅读入口（`reading-center:open`），只消费 `resume-reading` 1.0.8 的 `resume-reading:list` / `resume-reading:get` 正式只读 RPC；历史唯一来源仍是 `positions`，全页查询与帖子追踪会话分离。稍后阅读由中心独立保存，最多 500 帖，无自动过期；收起的帖子按已观察到的回复数恢复，可筛选已观察到新回复的追踪帖，不增加网络请求；不使用调试接口或 admin 跨模块存储，也不发起站内抓取或收藏写操作。新模块不进入 LTS，详见 [阅读中心](reading-center.md)。
+`reading-center` 1.1.3 提供双界面统一阅读入口（`reading-center:open`），通过 `resume-reading` 1.0.9 的 `resume-reading:list` / `resume-reading:get` 正式只读 RPC 读取断点，历史唯一来源仍是 `positions`；「我回过的」仅按需读取 `my-archive:participation` 的当前账号本地归档，不触发抓取。稍后阅读由中心独立保存，最多 500 帖，无自动过期；收起的帖子按已观察到的回复数恢复，可筛选已观察到新回复的追踪帖，不增加网络请求；不使用调试接口或 admin 跨模块存储，也不发起站内抓取或收藏写操作。新模块不进入 LTS，详见 [阅读中心](reading-center.md)。
 
 - 油猴显示名为「氢」「氧」。Greasy Fork 列表 URL 仍可能带 `-beta` slug，以脚本头 `@version` 与油猴里的名为准。
 - 基座推进：改了 `src/` 的运行时代码则氢补丁号 +1；插件推进：改了套件或模块则氧补丁号 +1；
@@ -96,7 +96,7 @@
 - 缓存补查先于选主完成时，上位复用仍有效的检查并分享已获取结果；不延迟首次补查，也不把失败或其他内容流的结果视作成功。列表更新、锚点和插入使用完整帖子 ID；氢壳下一页返回时合并当前列表 ID，覆盖实时流与缓存期间的新增行。
 - 讨论串展开/收起仅更新当前分支并保留控件焦点；结构变化继续校验父子关系，只写入变化的结果。新路由携带有效在线名单时遵守刷新间隔；缓存恢复或名单缺失仍立即补查。在线名单与后台首页存档共享首页请求及短期有效响应，统一要求服务端重新验证；调用方取消不能影响其他消费者，旧生命周期不能回写名单。
 
-LTS 是另一条线，产物 `dist/linuxsb-lts.user.js`，油猴名 **LINUX.SB（LTS）**。一份脚本含基座与精简功能包（`ORDER_LTS`：楼层统计、断点续读、已读、首页回位、主楼预览、未读哨兵、签到日历、积分、配置迁移、年度报告、氢壳、实时流）。装 LTS 前必须先卸掉氢和氧。商店页：https://greasyfork.org/zh-CN/scripts/593319-linux-sb-lts 。LTS 仍冻新功能，只修装不上、页面花、请求打爆、数据丢。
+LTS 是另一条线，产物 `dist/linuxsb-lts.user.js`，油猴名 **LINUX.SB（LTS）**。一份脚本含基座与精简功能包（`ORDER_LTS`：楼层统计、断点续读、已读、首页回位、主楼预览、未读哨兵、签到日历、积分、配置迁移、年度报告、氢壳、实时流）。切到 LTS 前先在原渠道导出本地备份，再停用而非卸载原渠道；只启用 LTS 并核对其支持的数据后，再决定是否卸载。商店页：https://greasyfork.org/zh-CN/scripts/593319-linux-sb-lts 。LTS 仍冻新功能，只修装不上、页面花、请求打爆、数据丢。
 
 面向使用者的当前行为、限制与反馈说明见 [已知问题.md](已知问题.md)。旧版招募和功能征集公告已归档，不能用来判断当前功能范围。
 

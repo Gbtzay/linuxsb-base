@@ -8,7 +8,9 @@
 - ios27：工具 → 插件功能 → 阅读中心。
 - 无皮肤或 legacy 窄屏：右下角 H → 阅读中心。
 
-「最近阅读」按最后访问时间排序，点击标题或「继续阅读」回到保存的页码和楼层。回访主楼会刷新访问时间，并保留之前的后页断点；读到更后的楼层时更新断点。标题或主题 ID 搜索只检索本地记录。
+「最近阅读」按最后访问时间排序，点击标题或「继续阅读」回到保存的页码和楼层。其他标签页较晚保存的浅层断点不会覆盖已保存的较高楼层和对应页码，但仍会更新访问时间。清空阅读历史后，已打开的帖子不会恢复旧断点；重新打开帖子后才开始记录。标题或主题 ID 搜索只检索本地记录。
+
+「我回过的」可从阅读中心或「个人存档」进入，仅显示当前账号已经存档的回帖。可按主题标题、主题 ID 或回帖 ID 搜索；有回帖 ID 时直接定位该条，同一帖的多条回帖分别列出。没有回帖 ID 的旧记录只能打开主题；也可打开站点个人主页原生「回帖」列表。
 
 列表标题旁、正文标题下和历史条目内都有「稍后阅读」按钮。加入后可以在「稍后阅读」中找到；再次点击标题旁按钮或「移出稍后阅读」即可移除。移出队列不会清除阅读断点。稍后阅读按加入时间排序，继续阅读时使用最新的断点；缺少断点则打开帖子主楼。
 
@@ -20,7 +22,7 @@
 
 最近阅读直接复用断点续读的 `positions`，旧格式 `{ f, p, title, ts }` 无需迁移或重新抓取。默认保留 120 天、最多 500 帖，由「断点续读」设置控制；过期和损坏记录不会进入新阅读列表，已有的阅读历史清空入口继续保留。
 
-稍后阅读存入 `lsb_base:reading-center:later`，结构为主题 ID 到 `{ title, addedAt }` 的映射。本地队列与站点收藏各自独立；它不表示已经读完，不会发送收藏请求。迁移插件的全库备份包含这些记录。
+稍后阅读存入 `lsb_base:reading-center:later`，结构为主题 ID 到 `{ title, addedAt }` 的映射。本地队列与站点收藏各自独立；它不表示已经读完，不会发送收藏请求。配置迁移可显式选择「阅读记录、队列与分组」类别备份这些记录；默认不含这类旧的未按账号隔离数据。
 
 断点续读未安装、版本不支持查询接口或被停用时，阅读中心显示来源不可用说明，稍后阅读仍可打开主楼。重新启用断点续读后恢复按位置继续阅读。停用阅读中心只移除其 UI、监听和 RPC，不删除已保存数据。
 
@@ -38,11 +40,12 @@ await api.request('resume-reading:get', { topicId: 12 })
 //   href: '/topic/12?p=3&floor=82' }
 // 未找到时 get 返回 null；list 返回按时间倒序的数组。
 await api.request('reading-center:open')
+await api.request('reading-center:open', { tab: 'replies' })
 ```
 
 返回值为独立记录，查询不改写存储。阅读中心不读取其他模块的私有存储，也不依赖 `:debug`。软导航时，追踪会话捕获主题 ID、页码和标题，离开时清理延迟保存、监听和提示 UI。
 
-专项测试：`node --test --test-force-exit test/reading-center.test.js`。浏览器复验：`npm run smoke:reading`，包括 legacy / ios27 的桌面与 390px 触屏。具体范围和环境限制见 [双界面阅读验收](reading-acceptance.md)。
+专项测试：`node --test --test-force-exit test/reading-center.test.js test/reading-integrity.test.js`。浏览器复验：`npm run smoke:reading`，包括 legacy / ios27 的桌面与 390px 触屏。具体范围和环境限制见 [双界面阅读验收](reading-acceptance.md)。
 
 ## P2
 - Group and priority metadata is per topic and local; deleting a group only clears its assignments. Reading history and later-reading records are not removed.
