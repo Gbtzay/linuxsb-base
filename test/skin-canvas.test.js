@@ -934,7 +934,10 @@ test('单画布动效使用平滑减速曲线、双帧入场与完整减少动�
   const sheet = w.document.querySelector('[data-surface="tool-sheet"]')
   w.document.querySelector('[data-canvas-open="tool-sheet"]').click()
   assert.equal(sheet.getAttribute('data-canvas-surface-state'), 'opening', '打开首帧应先进入 opening 状态')
-  await wait(30)
+  const nextFrame = () => new Promise((resolve) => w.requestAnimationFrame(resolve))
+  await nextFrame()
+  assert.equal(sheet.getAttribute('data-canvas-surface-state'), 'opening', 'first rAF must not advance the sheet to open')
+  await nextFrame()
   assert.equal(sheet.getAttribute('data-canvas-surface-state'), 'open', '双 rAF 后应平滑切入 open 状态')
   const title = w.document.querySelector('[data-canvas-status-title]')
   title.textContent = '旧标题'

@@ -34,6 +34,9 @@ import {
   isMarketPage,
   isPageVisible,
 } from './collector.js'
+import { WATCH_KEY, WATCH_STATE_KEY, normalizeWatches, evaluateWatchAlerts } from './watches.js'
+import { marketSource, SERVER_CACHE_KEY, serverStale, validateServerCache, sameServerSnapshot } from './server-source.js'
+import { createRemoteQuoteStore, compactRemoteTitles, REMOTE_HISTORY_DAYS, REMOTE_HISTORY_ROWS, REMOTE_HISTORY_SNAPSHOTS } from './remote-history.js'
 import {
   ROLES,
   TITLE_LINES,
@@ -125,7 +128,7 @@ export function createQuotesEngine(runtime = null, options = {}) {
     initialSeriesBuffer = loaded.seriesBuffer
   }
 
-  const store = createQuoteTimeSeries({
+  const localStore = createQuoteTimeSeries({
     interner,
     seriesBuffer: initialSeriesBuffer,
     maxSnaps: options.maxSnaps || 0,
@@ -135,24 +138,89 @@ export function createQuotesEngine(runtime = null, options = {}) {
   const legacyMig = typeof runtime?.legacyMigration === 'function' ? runtime.legacyMigration().quotes : null
   const savedBook = storage?.get(STORAGE_KEYS.QUOTES_BOOK, null) || legacyMig?.book || null
   if (savedBook && savedBook.rows && Number.isFinite(Number(savedBook.t))) {
-    store.prevBook = savedBook
+    localStore.prevBook = savedBook
   }
 
   const savedMarket = storage?.get(STORAGE_KEYS.QUOTES_MARKET, null) || legacyMig?.market || null
   if (savedMarket && Array.isArray(savedMarket.listings)) {
-    store.marketData = savedMarket
-    store.orderBook = buildOrderBook(savedMarket.listings, interner, Number(savedMarket.fetchedAt) || 0)
+    localStore.marketData = savedMarket
+    localStore.orderBook = buildOrderBook(savedMarket.listings, interner, Number(savedMarket.fetchedAt) || 0)
     // Populate VWAP from persisted order book if available
-    const ob = store.orderBook
-    store._ensureTitleCapacity(Math.max(16, interner.size))
+    const ob = localStore.orderBook
+    localStore._ensureTitleCapacity(Math.max(16, interner.size))
     for (let tid = 0; tid < ob.titleCount; tid++) {
       const s = ob.titleOffsets[tid]
       const e = ob.titleOffsets[tid + 1]
       if (s < e) {
-        store.latestVwap[tid] = computeVwap(ob.price, ob.qty, s, e)
+        localStore.latestVwap[tid] = computeVwap(ob.price, ob.qty, s, e)
       }
     }
   }
+
+  // The server store has separate observations and never writes the local time series/book.
+  let remoteStore = null, remoteCache = null
+  const ensureRemoteStore = () => remoteStore || (remoteStore = createRemoteQuoteStore())
+  const source = () => marketSource(typeof options.getConfig === 'function' ? options.getConfig() : runtime?.config?.())
+  const getStore = (mode = source()) => mode === 'server' ? ensureRemoteStore() : localStore
+  const sharedGet = (key) => runtime?.api?.store?.get ? runtime.api.store.get(key, null) : storage?.get(key, null)
+  const sharedSet = (key, value) => runtime?.api?.store?.set ? runtime.api.store.set(key, value) : storage?.set(key, value, { immediate: true })
+  const getWatches = () => normalizeWatches(sharedGet(WATCH_KEY))
+  function setWatch(key, value) {
+    const list = getWatches().filter(r => r.key !== key)
+    if (value) list.unshift({ key, ...value })
+    const next = normalizeWatches(list)
+    sharedSet(WATCH_KEY,next)
+    return next
+  }
+  function checkWatches(market, mode) {
+    const watches = getWatches()
+    if (!watches.some(r => r.enabled)) return
+    const key = WATCH_STATE_KEY + ':' + mode
+    const result = evaluateWatchAlerts(watches,sharedGet(key),market,mode,nowFn())
+    if (!result) return
+    sharedSet(key,{at:result.at,rules:result.rules})
+    for (const hit of result.hits) {
+      try { runtime?.api?.ui?.toast?.(hit.key + ' | ' + (hit.direction === 'below' ? '低于或等于' : '高于或等于') + ' ' + hit.threshold + ' | 最低挂单 ' + hit.price, {type:'info'}) } catch { /* optional */ }
+    }
+  }
+  const readSharedCache = () => sharedGet(SERVER_CACHE_KEY)
+  const SERVER_STATE_KEY = 'quotes-server-poll-state:v1'
+  const readServerState = () => sharedGet(SERVER_STATE_KEY) || {}
+  function acceptServerCache(cache, persist = false) {
+    if (!cache?.snapshot) return null
+    const snap = cache.snapshot
+    if (remoteCache && (snap.fetchedAt < remoteCache.snapshot.fetchedAt || (snap.fetchedAt === remoteCache.snapshot.fetchedAt && snap.snapshotId !== remoteCache.snapshot.snapshotId))) return null
+    const same = remoteCache?.snapshot.snapshotId === snap.snapshotId
+    if (same && !sameServerSnapshot(remoteCache.snapshot, snap)) return null
+    let result = null
+    if (!same) {
+      const active = ensureRemoteStore()
+      remoteStore = compactRemoteTitles(active, snap.listings)
+      result = remoteStore.ingestListings(snap.listings, snap.fetchedAt, snap.coverage, { keepDays: REMOTE_HISTORY_DAYS, estimateTrades: false })
+      result.market.coverage = snap.coverage
+      Object.assign(result.market, { source: 'server', snapshotId: snap.snapshotId, priceBasis: 'asking_price', estimatedTrades: false })
+    }
+    // Keep the already accepted immutable snapshot on metadata-only updates.
+    if (!same) remoteCache = cache
+    else if (remoteCache.etag !== cache.etag) remoteCache = validateServerCache({ snapshot: remoteCache.snapshot, etag: cache.etag }, nowFn())
+    // A conditional 304 with identical trusted cache is not a storage write.
+    if (persist && readSharedCache() !== remoteCache) sharedSet(SERVER_CACHE_KEY, remoteCache)
+    return result
+  }
+  function adoptShared(emit = false) {
+    const raw = readSharedCache()
+    if (raw === remoteCache && remoteCache) return false // same canonical deep-frozen identity
+    const candidate = validateServerCache(raw, nowFn())
+    if (!candidate || (remoteCache && (candidate.snapshot.fetchedAt < remoteCache.snapshot.fetchedAt || (candidate.snapshot.fetchedAt === remoteCache.snapshot.fetchedAt && candidate.snapshot.snapshotId !== remoteCache.snapshot.snapshotId)))) return false
+    if (remoteCache && candidate.snapshot.snapshotId === remoteCache.snapshot.snapshotId) {
+      if (!sameServerSnapshot(remoteCache.snapshot, candidate.snapshot)) return false
+      if (candidate.etag === remoteCache.etag) return false
+    }
+    const result = acceptServerCache(candidate)
+    if (result && emit && source() === 'server') runtime?.emit?.(EVENTS.QUOTES_UPDATED, { fetchedAt: candidate.snapshot.fetchedAt, appended: result.appended, market: result.market, orderBook: result.orderBook, source: 'server' })
+    return !!result
+  }
+  if (source() === 'server') adoptShared()
 
   // Hydrate persisted chart/view preferences (migrating legacy title-quotes prefs cleanly)
   const savedPrefs = storage?.get(STORAGE_KEYS.QUOTES_PREFS, null)
@@ -161,6 +229,7 @@ export function createQuotesEngine(runtime = null, options = {}) {
     barMin: clampBarMin(savedPrefs?.barMin ?? legacyMig?.barMin ?? DEFAULT_BAR_MIN),
     chartH: clampChartH(savedPrefs?.chartH ?? legacyMig?.chartH ?? DEFAULT_CHART_H),
     rangeDays: clampRangeDays(savedPrefs?.rangeDays ?? 7),
+    historyInterval: ['5m','15m','1h','4h','1d'].includes(savedPrefs?.historyInterval) ? savedPrefs.historyInterval : null,
   }
 
   function persistPrefs(immediate = false) {
@@ -172,7 +241,7 @@ export function createQuotesEngine(runtime = null, options = {}) {
     if (!storage) return
     if (book !== null) storage.set(STORAGE_KEYS.QUOTES_BOOK, book, { immediate })
     if (market !== null) storage.set(STORAGE_KEYS.QUOTES_MARKET, market, { immediate })
-    storage.saveQuotesSeries(store.seriesBuffer, interner, { full, immediate })
+    storage.saveQuotesSeries(localStore.seriesBuffer, interner, { full, immediate })
   }
 
   function getKeepDays() {
@@ -183,12 +252,26 @@ export function createQuotesEngine(runtime = null, options = {}) {
 
   const collector = createMarketCollector({
     runtime,
-    store,
+    store: localStore,
+    getStore,
+    server: { cache: () => remoteCache, accept: acceptServerCache, adoptShared, fetcher: options.serverFetcher,
+      getNextAt: () => Math.max(0, Number(readServerState().nextAt) || 0),
+      setState: (state) => sharedSet(SERVER_STATE_KEY, state),
+      reserve: (nextAt) => sharedSet(SERVER_STATE_KEY, { ...readServerState(), nextAt }),
+      getError: () => typeof readServerState().lastError === 'string' ? readServerState().lastError : null,
+    },
+    onSourceChange: (mode) => {
+      // Switching off releases all remote session history, retaining only its persisted latest validated snapshot.
+      if (mode === 'local') { remoteStore = null; remoteCache = null }
+      const active = getStore(mode)
+      runtime?.emit?.(EVENTS.QUOTES_UPDATED, { market: active.marketData, orderBook: active.orderBook, fetchedAt: active.marketData?.fetchedAt || null, source: mode, sourceChanged: true })
+    },
     now: nowFn,
     tabId: options.tabId,
     getConfig: options.getConfig,
     enableElection: options.enableElection !== false,
     enableAutoStart: options.enableAutoStart === true,
+    onMarketAccepted: checkWatches,
     onIngest: (ingested) => {
       persistSeriesAndMarket({
         full: !ingested.appended,
@@ -199,7 +282,8 @@ export function createQuotesEngine(runtime = null, options = {}) {
   })
 
   function ingestListings(listings, now = nowFn(), coverage = {}) {
-    const res = store.ingestListings(listings, now, coverage, { keepDays: getKeepDays() })
+    if (source() === 'server') return false
+    const res = localStore.ingestListings(listings, now, coverage, { keepDays: getKeepDays() })
     persistSeriesAndMarket({
       full: !res.appended,
       market: res.market,
@@ -215,30 +299,46 @@ export function createQuotesEngine(runtime = null, options = {}) {
   }
 
   function pushSnap(snap, now = nowFn()) {
-    const appended = store.pushSnap(snap, now, { keepDays: getKeepDays() })
+    if (source() === 'server') return false
+    const appended = localStore.pushSnap(snap, now, { keepDays: getKeepDays() })
     persistSeriesAndMarket({ full: !appended })
     return appended
   }
 
   function reset() {
-    store.reset()
+    if (source() === 'server') {
+      remoteStore = null; remoteCache = null; collector.resetError()
+      if (runtime?.api?.store?.set) runtime.api.store.set(SERVER_CACHE_KEY, null)
+      else storage?.set(SERVER_CACHE_KEY, null, { immediate: true })
+      return
+    }
+    localStore.reset()
     collector.resetError()
     if (storage) {
       storage.set(STORAGE_KEYS.QUOTES_BOOK, null)
       storage.set(STORAGE_KEYS.QUOTES_MARKET, null)
-      storage.saveQuotesSeries(store.seriesBuffer, interner, { full: true })
+      storage.saveQuotesSeries(localStore.seriesBuffer, interner, { full: true })
     }
   }
 
   function getPriceByKey(keyOrTid) {
+    const store = getStore()
+    const activeInterner = store.interner
     const tid = store.resolveTid(keyOrTid)
-    if (tid < 0) return null
+    if (tid < 0) {
+      // Keep compatibility for a known local key that is absent in the server source, without exposing local prices.
+      if (store !== localStore && typeof keyOrTid === 'string' && interner.has(keyOrTid)) {
+        const localTid = interner.idOf(keyOrTid)
+        return { titleId: -1, key: keyOrTid, name: interner.nameOf(localTid), rarity: interner.rarityOf(localTid), listed: false, lo: null, hi: null, mid: null, vwap: null, supply: 0, changePct: null }
+      }
+      return null
+    }
     const listed = store.latestListed[tid] === 1
     return {
       titleId: tid,
-      key: interner.keyOf(tid),
-      name: interner.nameOf(tid),
-      rarity: interner.rarityOf(tid),
+      key: activeInterner.keyOf(tid),
+      name: activeInterner.nameOf(tid),
+      rarity: activeInterner.rarityOf(tid),
       listed,
       lo: listed ? store.latestLo[tid] : null,
       hi: listed ? store.latestHi[tid] : null,
@@ -250,12 +350,19 @@ export function createQuotesEngine(runtime = null, options = {}) {
   }
 
   function status() {
+    const store = getStore()
+    const remote = source() === 'server'
+    const lastError = collector.lastErr()
     return {
-      lastAt: collector.lastAt(),
-      lastErr: collector.lastErr(),
+      source: remote ? 'server' : 'local',
+      stale: remote && !!store.marketData && (serverStale(store.marketData.fetchedAt, nowFn()) || !!lastError),
+      priceBasis: remote ? 'asking_price' : null,
+      lastAt: collector.lastAt() ?? store.marketData?.fetchedAt ?? null,
+      lastErr: lastError,
       snapCount: store.seriesBuffer.snapCount,
       rowCount: store.seriesBuffer.rowCount,
-      titleCount: interner.size,
+      titleCount: store.interner.size,
+      remoteHistory: remote ? { days: REMOTE_HISTORY_DAYS, maxSnapshots: REMOTE_HISTORY_SNAPSHOTS, maxRows: REMOTE_HISTORY_ROWS } : null,
       listingCount: store.orderBook.count,
       coverage: store.marketData?.coverage || null,
       fetchedAt: store.marketData?.fetchedAt || null,
@@ -304,11 +411,11 @@ export function createQuotesEngine(runtime = null, options = {}) {
       // Stateful engine actions
       pushSnap,
       ingestListings,
-      series: () => store.toLegacySeries(),
-      seriesBuffer: () => store.seriesBuffer,
-      orderBook: () => store.orderBook,
-      priceVectors: () => store.getPriceVectors(),
-      interner: () => interner,
+      series: () => getStore().toLegacySeries(),
+      seriesBuffer: () => getStore().seriesBuffer,
+      orderBook: () => getStore().orderBook,
+      priceVectors: () => getStore().getPriceVectors(),
+      interner: () => getStore().interner,
       reset,
       snap: () => collector.cycle(true),
       refresh: (opts) => collector.refreshMarket(opts),
@@ -337,7 +444,7 @@ export function createQuotesEngine(runtime = null, options = {}) {
   function registerRpcs(uiHooks = {}) {
     if (!runtime || typeof runtime.safeHandle !== 'function') return []
     const disposers = []
-    disposers.push(runtime.safeHandle(RPC.QUOTES_MARKET_DATA, () => store.marketData))
+    disposers.push(runtime.safeHandle(RPC.QUOTES_MARKET_DATA, () => getStore().marketData))
     disposers.push(runtime.safeHandle(RPC.QUOTES_REFRESH, () => collector.refreshMarket()))
     disposers.push(runtime.safeHandle(RPC.QUOTES_DEBUG, () => debugApi(uiHooks)))
     if (typeof uiHooks.openFloat === 'function') {
@@ -348,37 +455,40 @@ export function createQuotesEngine(runtime = null, options = {}) {
 
   function dispose() {
     collector.dispose()
+    remoteStore = null; remoteCache = null
   }
 
   return {
-    interner,
-    store,
+    get interner() { return getStore().interner },
+    get store() { return getStore() },
     collector,
-    get seriesBuffer() { return store.seriesBuffer },
-    get orderBook() { return store.orderBook },
+    get seriesBuffer() { return getStore().seriesBuffer },
+    get orderBook() { return getStore().orderBook },
     // Data & Price RPCs
-    getOrderBook: () => store.orderBook,
-    getPriceVectors: () => store.getPriceVectors(),
+    getOrderBook: () => getStore().orderBook,
+    getPriceVectors: () => getStore().getPriceVectors(),
     getPriceByKey,
-    getMarketData: () => store.marketData,
-    getSeriesLegacy: () => store.toLegacySeries(),
+    getMarketData: () => getStore().marketData,
+    getWatches, setWatch,
+    getSeriesLegacy: () => getStore().toLegacySeries(),
     // Columnar Chart & Board Queries
-    getTitleCandles: (keyOrTid, opts) => store.getTitleCandles(keyOrTid, opts),
-    getIndexCandles: (rarity, opts) => store.getIndexCandles(rarity, opts),
-    getTitleLineSeries: (keyOrTid, opts) => store.getTitleLineSeries(keyOrTid, opts),
-    getAnchorLineSeries: (opts) => store.getAnchorLineSeries(opts),
-    getLatestAnchors: () => store.latestAnchors,
-    getAvailableRarities: (opts) => store.getAvailableRarities(opts),
-    getMovers: (opts) => store.getMovers(opts),
-    queryMarketBoard: (opts) => store.queryMarketBoard(opts),
-    getBoardRow: (tid, opts) => store.getBoardRow(tid, opts),
-    sumFlow: (keyOrTid, opts) => store.sumFlowByKey(keyOrTid, opts),
-    getFloatMetrics: (keyOrTid, opts) => store.getFloatMetrics(keyOrTid, opts),
+    getTitleCandles: (keyOrTid, opts) => getStore().getTitleCandles(keyOrTid, opts),
+    getIndexCandles: (rarity, opts) => getStore().getIndexCandles(rarity, opts),
+    getTitleLineSeries: (keyOrTid, opts) => getStore().getTitleLineSeries(keyOrTid, opts),
+    getAnchorLineSeries: (opts) => getStore().getAnchorLineSeries(opts),
+    getLatestAnchors: () => getStore().latestAnchors,
+    getAvailableRarities: (opts) => getStore().getAvailableRarities(opts),
+    getMovers: (opts) => getStore().getMovers(opts),
+    queryMarketBoard: (opts) => getStore().queryMarketBoard(opts),
+    getBoardRow: (tid, opts) => getStore().getBoardRow(tid, opts),
+    sumFlow: (keyOrTid, opts) => getStore().sumFlowByKey(keyOrTid, opts),
+    getFloatMetrics: (keyOrTid, opts) => getStore().getFloatMetrics(keyOrTid, opts),
     // Preferences
     getPrefs: () => ({ ...prefs }),
     setChartKind: (k) => { prefs.chartKind = k === 'line' ? 'line' : 'candle'; persistPrefs(); return prefs.chartKind },
     setBarMin: (m) => { prefs.barMin = clampBarMin(m); persistPrefs(); return prefs.barMin },
     setChartHeight: (h) => { prefs.chartH = clampChartH(h); persistPrefs(); return prefs.chartH },
+    setHistoryInterval: (v) => { prefs.historyInterval = ['5m','15m','1h','4h','1d'].includes(v) ? v : null; persistPrefs(); return prefs.historyInterval },
     setRangeDays: (d) => { prefs.rangeDays = clampRangeDays(d); persistPrefs(); return prefs.rangeDays },
     // Collection, Ingestion & Lifecycle
     ingestListings,

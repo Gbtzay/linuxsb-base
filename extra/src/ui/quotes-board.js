@@ -17,6 +17,8 @@ import {
   finiteNumber,
   splitKey,
 } from '../contracts.js'
+import { describeListingDistribution } from '../quotes/watches.js'
+import { serverHistoryQuery, requestServerHistory, historyLineSeries } from '../quotes/server-source.js'
 import { CanvasChart, fmtPct, fmtPrice, periodMsFor } from './chart-canvas.js'
 
 const ANCHOR_ROLES = Object.freeze([
@@ -35,6 +37,7 @@ const RARITY_RANK = Object.freeze({ UR: 5, SSR: 4, SR: 3, R: 2, N: 1, '': 0 })
 const ROW_HEIGHT = 38
 const OVERSCAN = 5
 const DEFAULT_VIEWPORT_H = 340
+const historyTimes = [] // request budget shared by all boards in this tab
 
 function escHtml(s) {
   return String(s ?? '')
@@ -75,7 +78,8 @@ function buildQuotesEngineAdapter(engine) {
         rarities: rarList,
         lastAt: st.lastAt ?? st.fetchedAt ?? null,
         lastErr: st.lastErr || null,
-        statusText: '',
+        source: st.source,
+        statusText: st.source === 'server' ? `服务器 · 公开挂单${st.stale ? ' · 数据陈旧（保留上次完整快照）' : ''}${st.lastErr ? ' · 本轮失败' : ''}${st.fetchedAt ? ` · 快照 ${new Date(st.fetchedAt).toLocaleString('zh-CN')}` : ' · 尚无完整快照'} · 不估算成交` : '',
       }
     },
     queryBoard({ query, rarity, listedOnly, sortBy, sortDir, rangeDays }) {
@@ -477,9 +481,73 @@ export function createQuotesBoard(host, options = {}) {
 
   let adapter = buildFallbackAdapter(options.provider || options.quotesEngine)
   let disposed = false
+  // Board-local, bounded on-demand history: no polling or snapshot-store mutation.
+  const history = new Map()
+  const visibleHistory = new Set(), historyReload = new Set()
+  let historyAbort = null, historyRetryAt = 0, historyAnchors = null, historyScope = null
+  let historyInterval = null
+  function clearHistory() {
+    historyAbort?.abort()
+    historyAbort = null
+    history.clear(); visibleHistory.clear(); historyReload.clear()
+    historyAnchors = null; historyScope = null
+  }
+  function historyWaitUntil(now) {
+    while (historyTimes.length && now - historyTimes[0] >= 60000) historyTimes.shift()
+    return Math.max(historyRetryAt, historyTimes.length >= 20 ? historyTimes[0] + 60000 : 0)
+  }
+  function historyFor(name, rarity) {
+    if (options.isHistoryVisible && !options.isHistoryVisible()) return { status: 'pending', data: null }
+    const query = serverHistoryQuery(name, rarity, rangeDays, barMin, historyInterval)
+    if (!query) return { status: 'empty', data: null }
+    const key = JSON.stringify(query), cached = history.get(key)
+    visibleHistory.add(key)
+    if (cached && (cached.status === 'pending' || !historyReload.has(key))) return cached
+    const now = Date.now(), waiting = now < historyWaitUntil(now)
+    if (!waiting && [...history.values()].filter(x => x.status === 'pending').length >= 4) return cached || { status: 'pending', data: null }
+    if (!cached && history.size >= 32) {
+      const retired = [...history].find(([k, x]) => x.status !== 'pending' && !visibleHistory.has(k) && !historyReload.has(k))
+      if (!retired) return { status: waiting ? 'error' : 'pending', data: null }
+      history.delete(retired[0])
+    }
+    historyReload.delete(key)
+    // A blocked first query needs an explicit retry, not a subsequent snapshot's render.
+    if (waiting) {
+      const item = cached || { status: 'error', data: null }
+      if (!cached) history.set(key, item)
+      return item
+    }
+    if (!historyAbort) historyAbort = new AbortController()
+    const signal = historyAbort.signal
+    const item = { status: 'pending', data: cached?.data || null }
+    history.set(key, item); historyTimes.push(now)
+    requestServerHistory(query, { signal, fetcher: options.historyFetcher || win?.fetch?.bind(win) }).then(data => {
+      if (signal.aborted || disposed) return
+      item.data = data; item.status = data?.candles.length ? 'ready' : 'empty'
+      if (lastState?.source === 'server' && boardView === 'quotes') update()
+    }, err => {
+      if (signal.aborted || disposed) return
+      item.status = 'error'
+      historyRetryAt = Math.max(historyRetryAt, Date.now() + (err?.retryAfterMs || 0))
+      if (lastState?.source === 'server' && boardView === 'quotes') update()
+    })
+    return item
+  }
+  function reloadHistory() {
+    const now = Date.now()
+    if (lastState?.source !== 'server' || boardView !== 'quotes' || now < historyWaitUntil(now)) return
+    const keys = [...visibleHistory]
+    const failed = keys.filter(k => history.get(k)?.status === 'error')
+    if (!failed.length && (historyReload.size || keys.some(k => history.get(k)?.status === 'pending'))) return
+    // Retry failures first; when all visible queries are healthy, refresh them in place.
+    if (!failed.length) historyAnchors = null
+    for (const key of failed.length ? failed : keys) historyReload.add(key)
+  }
+  const historyText = (items) => items.some(x => x.status === 'pending') ? '正在读取服务器历史行情…' : items.some(x => x.status === 'error') ? '部分或全部服务器历史读取失败，可点击刷新历史重试' : '所选窗口内历史样本不足'
 
   // UI view state (persisted preferences loaded safely)
   const savedPrefs = options.initialPrefs || storage?.get?.('quotes-prefs:v1', null) || {}
+  historyInterval = ['5m','15m','1h','4h','1d'].includes(savedPrefs.historyInterval) ? savedPrefs.historyInterval : null
   let boardView = savedPrefs.boardView === 'board' ? 'board' : 'quotes'
   let chartKind = savedPrefs.chartKind === 'line' ? 'line' : 'candle'
   let rangeDays = [0, 7, 30, 90].includes(savedPrefs.rangeDays) ? savedPrefs.rangeDays : 7
@@ -500,6 +568,7 @@ export function createQuotesBoard(host, options = {}) {
   let sortCol = 'lo' // 'name' | 'rarity' | 'lo' | 'mid' | 'hi' | 'n' | 'sold'
   let sortDir = 1 // 1 = asc, -1 = desc
   let selectedKey = null
+  let viewWatches = false
 
   // Cached data & permutation indices (Int32Array for zero-alloc sort/filter!)
   let allRows = []
@@ -518,7 +587,7 @@ export function createQuotesBoard(host, options = {}) {
   let indexChart = null
 
   function persistPrefs() {
-    const patch = { boardView, chartKind, rangeDays, barMin, chartH }
+    const patch = { boardView, chartKind, rangeDays, barMin, chartH, historyInterval }
     try { storage?.set?.('quotes-prefs:v1', patch) } catch { /* ignore */ }
     if (adapter?.isEngine && adapter.engine) {
       try {
@@ -526,6 +595,7 @@ export function createQuotesBoard(host, options = {}) {
         adapter.engine.setBarMin?.(barMin)
         adapter.engine.setChartHeight?.(chartH)
         adapter.engine.setRangeDays?.(rangeDays)
+        adapter.engine.setHistoryInterval?.(historyInterval)
       } catch { /* ignore */ }
     }
     onPrefsChange?.(patch)
@@ -560,9 +630,11 @@ export function createQuotesBoard(host, options = {}) {
         `</div>` +
       `</div>` +
     `</div>` +
-    `<div class="lsb-row-desc" style="margin-bottom:6px">成交为挂单剩余变化的估计，含下架/撤单，不是真成交</div>` +
+    `<div class="lsb-row-desc" data-quotes-price-note style="margin-bottom:6px">成交为挂单剩余变化的估计，含下架/撤单，不是真成交</div>` +
     `<div data-quotes-pane="quotes">` +
+      `<div class="lsb-extra-toolbar" data-history-toolbar hidden><label>历史频率 <select data-history-period><option value="">自动</option>${['5m','15m','1h','4h','1d'].map(x=>'<option>'+x+'</option>').join('')}</select></label><button type="button" class="lsb-extra-btn is-sm" data-history-reload>刷新历史</button><span class="lsb-row-desc" data-history-status aria-live="polite">最近500个时间桶</span></div>` +
       `<div class="lsb-title-quotes-anchors" data-quotes-anchors></div>` +
+      `<div class="lsb-extra-toolbar"><button class="lsb-extra-btn is-sm" data-watch-view>自选行情</button><span data-watch-count></span></div><div data-watch-list hidden></div>` +
       `<div class="lsb-extra-chart-legend" data-quotes-overview-legend></div>` +
       `<div class="lsb-title-quotes-host" data-quotes-overview-chart></div>` +
       `<div class="lsb-extra-toolbar" style="margin-top:10px">` +
@@ -597,6 +669,7 @@ export function createQuotesBoard(host, options = {}) {
           `<span class="lsb-row-desc lsb-extra-num" data-detail-meta style="margin-right:auto"></span>` +
           `<button type="button" class="lsb-extra-btn is-sm" data-detail-close>收起图表</button>` +
         `</div>` +
+        `<div data-watch-controls hidden class="lsb-extra-toolbar"><button class="lsb-extra-btn is-sm" data-watch-toggle>加入自选</button><label>低价预警 <input type="number" min="1" data-alert-below style="width:85px"></label><label>高价预警 <input type="number" min="1" data-alert-above style="width:85px"></label><label><input type="checkbox" data-alert-enabled>启用</label><button class="lsb-extra-btn is-sm" data-alert-save>保存预警</button><span data-alert-message role="status"></span></div><div class="lsb-row-desc" data-price-analysis></div>` +
         `<div class="lsb-title-quotes-host" data-quotes-detail-chart></div>` +
         `<div class="lsb-row-desc" data-detail-footnote></div>` +
       `</div>` +
@@ -861,7 +934,7 @@ export function createQuotesBoard(host, options = {}) {
       slot.midEl.textContent = rowData.off ? '--' : fmtPrice(rowData.mid)
       slot.hiEl.textContent = rowData.off ? '--' : fmtPrice(rowData.hi)
       slot.qtyEl.textContent = rowData.off ? '0' : String(rowData.n ?? 0)
-      slot.flowEl.textContent = rowData.sold > 0 || rowData.fills > 0 ? `${rowData.fills}笔/${rowData.sold}件` : '0'
+      slot.flowEl.textContent = lastState?.source === 'server' ? '—' : rowData.sold > 0 || rowData.fills > 0 ? `${rowData.fills}笔/${rowData.sold}件` : '0'
     }
   }
 
@@ -898,7 +971,7 @@ export function createQuotesBoard(host, options = {}) {
       mid: '中位价估算',
       hi: '最高价',
       n: '在售数',
-      sold: '估量',
+      sold: lastState?.source === 'server' ? '成交未知' : '估量',
     }
     els.sortHead.querySelectorAll('[data-sort]').forEach((btn) => {
       const col = btn.getAttribute('data-sort')
@@ -951,12 +1024,32 @@ export function createQuotesBoard(host, options = {}) {
   function resolveRowData(key) {
     if (!key) return null
     if (adapter?.isEngine && typeof adapter.getRowByKey === 'function') {
-      return adapter.getRowByKey(key, { rangeDays })
+      const row=adapter.getRowByKey(key, { rangeDays })
+      if (row) return row
+      if (adapter.engine?.getWatches?.().some(w=>w.key===key)) return {...splitKey(key),key,off:true,n:0,fills:0,sold:0}
+      return null
     }
     const idx = rowIndexByKey.get(key)
     return idx != null ? allRows[idx] : null
   }
 
+  function renderWatchList() {
+    const specs = adapter.engine?.getWatches?.() || []
+    const host = root.querySelector('[data-watch-list]')
+    root.querySelector('[data-watch-count]').textContent = String(specs.length)
+    root.querySelector('[data-watch-view]').classList.toggle('is-primary',viewWatches)
+    host.hidden = !viewWatches
+    if (!viewWatches) return
+    host.replaceChildren()
+    for (const w of specs) {
+      const row = resolveRowData(w.key)
+      const btn = doc.createElement('button'); btn.type='button'; btn.className='lsb-extra-btn is-sm'
+      btn.setAttribute('data-watch-key',w.key); btn.textContent = w.key + ' | ' + (row && !row.off ? fmtPrice(row.lo) : '暂无挂单')
+      const del = doc.createElement('button'); del.type='button'; del.className='lsb-extra-btn is-sm'; del.textContent='移除'; del.setAttribute('data-watch-remove',w.key)
+      host.append(btn,del)
+    }
+  }
+  let alertEditorKey = null
   function renderDetailDrawer(syncDraw = false) {
     const rowData = resolveRowData(selectedKey)
     if (!selectedKey || !rowData) {
@@ -964,15 +1057,54 @@ export function createQuotesBoard(host, options = {}) {
       return
     }
     els.detail.hidden = false
+    const controls = root.querySelector('[data-watch-controls]')
+    const watch = adapter.engine?.getWatches?.().find(x=>x.key===selectedKey)
+    controls.hidden = !adapter.engine?.setWatch
+    controls.querySelector('[data-watch-toggle]').textContent = watch ? '移除自选' : '加入自选'
+    if (alertEditorKey !== selectedKey) {
+      alertEditorKey = selectedKey
+      controls.querySelector('[data-alert-below]').value = watch?.below ?? ''
+      controls.querySelector('[data-alert-above]').value = watch?.above ?? ''
+      controls.querySelector('[data-alert-enabled]').checked = !!watch?.enabled
+      controls.querySelector('[data-alert-message]').textContent = ''
+    }
+    const analysis = root.querySelector('[data-price-analysis]')
+    const dist = describeListingDistribution(lastState?.market,selectedKey)
+    analysis.textContent = dist.levelCount ? '当前挂单价位分布 ('+dist.levelCount+'档) | '+dist.levels.map(([p,q])=>fmtPrice(p)+' × '+q).join(' | ') + (dist.levelCount>dist.levels.length?' …':'') : ''
     els.detail.setAttribute('data-key', selectedKey)
     els.detailName.textContent = rowData.name
     els.detailRarity.textContent = rowData.rarity || '未知'
     els.detailRarity.setAttribute('data-rarity', rowData.rarity || '')
+    const flowText = lastState?.source === 'server' ? '成交未知' : `估 ${rowData.fills} 笔 ${rowData.sold} 件`
     els.detailMeta.textContent = rowData.off
-      ? `已下架 · 估 ${rowData.fills} 笔 · ${rowData.sold} 件`
-      : `最低挂单 ${fmtPrice(rowData.lo)} · 中位价估算 ${fmtPrice(rowData.mid)} · 最高 ${fmtPrice(rowData.hi)} · 上架 ${rowData.n} 个 · 估 ${rowData.fills} 笔 ${rowData.sold} 件`
+      ? `已下架 · ${flowText}`
+      : `最低挂单 ${fmtPrice(rowData.lo)} · 中位价估算 ${fmtPrice(rowData.mid)} · 最高 ${fmtPrice(rowData.hi)} · 上架 ${rowData.n} 个 · ${flowText}`
 
     const chart = ensureDetailChart()
+    if (lastState?.source === 'server') {
+      const item = historyFor(rowData.name, rowData.rarity)
+      if (item.data?.candles.length >= 2) {
+        const first=item.data.candles[0], last=item.data.candles.at(-1)
+        analysis.textContent += ' | 最低挂单收盘变化 '+fmtPct((last.close-first.close)/first.close)
+        if (first.totalQty != null && last.totalQty != null) analysis.textContent += ' | 在售数量变化 '+(last.totalQty-first.totalQty)+' ('+first.totalQty+' → '+last.totalQty+')'
+      }
+      const label = '服务器最低挂单价历史'
+      const bars = item.data?.candles || []
+      let footnote = label + ' | 非成交价'
+      if (item.data) footnote += ' | 缺失时段不补价 | ' + new Date(item.data.fetchedAt).toLocaleString('zh-CN') + ' | ' + (item.data.intervalMs / 60000) + ' min'
+      if (chartKind === 'line') {
+        chart.setData({ kind: 'line', series: historyLineSeries([{ data: item.data, series: { id: 'floor', label, color: '#2a9a7c' } }]), rangeDays, emptyText: historyText([item]) }, {sync: syncDraw})
+      } else {
+        chart.setData({ kind: 'candles', bars, periodMs: item.data?.intervalMs, rangeDays, barMin, emptyText: historyText([item]) }, {sync: syncDraw})
+        if (bars.length > 1) {
+          const gaps = (bars.at(-1).ts - bars[0].ts) / item.data.intervalMs + 1 - bars.length
+          if (gaps > 0) footnote += ' | K线按有记录的周期排列，中间 ' + gaps + ' 个周期无记录'
+        }
+      }
+      if (item.status !== 'ready') footnote += ' | ' + historyText([item])
+      els.detailFootnote.textContent = footnote
+      return
+    }
     if (chartKind === 'line') {
       const lineData = adapter.getTitleLines(selectedKey, { rangeDays, barMin }) || {}
       chart.setData(
@@ -1072,7 +1204,7 @@ export function createQuotesBoard(host, options = {}) {
     const moverLine = (row, isUp) => {
       const sign = row.delta > 0 ? '+' : ''
       const cls = isUp ? 'is-up' : 'is-down'
-      return `<div class="lsb-title-quotes-mover">${nameBtn(row)}<span class="lsb-extra-num lsb-extra-delta ${cls}">${sign}${escHtml(fmtPrice(row.delta))} · ${escHtml(fmtPct(row.pct))} · 估 ${row.fills || 0}笔 ${row.sold || 0}件</span></div>`
+      return `<div class="lsb-title-quotes-mover">${nameBtn(row)}<span class="lsb-extra-num lsb-extra-delta ${cls}">${sign}${escHtml(fmtPrice(row.delta))} · ${escHtml(fmtPct(row.pct))} · ${state.source === 'server' ? '成交未知' : `估 ${row.fills || 0}笔 ${row.sold || 0}件`}</span></div>`
     }
     const summarySide = (label, items) => {
       if (!items?.length) return ''
@@ -1093,7 +1225,15 @@ export function createQuotesBoard(host, options = {}) {
     if (disposed) return
     if (nextProvider) adapter = buildFallbackAdapter(nextProvider)
     const state = adapter.getBoardState({ rangeDays, barMin }) || {}
+    if (state.source !== 'server' && lastState?.source === 'server') clearHistory()
+    visibleHistory.clear()
     lastState = state
+    const histToolbar = root.querySelector('[data-history-toolbar]')
+    histToolbar.hidden = state.source !== 'server'
+    histToolbar.querySelector('[data-history-period]').value = historyInterval || ''
+    renderWatchList()
+    const note = root.querySelector('[data-quotes-price-note]')
+    if (note) note.textContent = state.source === 'server' ? '服务器公开挂单 | 总览与称号图表使用最低挂单价历史；大盘为当前会话指数，不推断成交' : '成交为挂单剩余变化的估计，含下架/撤单，不是真成交'
     allRows = Array.isArray(state.rows) ? state.rows : []
     rowIndexByKey.clear()
     for (let i = 0; i < allRows.length; i++) rowIndexByKey.set(allRows[i].key, i)
@@ -1104,6 +1244,25 @@ export function createQuotesBoard(host, options = {}) {
 
     if (boardView === 'quotes') {
       renderAnchors(state.anchors)
+      if (state.source === 'server') {
+        const scope = rangeDays+'|'+barMin+'|'+historyInterval
+        if (historyScope !== scope || !historyAnchors?.length) { historyScope=scope; historyAnchors=(state.anchors || []).slice(0,4) }
+        const entries = historyAnchors.map(a => {
+          const role = ANCHOR_ROLES.find(r => r.id === a.role)
+          return { ...historyFor(a.name, a.rarity), series: { id: a.role, label: a.name + ' (' + a.rarity + ')', color: role?.color || '#2a9a7c' } }
+        })
+        const series = historyLineSeries(entries)
+        els.overviewLegend.textContent = '服务器各锚点的最低挂单价历史，非成交价；缺失时段不补价'
+        const ready = entries.find(e => e.data)
+        if (ready) els.overviewLegend.textContent += ' | ' + (ready.data.intervalMs / 60000) + ' min | ' + new Date(ready.data.fetchedAt).toLocaleString('zh-CN')
+        if (entries.some(e => e.status !== 'ready')) els.overviewLegend.textContent += ' | ' + historyText(entries)
+        for (const e of entries) {
+          const el = doc.createElement('span'); el.style.color = e.series.color; el.textContent = ' | ' + e.series.label
+          els.overviewLegend.appendChild(el)
+        }
+        ensureOverviewChart().setData({ kind: 'line', series, rangeDays, emptyText: historyText(entries) }, { sync })
+      } else {
+        els.overviewLegend.innerHTML = ANCHOR_ROLES.map(r => `<span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:${r.color}"></i>${escHtml(r.label)}</span>`).join('')
       const anchorData = adapter.getAnchorSeries({ rangeDays, barMin }) || {}
       const snapCnt = state.snapCount ?? state.series?.length ?? 0
       ensureOverviewChart().setData(
@@ -1119,10 +1278,18 @@ export function createQuotesBoard(host, options = {}) {
         },
         { sync },
       )
+      }
       refilterAndSort()
       renderDetailDrawer(sync)
     } else {
       renderBoardPane(state, sync)
+    }
+    for (const key of historyReload) if (!visibleHistory.has(key)) historyReload.delete(key)
+    if (state.source === 'server') {
+      const now = Date.now(), until = historyWaitUntil(now)
+      const status = histToolbar.querySelector('[data-history-status]')
+      const text = '最近500个时间桶' + (until > now ? ' | 请求暂缓，' + new Date(until).toLocaleTimeString('zh-CN') + ' 后可刷新' : '')
+      if (status.textContent !== text) status.textContent = text
     }
   }
 
@@ -1144,6 +1311,23 @@ export function createQuotesBoard(host, options = {}) {
     const target = e.target
     if (!target) return
 
+    if (target.closest?.('[data-history-reload]')) { reloadHistory(); update(null,{sync:true}); return }
+    if (target.closest?.('[data-watch-view]')) { viewWatches=!viewWatches; renderWatchList(); return }
+    const watchKey = target.closest?.('[data-watch-key]')?.getAttribute('data-watch-key')
+    if (watchKey) { selectKey(watchKey); return }
+    const removeWatch = target.closest?.('[data-watch-remove]')?.getAttribute('data-watch-remove')
+    if (removeWatch) { adapter.engine?.setWatch?.(removeWatch,null); alertEditorKey=null;update(null,{sync:true});return }
+    if (selectedKey && target.closest?.('[data-watch-toggle]')) {
+      const old=adapter.engine?.getWatches?.().find(x=>x.key===selectedKey)
+      adapter.engine?.setWatch?.(selectedKey,old?null:{enabled:false});alertEditorKey=null;update(null,{sync:true});return
+    }
+    if (selectedKey && target.closest?.('[data-alert-save]')) {
+      const read=n=>root.querySelector(n).value===''?null:Number(root.querySelector(n).value)
+      const below=read('[data-alert-below]'),above=read('[data-alert-above]'),enabled=root.querySelector('[data-alert-enabled]').checked
+      const msg=root.querySelector('[data-alert-message]')
+      if ([below,above].some(x=>x!=null&&(!Number.isFinite(x)||x<=0||x>Number.MAX_SAFE_INTEGER)) || (below!=null&&above!=null&&above<=below) || (enabled&&below==null&&above==null)) { msg.textContent='阈值无效';return }
+      adapter.engine?.setWatch?.(selectedKey,{below,above,enabled});update(null,{sync:true});msg.textContent='已保存';return
+    }
     const viewBtn = target.closest?.('[data-board-view]')
     if (viewBtn) {
       const next = viewBtn.getAttribute('data-board-view')
@@ -1273,6 +1457,7 @@ export function createQuotesBoard(host, options = {}) {
   }
 
   const onChange = (e) => {
+    if (e.target.matches?.('[data-history-period]')) { historyInterval=e.target.value || null; persistPrefs();update(null,{sync:true});return }
     if (e.target === els.hideOffCheck) {
       hideOff = !!els.hideOffCheck.checked
       scrollTop = 0
@@ -1298,6 +1483,7 @@ export function createQuotesBoard(host, options = {}) {
   function dispose() {
     if (disposed) return
     disposed = true
+    clearHistory()
     root.removeEventListener('click', onClick)
     root.removeEventListener('input', onInput)
     root.removeEventListener('change', onChange)
@@ -1381,6 +1567,7 @@ export function mountMarketEmbed({ doc = globalThis.document, win = globalThis.w
   }
 
   const body = embedEl.querySelector('[data-embed-body]')
+  const details = embedEl.querySelector('details')
   const board = createQuotesBoard(body, {
     doc,
     win,
@@ -1388,15 +1575,30 @@ export function mountMarketEmbed({ doc = globalThis.document, win = globalThis.w
     storage,
     provider,
     showHeader: false,
+    isHistoryVisible: () => details.open,
   })
+  const onToggle = () => { if (details.open) board.update(provider,{sync:true}) }
+  details.addEventListener('toggle',onToggle)
 
+  function syncEmbedStatus(nextProvider) {
+    const status = nextProvider?.status?.()
+    const label = embedEl.querySelector('[data-embed-status]')
+    if (!label) return
+    label.textContent = status?.source === 'server'
+      ? `服务器公开挂单${status.stale ? ' · 陈旧' : ''}${status.fetchedAt ? ` · 快照 ${new Date(status.fetchedAt).toLocaleString('zh-CN')}` : ' · 等待完整快照'}${status.lastErr ? ' · 本轮失败' : ''}`
+      : '展开查看实时行情、K线与大盘'
+  }
+  syncEmbedStatus(provider)
   return {
     el: embedEl,
     board,
     update(nextProvider) {
+      if (nextProvider) provider = nextProvider
       board.update(nextProvider)
+      syncEmbedStatus(provider)
     },
     dispose() {
+      details.removeEventListener('toggle',onToggle)
       board.dispose()
       embedEl.remove()
     },

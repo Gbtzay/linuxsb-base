@@ -29,3 +29,7 @@ export const installHref = (parsed, fallback) => parsed?.url || fallback
 export const hostWindow = () => (typeof unsafeWindow !== 'undefined' ? unsafeWindow : typeof window !== 'undefined' ? window : globalThis)
 export const isLtsChannel = (win = hostWindow()) => !!win && win.__LSB_CHANNEL__ === 'lts'
 export const ltsDisplayVersion = (win = hostWindow()) => (typeof win?.__LSB_LTS_VERSION__ === 'string' ? win.__LSB_LTS_VERSION__.trim() : '')
+export const isExtraChannel = (win = hostWindow()) => win?.__LSB_EXTRA_ALL_IN_ONE__ === true
+export const extraDisplayVersion = (pluginVersion) => (
+  typeof __LSB_EXTRA_VERSION__ === 'string' ? __LSB_EXTRA_VERSION__ : typeof pluginVersion === 'string' ? pluginVersion.trim() : ''
+)

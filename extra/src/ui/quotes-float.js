@@ -98,12 +98,15 @@ export function createQuotesFloat(options = {}) {
     }
     if (collapseBtn) collapseBtn.textContent = collapsed ? '展开' : '收起'
     if (persist) persistState()
+    if (!collapsed) board?.update(provider,{sync:true})
   }
 
   function updateMiniTicker(stateObj = null) {
     if (!tickerEl) return
     let anchors = []
     let count = 0
+    const status = provider?.status?.()
+    const remote = status?.source === 'server'
     if (provider && typeof provider.getLatestAnchors === 'function') {
       anchors = provider.getLatestAnchors() || []
       count = provider.status?.()?.titleCount || 0
@@ -113,10 +116,10 @@ export function createQuotesFloat(options = {}) {
       count = src?.rows?.length || 0
     }
     if (!anchors.length && !count) {
-      tickerEl.textContent = '等待行情…'
+      tickerEl.textContent = remote ? '等待服务器行情…' : '等待行情…'
       return
     }
-    const parts = []
+    const parts = remote ? [`服务器挂单${status.stale ? ' · 陈旧' : ''}`] : []
     const hi = anchors.find((a) => a.role === 'hi')
     const lo = anchors.find((a) => a.role === 'lo')
     if (hi) parts.push(`高 ${hi.name} ${fmtPrice(hi.price)}`)
@@ -268,6 +271,7 @@ export function createQuotesFloat(options = {}) {
       provider,
       compact: true,
       showHeader: false,
+      isHistoryVisible: () => !collapsed,
       onSelectTitle,
     })
 

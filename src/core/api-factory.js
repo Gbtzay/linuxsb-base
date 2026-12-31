@@ -1,4 +1,5 @@
-import { makeStore, RAW_PREFIX, rawKeys, rawGet, rawSet } from '../store.js'
+import { makeStore } from '../store.js'
+import { applyMigration, exportMigration, MIGRATION_CATEGORIES, planMigration } from './migration.js'
 import * as site from '../site.js'
 import { Election } from '../election.js'
 import { VERSION } from './core-version.js'
@@ -22,6 +23,11 @@ export function createPluginApi(rec, core) {
   const wrapApi = (perm, mod, entries) => Object.freeze(Object.fromEntries(entries.map(([k, what]) => [k, (...a) => (need(perm, what), mod[k](...a))])))
   const requestOpts = (opts) => ({ ...(opts && typeof opts === 'object' ? opts : {}), signal: opts?.signal || rec.abortController?.signal })
   const store = makeStore(rec.id), emitOpts = { source: rec.id }, pluginEventPrefix = `plugin:${rec.id}:`
+  let migrationPlan
+  const migrationOwner = () => {
+    const uid = core.snapshot.me?.uid
+    return !core.snapshot.me?.guest && Number.isSafeInteger(Number(uid)) && Number(uid) > 0 ? String(uid) : ''
+  }
   const loggingContext = rec.context
   const loggingActive = () => loggingContext && !loggingContext.disposed && !loggingContext.signal.aborted
 
@@ -187,21 +193,32 @@ export function createPluginApi(rec, core) {
     admin: {
       exportAll: () => {
         need('admin', '导出全部数据')
-        const data = {}
-        for (const k of rawKeys()) data[k] = rawGet(k)
-        return { app: 'lsb', version: VERSION, exportedAt: Date.now(), count: Object.keys(data).length, data }
+        const owner = migrationOwner()
+        const {payload: {app, exportedAt, count, data}} = exportMigration(MIGRATION_CATEGORIES.filter(x=>x!=='notes'||owner),owner)
+        return {app, version:VERSION, exportedAt, count, data}
       },
       importAll: (payload, opts = {}) => {
-        need('admin', '导入全部数据')
-        if (!payload || payload.app !== 'lsb' || typeof payload.data !== 'object') throw new Error('备份文件格式不正确（缺少 app/data 字段）')
-        let imported = 0, skipped = 0
-        for (const [k, v] of Object.entries(payload.data)) {
-          if (!k.startsWith(RAW_PREFIX)) continue
-          if (opts?.merge && rawGet(k) !== undefined) { skipped++; continue }
-          rawSet(k, v); imported++
-        }
-        return { imported, skipped }
+        need('admin', '导入旧备份')
+        return applyMigration(planMigration(payload,{merge:opts?.merge === true,legacy:true},migrationOwner()),migrationOwner())
       },
+      exportMigration: (categories) => {
+        need('admin', '选择性备份')
+        return exportMigration(categories,migrationOwner())
+      },
+      previewMigration: (payload, opts) => {
+        need('admin', '预览迁移')
+        migrationPlan = null
+        migrationPlan = planMigration(payload,opts,migrationOwner())
+        return Object.freeze(migrationPlan.summary)
+      },
+      applyMigration: (preview) => {
+        need('admin', '执行迁移')
+        if (!migrationPlan || migrationPlan.summary !== preview) throw new Error('请重新预览后再导入')
+        const plan = migrationPlan
+        migrationPlan = null
+        return applyMigration(plan,migrationOwner())
+      },
+      cancelMigration: () => { need('admin', '关闭迁移预览'); migrationPlan = null },
     },
 
     dom: {

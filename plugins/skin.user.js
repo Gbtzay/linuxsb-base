@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSB·界面精修
 // @namespace    https://linux.sb/
-// @version      2.0.83
+// @version      2.0.86
 // @description  旧三段式与 iOS 27 单画布双模式界面：连续正文、工具浮层、外观与布局自定义。需要 LINUX.SB 基座。
 // @author       you
 // @match        https://linux.sb/*
@@ -15,7 +15,7 @@
   const manifest = {
     id: 'skin',
     name: '界面精修',
-    version: '2.0.83',
+    version: '2.0.86',
     description: '旧三段式与 iOS 27 单画布双模式，保留正文排版与站内安全链',
     author: 'you',
     requires: { base: '^0.2.3' },
@@ -37,6 +37,7 @@
       backgroundImageLocalKey: { type: 'text', label: '本地图片资源键', default: '' },
       fontLocalKey: { type: 'text', label: '本地字体资源键', default: '' },
       typography: { type: 'switch', label: '正文排版（行高 1.75 · 中文字体栈）', default: true },
+      compactPostImages: { type: 'switch', label: '小图预览（正文与回复）', desc: '未点击的普通内容图片限制至最大 540×340px，点击仍用站点原生灯箱；关闭恢复原大小。', default: true },
       density: { type: 'select', label: '列表密度', default: '舒适', options: ['紧凑', '舒适'] },
       codeblock: { type: 'switch', label: '代码块样式强化', default: true },
       floors: { type: 'switch', label: '楼层优化（分隔线）', default: true },
@@ -247,7 +248,10 @@
       .lsb-shell-settings:active,.lsb-shell-nav .lsb-shell-link:active{transform:scale(.98)}
       #lsb-shell-timeline{position:fixed;top:calc(var(--lsb-shell-header) + 20px);right:14px;bottom:28px;width:var(--lsb-shell-timeline);z-index:7998;display:flex;flex-direction:column;align-items:center;gap:8px;font-family:${FONT_SANS};font-size:11px;font-weight:600;color:var(--text-muted,#888)}
       #lsb-shell-timeline[hidden]{display:none!important}
-      html.lsb-skin-shell-on .image-lightbox-image{max-width:100%;max-height:100%}
+      html.lsb-skin-shell-on .image-lightbox-image:not(.image-lightbox-zoomed){max-width:100%;max-height:100%}
+      /* Native zoom sets pixel dimensions and removes its own limits. Keep the actual stage within the shell's available viewport, not the full vw. */
+      html.lsb-skin-shell-on .image-lightbox-overlay{box-sizing:border-box;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+      html.lsb-skin-shell-on .image-lightbox-dialog{max-width:100%;max-height:100%;min-width:0;min-height:0}
       .lsb-shell-edge{border:0;background:transparent;color:var(--text,#222);cursor:pointer;font:inherit;font-weight:600;padding:4px;transition:color 160ms var(--lsb-ease-out),transform 140ms var(--lsb-ease-out)}
       .lsb-shell-edge:active{transform:scale(.97)}
       .lsb-shell-now{text-align:center;line-height:1.25}
@@ -601,7 +605,8 @@
   function skinCss(cfg = {}, { shellActive = false, uiMode = 'legacy' } = {}) {
     const isIos27 = uiMode === 'ios27'
     const compact = cfg.density === '紧凑'
-    const key = (shellActive ? 1 : 0) | (isIos27 ? 2 : 0) | (cfg.typography ? 4 : 0) | (compact ? 8 : 0) | (cfg.codeblock ? 16 : 0) | (cfg.floors ? 32 : 0) | (cfg.measure ? 64 : 0)
+    const previewImages = cfg.compactPostImages === true
+    const key = (shellActive ? 1 : 0) | (isIos27 ? 2 : 0) | (cfg.typography ? 4 : 0) | (compact ? 8 : 0) | (cfg.codeblock ? 16 : 0) | (cfg.floors ? 32 : 0) | (cfg.measure ? 64 : 0) | (previewImages ? 128 : 0)
     const cached = SKIN_CSS_CACHE.get(key)
     if (cached !== undefined) return cached
     const parts = []
@@ -611,6 +616,9 @@
     if (cfg.codeblock) parts.push(`html.lsb-skin-code-on .post-content pre{background:var(--bg,#f6f8fa)!important;border:1px solid var(--line,#ddd)!important;border-radius:8px!important;padding:12px 14px!important;overflow-x:auto!important;font-family:${FONT_MONO}!important;font-size:13px!important;line-height:1.55!important}\nhtml.lsb-skin-code-on .post-content code{font-family:${FONT_MONO}}\nhtml.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#eceff2);border-radius:4px;padding:1px 5px;font-size:.92em}`)
     if (cfg.floors) parts.push(`html.lsb-skin-floors-on li.post-entry{border-bottom:1px solid var(--line-soft,#eee)}`)
     if (cfg.measure) parts.push(`@media(min-width:1280px){html.lsb-skin-measure-on main.wrap{max-width:1120px!important;margin-inline:auto!important}html.lsb-skin-measure-on .post-content>p{max-width:74ch}}`)
+    // Only site-marked published raster previews. Keep authored dimensions, natural proportions,
+    // the site's own blur/sticker behavior and its separate full-resolution lightbox intact.
+    if (previewImages) parts.push(`html.lsb-skin-preview-images li.post-entry .post-content img.image-lightbox-clickable:not(.avatar-img,.emoji,.emoticon,.badge,.badge-icon,.user-badge,.rank-badge,.icon,.sticker,.sticker-image,[data-nb-editor-image-blur],[src*="/app/upload/sticker_pack/"],[data-cdn-rewrite-origin-src*="/app/upload/sticker_pack/"]):not(pre img,code img,form img,[contenteditable="true"] img,.post-avatar img,.avatar-profile-link img,.post-meta img,.post-user-group img,.attachment-editor img,.nb-editor-attachments img){max-width:min(100%,540px);max-height:min(340px,55vh);object-fit:contain}`)
     const out = parts.join('\n')
     SKIN_CSS_CACHE.set(key, out)
     return out
@@ -834,6 +842,7 @@
     return { sync, saveFile, reset, dispose }
   }
   const SKIN_PLUGIN_FEATURES = [
+    { plugin: 'social-tools', panel: 'social-notes', label: '私有备注' },
     { plugin: 'reading-center', rpc: 'reading-center:open', label: '阅读中心' },
     // @LSB_DEV_AI_START
     { plugin: 'ai-summary', panel: 'ai-summary-history', label: 'AI 历史' },
@@ -6049,6 +6058,7 @@
       const shellOn = shellUiActive()
       const path = pagePath()
       setClass(root, 'lsb-skin-type-on', !!cfg.typography)
+      setClass(root, 'lsb-skin-preview-images', cfg.compactPostImages === true)
       setClass(root, 'lsb-skin-density-compact', cfg.density === '紧凑')
       setClass(root, 'lsb-skin-code-on', !!cfg.codeblock)
       setClass(root, 'lsb-skin-floors-on', !!cfg.floors)
@@ -6482,7 +6492,11 @@
     api.ui.configTab({ name: '界面精修', order: 80, render: settingsController.render })
     settingsController.syncMenu()
     api.on('config:changed:skin', runtimeController.onConfigChanged)
-    api.on('route:changed', () => scheduleRefresh(true))
+    api.on('route:changed', () => {
+      // Let the native lightbox release its gallery, gesture and focus state on a soft navigation.
+      document.querySelector('.image-lightbox-overlay:not([hidden]) .image-lightbox-close')?.click()
+      scheduleRefresh(true)
+    })
     api.on('plugin:activated', () => runtimeController.schedulePluginSync())
     api.on('plugin:disabled', () => runtimeController.schedulePluginSync())
     api.on('topic:posts-added', scheduleTimeline)

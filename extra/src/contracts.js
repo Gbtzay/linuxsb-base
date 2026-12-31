@@ -5,9 +5,11 @@
  * Pure ES module, zero external dependencies, browser + Node/JSDOM compatible.
  */
 
+import { COMMAND_SHORTCUT_OPTIONS, DEFAULT_COMMAND_SHORTCUT } from './ui/command-shortcuts.js'
+
 export const EXTRA_PLUGIN_ID = 'points-title-workbench-extra'
 export const EXTRA_PLUGIN_NAME = '积分-称号工作台'
-export const EXTRA_VERSION = '2.4.19'
+export const EXTRA_VERSION = '2.4.27'
 
 export const LEGACY_PLUGIN_IDS = Object.freeze({
   QUOTES: 'title-quotes',
@@ -20,10 +22,14 @@ export const LEGACY_PLUGIN_IDS = Object.freeze({
 export const EXTRA_PERMISSIONS = Object.freeze(['read', 'storage', 'ui', 'events'])
 
 export const EXTRA_CONFIG_SCHEMA = Object.freeze({
+  marketSource: Object.freeze({ type: 'select', label: '行情数据源（服务器每 5 分钟，仅公开挂单）', default: 'local', options: [
+    { value: 'local', label: '本地站内采集（默认）' }, { value: 'server', label: '服务器 · linuxsb-wiki.ccwu.cc（不发送账号信息）' },
+  ] }),
   intervalSec: Object.freeze({ type: 'number', label: '行情巡检间隔 (秒)', default: 30 }),
   keepDays: Object.freeze({ type: 'number', label: '行情保留天数', default: 90 }),
   pointsIntervalHours: Object.freeze({ type: 'number', label: '积分自动快照间隔 (小时)', default: 6 }),
   pointsKeepDays: Object.freeze({ type: 'number', label: '积分保留天数', default: 365 }),
+  commandShortcut: Object.freeze({ type: 'select', label: '命令面板快捷键', default: DEFAULT_COMMAND_SHORTCUT, options: COMMAND_SHORTCUT_OPTIONS, desc: '输入、编辑、组合输入和已有对话框内不会触发；系统保留的组合键可能不可用。' }),
   enableMarketEmbed: Object.freeze({ type: 'switch', label: '交易页内嵌行情面板', default: true }),
   enableForgeSelect: Object.freeze({ type: 'switch', label: '熔炼页材料筛选助手', default: true }),
   concurrency: Object.freeze({ type: 'number', label: '市场分页并发数', default: 4 }),
@@ -34,7 +40,7 @@ export function createExtraManifest(overrides = {}) {
     id: EXTRA_PLUGIN_ID,
     name: EXTRA_PLUGIN_NAME,
     version: EXTRA_VERSION,
-    description: '独立高性能积分-称号工作台：市场行情K线/大盘/浮窗、UR 合成路径最优规划、熔炼材料筛选与积分趋势分析',
+    description: '独立高性能积分-称号工作台：市场行情K线/大盘/浮窗、UR 合成路径最优规划、熔炼材料筛选与积分趋势分析，支持全局命令面板',
     author: 'you',
     requires: { base: '^2.0.0' },
     permissions: [...EXTRA_PERMISSIONS],
@@ -447,9 +453,10 @@ export function createQuoteSeriesBuffer(snapCap = 128, rowCap = 1024) {
   }
 }
 
-export function ensureQuoteSnapCapacity(buf, neededSnaps) {
+export function ensureQuoteSnapCapacity(buf, neededSnaps, maxCap = Infinity) {
   if (neededSnaps <= buf.snapCap) return buf
-  const nextCap = Math.max(neededSnaps, buf.snapCap * 2)
+  const nextCap = Math.min(maxCap, Math.max(neededSnaps, buf.snapCap * 2))
+  if (nextCap < neededSnaps) throw new RangeError('Quote snapshot capacity exceeded')
   buf.snapTs = growTypedArray(buf.snapTs, nextCap)
   buf.snapOffsets = growTypedArray(buf.snapOffsets, nextCap + 1)
   buf.snapOverallMid = growTypedArray(buf.snapOverallMid, nextCap)
@@ -459,9 +466,10 @@ export function ensureQuoteSnapCapacity(buf, neededSnaps) {
   return buf
 }
 
-export function ensureQuoteRowCapacity(buf, neededRows) {
+export function ensureQuoteRowCapacity(buf, neededRows, maxCap = Infinity) {
   if (neededRows <= buf.rowCap) return buf
-  const nextCap = Math.max(neededRows, buf.rowCap * 2)
+  const nextCap = Math.min(maxCap, Math.max(neededRows, buf.rowCap * 2))
+  if (nextCap < neededRows) throw new RangeError('Quote row capacity exceeded')
   buf.titleId = growTypedArray(buf.titleId, nextCap)
   buf.lo = growTypedArray(buf.lo, nextCap)
   buf.hi = growTypedArray(buf.hi, nextCap)
@@ -476,8 +484,8 @@ export function ensureQuoteRowCapacity(buf, neededRows) {
 /**
  * Per-title columnar time-series with O(1) range flow prefix sums and O(log N) binary slicing.
  */
-export function createTitleSeriesBuffer(initialCap = 64) {
-  const cap = Math.max(16, initialCap | 0)
+export function createTitleSeriesBuffer(initialCap = 64, minCap = 16) {
+  const cap = Math.max(minCap, initialCap | 0)
   return {
     length: 0,
     capacity: cap,

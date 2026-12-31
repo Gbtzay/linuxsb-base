@@ -632,3 +632,20 @@ test('属性测试：多奖池精确 Gacha DP 满足贝尔曼最优方程且不�
     assert.ok(multi.expectedDraws >= req[0].qty + req[1].qty - 1e-9)
   })
 })
+
+test('P3 forge selector config off/on can reattach once with retained preferences and releases CSS off-route',async()=>{
+ const preload={'lsb_base:__core:disabled:title-forge-select':true,'lsb_base:__core:disabled:skin':true}
+ const {w,tick}=await bootPlanner({url:'https://linux.sb/gacha_forge_center',html:forgePageHtml(),preload})
+ const doc=w.document,key='lsb_base:'+EXTRA_PLUGIN_ID+':__config'
+ const set=async enabled=>{const v=JSON.parse(w.localStorage.getItem(key)||'{}');v.enableForgeSelect=enabled;w.localStorage.setItem(key,JSON.stringify(v));w.LSB.bus.emit('config:changed:'+EXTRA_PLUGIN_ID,v,{source:'core'});await tick(35)}
+ assert.ok(doc.querySelector('[data-lsb-extra-forge-controls]'));assert.ok(doc.getElementById('lsb-extra-forge-select-style'))
+ doc.querySelector('[data-lsb-forge-exclude-ssr]').click()
+ await set(false);assert.equal(doc.querySelector('[data-lsb-extra-forge-controls]'),null);assert.equal(doc.getElementById('lsb-extra-forge-select-style'),null)
+ await set(true);await set(true);assert.equal(doc.querySelectorAll('[data-lsb-extra-forge-controls]').length,1)
+ assert.equal(doc.querySelector('[data-lsb-forge-exclude-ssr]').checked,true)
+ w.history.pushState({},'','/');w.dispatchEvent(new w.PopStateEvent('popstate'));await tick(50)
+ assert.equal(doc.querySelector('[data-lsb-extra-forge-controls]'),null);assert.equal(doc.getElementById('lsb-extra-forge-select-style'),null)
+ w.history.pushState({},'','/gacha_forge_center');w.dispatchEvent(new w.PopStateEvent('popstate'));await tick(50)
+ assert.equal(doc.querySelectorAll('[data-lsb-extra-forge-controls]').length,1)
+ w.LSB.disable(EXTRA_PLUGIN_ID);assert.equal(doc.querySelector('[data-lsb-extra-forge-controls]'),null);assert.equal(doc.getElementById('lsb-extra-forge-select-style'),null)
+})

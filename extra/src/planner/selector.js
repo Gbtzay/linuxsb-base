@@ -391,7 +391,7 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
   let styleEl = null
   let started = false
   let disposed = false
-  let fallbackTimer = null
+  let fallbackTimer = null, interactionsBound = false, hasHighlights = false
   const cleanups = []
 
   function isForgePageActive() {
@@ -409,7 +409,7 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
   }
 
   function canMountControls() {
-    if (!isEnabled() || !isForgePageActive()) return false
+    if (!isForgePageActive() || !isEnabled()) return false
     if (coexistence && typeof coexistence.shouldMountForgeControls === 'function') {
       return coexistence.shouldMountForgeControls(doc)
     }
@@ -460,6 +460,7 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
   }
 
   function removeControls() {
+    unbindInteractions()
     if (controls && doc?.querySelectorAll) {
       for (const el of doc.querySelectorAll('[data-lsb-forge-excluded]')) {
         markForgeExcluded(el, false)
@@ -530,6 +531,7 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
     if (disposed || !doc) return
     if (!canMountControls()) {
       removeControls()
+      if (!isForgePageActive()) {clearHighlights();styleEl?.remove?.();styleEl=null}
       return
     }
     const inputs = findForgeMaterialInputs(doc)
@@ -539,11 +541,13 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
     }
     const target = mountTargetFor(inputs)
     if (!target) return
+    ensureStyle()
     if (!controls || mount !== target || !controls.isConnected) {
       removeControls()
       mount = target
       controls = createControls(target)
     }
+    bindInteractions()
     collectExcluded(inputs)
     applyForgeSelection(inputs, prefs, { dispatch: true })
     save(inputs)
@@ -555,8 +559,8 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
   }
 
   function scheduleSync() {
-    if (disposed) return
-    if (!isForgePageActive() && !controls) return
+    if (disposed || !started) return
+    if (!isForgePageActive() && !controls && !hasHighlights && !styleEl) return
     if (scheduler) {
       scheduler.scheduleFrame('planner:forge-sync', sync)
     } else if (fallbackTimer === null) {
@@ -565,10 +569,7 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
     }
   }
 
-  function start() {
-    if (started || disposed || !doc) return
-    started = true
-
+  function ensureStyle() {
     if (!doc.getElementById(FORGE_STYLE_ID)) {
       styleEl = doc.createElement('style')
       styleEl.id = FORGE_STYLE_ID
@@ -576,7 +577,8 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
       ;(doc.head || doc.documentElement)?.appendChild(styleEl)
     }
 
-    const onClick = (e) => {
+  }
+  const onClick = (e) => {
       if (!controls || !isForgePageActive()) return
       if (e.target?.matches?.('[data-lsb-forge-excluded]')) {
         e.preventDefault()
@@ -590,10 +592,19 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
       updateSummary(inputs)
     }
 
-    doc.addEventListener('click', onClick, true)
-    doc.addEventListener('change', onChange)
-    cleanups.push(() => doc.removeEventListener('click', onClick, true))
-    cleanups.push(() => doc.removeEventListener('change', onChange))
+  function bindInteractions() {
+    if(interactionsBound)return
+    interactionsBound=true
+    doc.addEventListener('click',onClick,true);doc.addEventListener('change',onChange)
+  }
+  function unbindInteractions() {
+    if(!interactionsBound)return
+    interactionsBound=false
+    doc.removeEventListener('click',onClick,true);doc.removeEventListener('change',onChange)
+  }
+  function start() {
+    if(started||disposed||!doc)return
+    started=true
 
     if (typeof api?.on === 'function') {
       const offRoute = api.on('route:changed', scheduleSync)
@@ -605,19 +616,19 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
       cleanups.push(coexistence.onChange(() => scheduleSync()))
     }
 
-    sync()
+    if (isForgePageActive()) sync()
   }
 
   function clearHighlights() {
-    if (!doc?.querySelectorAll) return
+    if ((!hasHighlights && !isForgePageActive()) || !doc?.querySelectorAll) return
+    hasHighlights=false
     for (const el of doc.querySelectorAll('[data-lsb-extra-plan-highlight]')) {
       el.removeAttribute('data-lsb-extra-plan-highlight')
     }
   }
 
-  function dispose() {
-    if (disposed) return
-    disposed = true
+  function stop() {
+    started = false
     if (fallbackTimer !== null) {
       clearTimeout(fallbackTimer)
       fallbackTimer = null
@@ -632,9 +643,13 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
     styleEl?.remove?.()
     styleEl = null
   }
+  function dispose() {
+    if(disposed)return
+    stop(); disposed=true
+  }
 
   return {
-    start,
+    start,stop,
     sync,
     scheduleSync,
     dispose,
@@ -645,7 +660,7 @@ export function createForgeSelector(runtime, { onPreferencesChange = null } = {}
       scheduleSync()
       return prefs
     },
-    highlightMaterials: (keys) => highlightPlanMaterials(keys, doc),
+    highlightMaterials: (keys) => { const count=highlightPlanMaterials(keys,doc);hasHighlights=count>0;if(count)ensureStyle();return count },
     selectMaterials: (keys, opts) => selectPlanMaterials(keys, doc, { preferences: prefs, ...opts }),
     clearHighlights,
     isMounted: () => !!(controls && controls.isConnected),

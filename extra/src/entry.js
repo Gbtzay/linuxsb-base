@@ -25,10 +25,14 @@ import { createAbortError, isAbortError } from './core/scheduler.js'
 import { createPointsEngine } from './points/index.js'
 import { createPlannerEngine } from './planner/index.js'
 import { createQuotesEngine, isMarketPage } from './quotes/index.js'
+import { createCommandPalette } from './ui/command-palette.js'
+import { createCommandCatalog } from './ui/command-catalog.js'
+import { createCommandShortcut } from './ui/command-shortcuts.js'
 import {
   createWorkbench,
   injectExtraStyles,
   mountMarketEmbed,
+  removeExtraStyles,
   normalizeSourceError,
 } from './ui/index.js'
 
@@ -44,19 +48,22 @@ function resolveDailyEarnRate(pointsEngine) {
   return null
 }
 
-function buildWorkbenchPayload({ runtime, quotes, points, planner }) {
+function buildWorkbenchPayload({ runtime, quotes, points, planner, readPointsSeries }) {
   const plannerState = planner.getState()
   const pData = plannerState.data || {}
   const pSources = plannerState.sources || {}
-  const marketData = quotes.getMarketData() || pData.market || null
+  const quotesStatus = quotes.status()
+  const marketData = quotes.getMarketData() || (quotesStatus.source === 'server' ? null : pData.market) || null
   const curPoints = points.lastPoints() ?? points.currentPoints() ?? runtime.currentPoints()
   const invValuation = planner.getInventoryValuation()
   const portfolioValue = invValuation?.available ? finiteNumber(invValuation.totalMid, null) : null
   const dailyEarnRate = resolveDailyEarnRate(points)
   const pointsSource = points.sourceState()
-  const quotesStatus = quotes.status()
 
-  const marketSource = pSources.market && pSources.market.status !== SOURCE_STATUS.IDLE
+  const marketSource = quotesStatus.source === 'server' ? {
+    status: marketData ? (quotesStatus.stale ? SOURCE_STATUS.STALE : SOURCE_STATUS.OK) : (quotesStatus.lastErr ? SOURCE_STATUS.UNAVAILABLE : SOURCE_STATUS.IDLE),
+    fetchedAt: marketData?.fetchedAt || null, error: quotesStatus.lastErr, stale: quotesStatus.stale, origin: 'server', issues: [],
+  } : pSources.market && pSources.market.status !== SOURCE_STATUS.IDLE
     ? { ...pSources.market }
     : {
       status: marketData ? SOURCE_STATUS.OK : (quotesStatus.lastErr ? SOURCE_STATUS.UNAVAILABLE : SOURCE_STATUS.IDLE),
@@ -84,7 +91,7 @@ function buildWorkbenchPayload({ runtime, quotes, points, planner }) {
     },
     data: {
       points: curPoints,
-      series: points.index?.toLegacySeries?.('all') || [],
+      series: readPointsSeries(),
       pointsBuffer: points.buffer,
       portfolioValue,
       dailyEarnRate,
@@ -116,6 +123,7 @@ export function setupExtra(api, options = {}) {
     enableElection: options.enableElection !== false,
     now: options.now,
     tabId: options.tabId,
+    serverFetcher: options.serverFetcher,
   })
   const points = createPointsEngine(runtime, {
     autoStart: options.autoStartPoints !== false,
@@ -129,6 +137,17 @@ export function setupExtra(api, options = {}) {
     timeoutMs: options.timeoutMs,
   })
 
+  let lastPointsIndex = null, lastPointsVersion = -1, legacyPointsSeries = []
+  function readPointsSeries() {
+    const index=points.index
+    if (!index) return []
+    if (index!==lastPointsIndex || index.version!==lastPointsVersion || !Number.isInteger(index.version)) {
+      lastPointsIndex=index;lastPointsVersion=index.version
+      legacyPointsSeries=index.toLegacySeries('all')
+    }
+    return legacyPointsSeries
+  }
+  const makePayload = () => buildWorkbenchPayload({runtime,quotes,points,planner,readPointsSeries})
   let marketEmbed = null
   let disposed = false
   const cleanups = []
@@ -153,7 +172,7 @@ export function setupExtra(api, options = {}) {
     }
 
     // Ensure planner incorporates freshly refreshed quotes & points regardless of settlement order
-    if (quotesRes.status === 'fulfilled') {
+    if (quotesRes.status === 'fulfilled' && quotes.status().source !== 'server') {
       const ob = quotes.getOrderBook()
       if (ob && ob.fetchedAt > 0) {
         planner.solver.setMarket(ob)
@@ -162,9 +181,9 @@ export function setupExtra(api, options = {}) {
     const freshPoints = points.lastPoints() ?? points.currentPoints() ?? runtime.currentPoints()
     planner.updatePoints(freshPoints)
 
-    const payload = buildWorkbenchPayload({ runtime, quotes, points, planner })
+    const payload = makePayload()
 
-    if (quotesRes.status === 'fulfilled') {
+    if (quotesRes.status === 'fulfilled' && quotes.status().source !== 'server') {
       payload.sources.market = {
         status: SOURCE_STATUS.OK,
         fetchedAt: finiteNumber(quotesRes.value?.fetchedAt, Date.now()),
@@ -172,7 +191,7 @@ export function setupExtra(api, options = {}) {
         stale: false,
         issues: [],
       }
-    } else if (quotesRes.status === 'rejected') {
+    } else if (quotesRes.status === 'rejected' && quotes.status().source !== 'server') {
       const hasMarket = !!payload.data.market
       payload.sources.market = {
         status: hasMarket ? SOURCE_STATUS.STALE : SOURCE_STATUS.UNAVAILABLE,
@@ -204,7 +223,7 @@ export function setupExtra(api, options = {}) {
   async function snapshotPointsNow() {
     if (disposed) return null
     const added = await points.autoSnap(true)
-    const payload = buildWorkbenchPayload({ runtime, quotes, points, planner })
+    const payload = makePayload()
     if (api?.ui?.toast) {
       api.ui.toast(added ? '已记录当前积分' : '当前积分未变化', { type: 'success' })
     }
@@ -213,6 +232,8 @@ export function setupExtra(api, options = {}) {
 
   const workbench = createWorkbench({
     runtime,
+    externalLiveData: true,
+    onOpenCommandPalette: () => commandPalette.open(),
     quotesProvider: quotes,
     pointsProvider: points,
     plannerProvider: planner,
@@ -223,13 +244,29 @@ export function setupExtra(api, options = {}) {
     },
   })
 
+  // Assemble only lightweight closures at setup. The dialog, stylesheet and catalog
+  // are built on demand; the global listener is removed with the Extra instance.
+  const commandPalette = createCommandPalette({
+    doc: runtime.doc, win: runtime.win,
+    getCommands: () => createCommandCatalog({ api, workbench }),
+    onError: () => api?.ui?.toast?.('无法打开该操作，可能已停用对应模块。', { type: 'error' }),
+  })
+  const commandKeys = createCommandShortcut({
+    doc: runtime.doc, win: runtime.win,
+    // Read persisted config only for potential shortcut chords, including changes from other tabs.
+    getShortcut: () => runtime.config().commandShortcut,
+    onOpen: () => commandPalette.open(), isOpen: commandPalette.isOpen,
+  })
+  commandKeys.start()
+  cleanups.push(() => commandKeys.dispose(), () => commandPalette.dispose())
+
   // Hydrate workbench immediately from cached / migrated engine state
-  workbench.setData(buildWorkbenchPayload({ runtime, quotes, points, planner }), { sync: true })
+  workbench.setData(makePayload(), { sync: true })
 
   // Keep workbench & market embed live when any engine updates
   const syncLiveToWorkbench = () => {
     if (disposed) return
-    workbench.setData(buildWorkbenchPayload({ runtime, quotes, points, planner }), { sync: false })
+    runtime.afterEmit('workbench:payload', () => { if (!disposed) workbench.setData(makePayload(), { sync: false }) })
   }
 
   cleanups.push(
@@ -238,6 +275,10 @@ export function setupExtra(api, options = {}) {
       if (marketEmbed) {
         try { marketEmbed.update(quotes) } catch { /* ignore */ }
       }
+    }),
+    runtime.on(EVENTS.QUOTES_ERROR, () => {
+      syncLiveToWorkbench()
+      marketEmbed?.update(quotes)
     }),
     runtime.on(EVENTS.POINTS_UPDATED, syncLiveToWorkbench),
     runtime.on(EVENTS.PLANNER_UPDATED, syncLiveToWorkbench),
@@ -279,7 +320,10 @@ export function setupExtra(api, options = {}) {
 
   if (typeof api?.on === 'function') {
     try {
-      const offRoute = api.on('route:changed', scheduleMarketEmbedSync)
+      const offRoute = api.on('route:changed', () => {
+        commandPalette.close()
+        scheduleMarketEmbedSync()
+      })
       if (typeof offRoute === 'function') cleanups.push(offRoute)
     } catch { /* optional */ }
     try {
@@ -296,7 +340,7 @@ export function setupExtra(api, options = {}) {
         const nextCfg = runtime.config()
         syncMarketEmbed()
         if (nextCfg.enableForgeSelect === false) {
-          planner.selector.dispose()
+          planner.selector.stop()
         } else if (!planner.selector.isMounted()) {
           planner.selector.start()
         }
@@ -335,6 +379,7 @@ export function setupExtra(api, options = {}) {
     planner,
     points,
     workbench,
+    commandPalette,
   })
 
   runtime.safeHandle(RPC.EXTRA_OPEN, openWorkbenchHook)
@@ -366,6 +411,8 @@ export function setupExtra(api, options = {}) {
     points.dispose()
     quotes.dispose()
     runtime.dispose()
+    lastPointsIndex=null;legacyPointsSeries=[]
+    removeExtraStyles(runtime.doc)
   }
 
   if (typeof api?.onDispose === 'function') {
@@ -380,6 +427,7 @@ export function setupExtra(api, options = {}) {
     planner,
     points,
     workbench,
+    commandPalette,
     openWindow: openWorkbenchHook,
     closeWindow: () => workbench.closeWindow(),
     openFloat: openFloatHook,

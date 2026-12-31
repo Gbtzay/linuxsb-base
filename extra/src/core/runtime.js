@@ -19,6 +19,7 @@ import { createScheduler } from './scheduler.js'
 import { createStorageEngine } from './storage.js'
 
 const REGISTERED_FLAG = '__lsbExtraRegistered__'
+const EXTRA_CONFIG_DEFAULTS = Object.freeze(Object.fromEntries(Object.entries(EXTRA_CONFIG_SCHEMA).map(([k,v])=>[k,v.default])))
 
 export function getHostWindow(win = null) {
   if (win) return win
@@ -288,14 +289,17 @@ export function createSkinBridge(api, {
   topLinkLabel = '工作台',
   openWorkbench = () => {},
   openFloat = null,
+  openCommandPalette = null,
   hasSettings = true,
   doc = typeof globalThis.document !== 'undefined' ? globalThis.document : null,
   win = typeof globalThis.window !== 'undefined' ? globalThis.window : null,
   scheduler = null,
 } = {}) {
   let disposed = false
-  let observer = null
-  let topLinkEl = null
+  let observer = null, observedShell = null, observedBody, started = false
+  let legacyNav = null, canvasList = null
+  const ownedEntries = new Set()
+  let topLinkEl = null, commandTopLinkEl = null, commandMobileLinkEl = null
   const menuCleanups = []
   const busCleanups = []
 
@@ -311,14 +315,16 @@ export function createSkinBridge(api, {
     }
   }
 
-  function syncLegacyRail() {
+  function syncLegacyRail(shell) {
     if (!doc) return false
-    const shell = doc.getElementById('lsb-shell')
     if (!shell || shell.getAttribute('data-lsb-canvas-shell') === 'true') return false
-    const toolsSec = shell.querySelector('[data-lsb-shell-section="tools"]')
+    const fastSection = shell._lsbParts?.secTools
+    const rail = doc.getElementById('lsb-shell-rail')
+    const toolsSec = fastSection && shell.contains(fastSection) ? fastSection
+      : (rail && shell.contains(rail) ? rail : shell).querySelector('[data-lsb-shell-section="tools"]')
     if (!toolsSec) return false
 
-    let nav = toolsSec.querySelector('.lsb-shell-nav')
+    let nav = legacyNav && toolsSec.contains(legacyNav) ? legacyNav : toolsSec.querySelector('.lsb-shell-nav')
     if (!nav) {
       let details = toolsSec.querySelector('details.lsb-shell-nav-section')
       if (!details) {
@@ -330,11 +336,15 @@ export function createSkinBridge(api, {
       nav = details.querySelector('.lsb-shell-nav')
     }
     if (!nav) return false
-    toolsSec.hidden = false
+    legacyNav = nav
+    if (toolsSec.hidden) toolsSec.hidden = false
+    const existing = new Map()
+    for (let el=nav.firstElementChild;el;el=el.nextElementSibling) {const id=el.getAttribute('data-lsb-extra-entry');if(id)existing.set(id,el)}
 
     const ensureButton = (entryId, text, handler) => {
-      let btn = nav.querySelector(`[data-lsb-extra-entry="${entryId}"]`)
-      if (btn) return btn
+      let btn = existing.get(entryId)
+      if (btn && ownedEntries.has(btn)) return btn
+      if (btn) btn.remove()
       btn = doc.createElement('button')
       btn.type = 'button'
       btn.className = 'lsb-shell-link'
@@ -349,29 +359,34 @@ export function createSkinBridge(api, {
         handler()
       })
       nav.appendChild(btn)
+      ownedEntries.add(btn)
       return btn
     }
 
     ensureButton('workbench', label, openWorkbench)
+    if (typeof openCommandPalette === 'function') ensureButton('command-palette', '命令面板', openCommandPalette)
     if (typeof openFloat === 'function') {
       ensureButton('quotes-float', floatLabel, openFloat)
     }
     return true
   }
 
-  function syncCanvasFeatureSheet() {
+  function syncCanvasFeatureSheet(shell) {
     if (!doc) return false
-    const shell = doc.getElementById('lsb-shell')
     if (!shell || shell.getAttribute('data-lsb-canvas-shell') !== 'true') return false
-    const list = shell.querySelector('[data-surface="plugin-features-sheet"] [data-plugin-feature-list]')
+    const list = canvasList && shell.contains(canvasList) ? canvasList : shell.querySelector('[data-surface="plugin-features-sheet"] [data-plugin-feature-list]')
     if (!list) return false
+    canvasList = list
 
     // Remove empty placeholder if skin rendered one because no static features were active
     const empty = list.querySelector('p.lsb-empty')
     if (empty) empty.remove()
 
     const ensureRow = (entryId, text, handler, withSettings) => {
-      if (list.querySelector(`[data-lsb-extra-entry="${entryId}"]`)) return
+      let previous = null
+      for (let el=list.firstElementChild;el;el=el.nextElementSibling) if(el.getAttribute('data-lsb-extra-entry')===entryId){previous=el;break}
+      if (previous && ownedEntries.has(previous)) return
+      if (previous) previous.remove()
       const row = doc.createElement('div')
       row.className = 'lsb-plugin-entry'
       row.setAttribute('data-lsb-extra-entry', entryId)
@@ -405,24 +420,42 @@ export function createSkinBridge(api, {
         row.appendChild(gear)
       }
       list.appendChild(row)
+      ownedEntries.add(row)
     }
 
     ensureRow('workbench', label, openWorkbench, hasSettings)
+    if (typeof openCommandPalette === 'function') ensureRow('command-palette', '命令面板', openCommandPalette, false)
     if (typeof openFloat === 'function') {
       ensureRow('quotes-float', floatLabel, openFloat, false)
     }
     return true
   }
 
-  function syncNativeTopLink() {
+  function syncNativeTopLink(shell) {
     if (!doc) return
-    const ctx = detectShellContext(doc, win)
-    if (ctx.skinActive) {
-      if (topLinkEl && topLinkEl.isConnected) {
+    const cl = doc.documentElement?.classList
+    if (shell || cl?.contains('lsb-skin-shell-on') || cl?.contains('lsb-canvas-mode')) {
+      if (topLinkEl) {
         topLinkEl.remove()
         topLinkEl = null
       }
+      commandTopLinkEl?.remove(); commandTopLinkEl = null
+      commandMobileLinkEl?.remove(); commandMobileLinkEl = null
       return
+    }
+    if (typeof openCommandPalette === 'function' && !commandTopLinkEl?.isConnected && typeof api?.ui?.topLink === 'function') {
+      commandTopLinkEl = api.ui.topLink({ label: '命令面板', title: '打开命令面板', onClick: openCommandPalette })
+      commandTopLinkEl?.setAttribute('data-lsb-extra-top-command', '1')
+    }
+    if (typeof openCommandPalette === 'function' && !commandMobileLinkEl?.isConnected) {
+      const mobileLinks = doc.querySelector('#mobile-menu-drawer .mobile-menu-links')
+      if (mobileLinks) {
+        commandMobileLinkEl = doc.createElement('button')
+        commandMobileLinkEl.type = 'button'; commandMobileLinkEl.className = 'mobile-menu-link'
+        commandMobileLinkEl.textContent = '命令面板'; commandMobileLinkEl.dataset.lsbExtraMobileCommand = '1'
+        commandMobileLinkEl.addEventListener('click', openCommandPalette)
+        mobileLinks.append(commandMobileLinkEl)
+      }
     }
     if (topLinkEl && topLinkEl.isConnected) return
     const navEl = doc.getElementsByClassName?.('forum-nav')?.[0] || null
@@ -446,9 +479,13 @@ export function createSkinBridge(api, {
 
   function syncAll() {
     if (disposed || !doc) return
-    syncLegacyRail()
-    syncCanvasFeatureSheet()
-    syncNativeTopLink()
+    const shell = doc.getElementById('lsb-shell')
+    bindObserver(shell)
+    // Release detached entry references; every new shell gets fresh handlers.
+    for (const el of ownedEntries) if (!el.isConnected) ownedEntries.delete(el)
+    if (shell?.getAttribute('data-lsb-canvas-shell') === 'true') syncCanvasFeatureSheet(shell)
+    else syncLegacyRail(shell)
+    syncNativeTopLink(shell)
   }
 
   const scheduleSync = () => {
@@ -457,14 +494,30 @@ export function createSkinBridge(api, {
     else syncAll()
   }
 
+  function bindObserver(shell) {
+    if (!observer || (observedShell===shell && observedBody===doc.body)) return
+    observer.disconnect()
+    if (observedShell!==shell) {legacyNav=null;canvasList=null}
+    observedShell=shell; observedBody=doc.body
+    // The shell is a direct body child; ordinary post mutations need not reach this bridge.
+    if (observedBody) observer.observe(observedBody,{childList:true})
+    else if (doc.documentElement) observer.observe(doc.documentElement,{childList:true})
+    if (shell) observer.observe(shell,{childList:true,subtree:true})
+  }
+
   function start() {
-    if (disposed || !doc) return
+    if (started || disposed || !doc) return
+    started=true
     syncAll()
 
     // Menu commands (always accessible in Tampermonkey regardless of skin mode)
     if (typeof api?.ui?.menuCommand === 'function') {
       const off1 = api.ui.menuCommand(`打开${label}`, openWorkbench)
       if (typeof off1 === 'function') menuCleanups.push(off1)
+      if (typeof openCommandPalette === 'function') {
+        const offCommand = api.ui.menuCommand('打开命令面板', openCommandPalette)
+        if (typeof offCommand === 'function') menuCleanups.push(offCommand)
+      }
       if (typeof openFloat === 'function') {
         const off2 = api.ui.menuCommand(`打开${floatLabel}`, openFloat)
         if (typeof off2 === 'function') menuCleanups.push(off2)
@@ -479,7 +532,7 @@ export function createSkinBridge(api, {
     }
 
     const MO = win?.MutationObserver || globalThis.MutationObserver
-    if (typeof MO === 'function' && doc.body) {
+    if (typeof MO === 'function' && doc.documentElement) {
       observer = new MO((records) => {
         for (let i = 0; i < records.length; i++) {
           const rec = records[i]
@@ -495,7 +548,9 @@ export function createSkinBridge(api, {
             scheduleSync()
             return
           }
+          if (target === doc.documentElement && observedBody !== doc.body) {scheduleSync();return}
           if (target === doc.body) {
+            if (observedShell && !observedShell.isConnected) {scheduleSync();return}
             for (let j = 0; j < rec.addedNodes.length; j++) {
               const node = rec.addedNodes[j]
               if (node.nodeType === 1 && node.id === 'lsb-shell') {
@@ -506,7 +561,7 @@ export function createSkinBridge(api, {
           }
         }
       })
-      observer.observe(doc.body, { childList: true, subtree: true })
+      bindObserver(doc.getElementById('lsb-shell'))
     }
   }
 
@@ -514,7 +569,8 @@ export function createSkinBridge(api, {
     if (disposed) return
     disposed = true
     observer?.disconnect?.()
-    observer = null
+    observer = null; observedShell = observedBody = legacyNav = canvasList = null
+    scheduler?.cancelFrame?.('skin-bridge:sync')
     for (let i = 0; i < menuCleanups.length; i++) {
       try { menuCleanups[i]() } catch { /* ignore */ }
     }
@@ -525,14 +581,11 @@ export function createSkinBridge(api, {
     busCleanups.length = 0
     topLinkEl?.remove?.()
     topLinkEl = null
-    const shell = doc?.getElementById?.('lsb-shell')
-    if (shell?.querySelectorAll) {
-      for (const el of shell.querySelectorAll('[data-lsb-extra-entry]')) el.remove()
-    }
-    const navEl = doc?.getElementsByClassName?.('forum-nav')?.[0]
-    if (navEl?.querySelectorAll) {
-      for (const el of navEl.querySelectorAll('[data-lsb-extra-top-link]')) el.remove()
-    }
+    commandTopLinkEl?.remove(); commandTopLinkEl = null
+    commandMobileLinkEl?.remove(); commandMobileLinkEl = null
+    for (const el of ownedEntries) el.remove()
+    ownedEntries.clear()
+
   }
 
   return {
@@ -564,6 +617,8 @@ export function createExtraRuntime(api, {
   })
 
   const internalListeners = new Map()
+  const afterEvents = new Map()
+  let emitDepth = 0, drainingEvents = false
   const ownedRpcs = new Set()
   const rpcDisposers = []
   let skinBridge = null
@@ -583,16 +638,37 @@ export function createExtraRuntime(api, {
     }
   }
 
+  function reportEventError(err) {
+    try { api?.error?.(err?.message || String(err)) } catch { /* ignore */ }
+  }
+
+  // Nested planner/quote events finish synchronously; derived consumers need only
+  // one refresh at the outermost boundary, before the caller can read state again.
+  function drainAfterEvents() {
+    if (emitDepth || drainingEvents || disposed || !afterEvents.size) return
+    drainingEvents=true
+    try {
+      while(afterEvents.size && !disposed) {
+        const callbacks=[...afterEvents.values()];afterEvents.clear()
+        for(const fn of callbacks) {try{fn()}catch(err){reportEventError(err)}}
+      }
+    } finally {drainingEvents=false}
+  }
+  function afterEmit(key,fn) {
+    if(disposed||typeof fn!=='function')return
+    afterEvents.set(key,fn);drainAfterEvents()
+  }
   function emit(event, payload) {
     const set = internalListeners.get(event)
-    if (!set || !set.size) return 0
+    if (!set || !set.size || disposed) return 0
     let count = 0
-    for (const fn of set) {
-      count++
-      try { fn(payload) } catch (err) {
-        try { api?.error?.(err?.message || String(err)) } catch { /* ignore */ }
+    emitDepth++
+    try {
+      for (const fn of set) {
+        count++
+        try { fn(payload) } catch (err) { reportEventError(err) }
       }
-    }
+    } finally {emitDepth--;drainAfterEvents()}
     return count
   }
 
@@ -618,12 +694,7 @@ export function createExtraRuntime(api, {
   }
 
   function readConfig() {
-    const defaults = {}
-    for (const k in EXTRA_CONFIG_SCHEMA) {
-      if (Object.prototype.hasOwnProperty.call(EXTRA_CONFIG_SCHEMA, k)) {
-        defaults[k] = EXTRA_CONFIG_SCHEMA[k].default
-      }
-    }
+    const defaults = EXTRA_CONFIG_DEFAULTS
     let live = {}
     try {
       if (typeof api?.config === 'function') live = api.config() || {}
@@ -691,6 +762,7 @@ export function createExtraRuntime(api, {
     storage.dispose()
     scheduler.dispose()
     internalListeners.clear()
+    afterEvents.clear()
   }
 
   if (api && typeof api.onDispose === 'function') {
@@ -715,6 +787,7 @@ export function createExtraRuntime(api, {
     mountSkinBridge,
     on,
     emit,
+    afterEmit,
     dispose,
     get disposed() { return disposed },
   }

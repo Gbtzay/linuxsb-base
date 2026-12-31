@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LSB·界面精修
 // @namespace    https://linux.sb/
-// @version      2.0.83
+// @version      2.0.86
 // @description  旧三段式与 iOS 27 单画布双模式界面：连续正文、工具浮层、外观与布局自定义。需要 LINUX.SB 基座。
 // @author       you
 // @match        https://linux.sb/*
@@ -14,7 +14,7 @@
   const manifest = {
     id: 'skin',
     name: '界面精修',
-    version: '2.0.83',
+    version: '2.0.86',
     description: '旧三段式与 iOS 27 单画布双模式，保留正文排版与站内安全链',
     author: 'you',
     requires: { base: '^0.2.3' },
@@ -36,6 +36,7 @@
       backgroundImageLocalKey: { type: 'text', label: '本地图片资源键', default: '' },
       fontLocalKey: { type: 'text', label: '本地字体资源键', default: '' },
       typography: { type: 'switch', label: '正文排版（行高 1.75 · 中文字体栈）', default: true },
+      compactPostImages: { type: 'switch', label: '小图预览（正文与回复）', desc: '未点击的普通内容图片限制至最大 540×340px，点击仍用站点原生灯箱；关闭恢复原大小。', default: true },
       density: { type: 'select', label: '列表密度', default: '舒适', options: ['紧凑', '舒适'] },
       codeblock: { type: 'switch', label: '代码块样式强化', default: true },
       floors: { type: 'switch', label: '楼层优化（分隔线）', default: true },
@@ -484,6 +485,7 @@
       const shellOn = shellUiActive()
       const path = pagePath()
       setClass(root, 'lsb-skin-type-on', !!cfg.typography)
+      setClass(root, 'lsb-skin-preview-images', cfg.compactPostImages === true)
       setClass(root, 'lsb-skin-density-compact', cfg.density === '紧凑')
       setClass(root, 'lsb-skin-code-on', !!cfg.codeblock)
       setClass(root, 'lsb-skin-floors-on', !!cfg.floors)
@@ -917,7 +919,11 @@
     api.ui.configTab({ name: '界面精修', order: 80, render: settingsController.render })
     settingsController.syncMenu()
     api.on('config:changed:skin', runtimeController.onConfigChanged)
-    api.on('route:changed', () => scheduleRefresh(true))
+    api.on('route:changed', () => {
+      // Let the native lightbox release its gallery, gesture and focus state on a soft navigation.
+      document.querySelector('.image-lightbox-overlay:not([hidden]) .image-lightbox-close')?.click()
+      scheduleRefresh(true)
+    })
     api.on('plugin:activated', () => runtimeController.schedulePluginSync())
     api.on('plugin:disabled', () => runtimeController.schedulePluginSync())
     api.on('topic:posts-added', scheduleTimeline)

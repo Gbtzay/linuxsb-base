@@ -76,6 +76,17 @@ class Backend {
     try { localStorage.removeItem(key) } catch { /* ignore */ }
   }
 
+  // Migration needs write errors and must not trust the ordinary read/write cache.
+  writePersisted(key, value) {
+    this._mem.delete(key)
+    if (gmAvailable()) {
+      if (value !== undefined) GM_setValue(key, value)
+      else if (typeof GM_deleteValue === 'function') GM_deleteValue(key)
+      else throw new Error('GM_deleteValue unavailable')
+    } else if (value === undefined) localStorage.removeItem(key)
+    else localStorage.setItem(key, JSON.stringify(value))
+  }
+
   keys() {
     if (gmAvailable() && typeof GM_listValues === 'function') return GM_listValues()
     try { return Object.keys(localStorage) } catch { return [] }
@@ -151,3 +162,7 @@ export const RAW_PREFIX = PREFIX
 export const rawKeys = () => backend.keys().filter((k) => k.startsWith(PREFIX))
 export const rawGet = (k) => backend.get(k, undefined)
 export const rawSet = (k, v) => backend.set(k, v)
+
+export const rawMigrationRead = (k) => backend.getPersisted(k, undefined)
+export const rawMigrationWrite = (k, v) => backend.writePersisted(k, v)
+export const rawMigrationCanDelete = () => !gmAvailable() || typeof GM_deleteValue === 'function'

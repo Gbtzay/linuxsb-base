@@ -2,7 +2,7 @@
 // @name         LINUX.SB Extra · 全家桶极速版（基座 + 界面精修 + 积分-称号工作台）
 // @name:en      LINUX.SB Extra · All-in-One Accelerated Suite (Base + Skin + Oxygen + 100x Workbench)
 // @namespace    https://linux.sb/
-// @version      2.4.19
+// @version      2.4.27
 // @description  全家桶单脚本极速版：内置最大化加速版氢基座 + 界面精修（旧三段式/iOS 27 单画布双模式）+ 全部 22 个氧正式模块 + 100x 积分-称号工作台（行情 K 线/大盘/浮窗、UR 合成规划、熔炼筛选与积分趋势）。一份脚本开箱即用，不含 AI 模块。
 // @description:en  All-in-one accelerated single script bundling the maximally accelerated Hydrogen base + dual-mode Skin (3-column legacy / iOS 27 canvas) + all 22 release Oxygen modules + 100x Points-Title Workbench. Zero AI modules.
 // @author       xB70sR71
@@ -27,30 +27,30 @@
 // @noframes
 // ==/UserScript==
 //
-// ── 全家桶内置模块（加速基座 v2.4.19 + 氧 v2.0.96 × 22 + Extra 100x 工作台）──
+// ── 全家桶内置模块（加速基座 v2.4.27 + 氧 v2.0.100 × 22 + Extra 100x 工作台）──
 // · LSB·楼层统计（示例插件：服务提供方） v1.0.1
 // · LSB·高频发言标记（示例插件：服务消费方） v1.0.1
-// · LSB·断点续读 v1.0.7
-// · LSB·阅读中心 v1.1.1
+// · LSB·断点续读 v1.0.9
+// · LSB·阅读中心 v1.1.3
 // · LSB·已读置灰 v1.0.7
 // · LSB·红包发卡 v1.0.0
 // · LSB·首页回位 v1.0.2
 // · LSB·主楼预览 v1.1.3
 // · LSB·未读哨兵 v1.0.17
 // · LSB·机会监控 v1.1.0
-// · LSB·饼友备注与过滤 v1.0.1
+// · LSB·饼友备注与过滤 v1.0.3
 // · LSB·正文工具 v1.0.0
 // · LSB·编辑器模板 v1.0.0
 // · LSB·签到日历 v1.0.4
 // · LSB·积分趋势 v1.0.3
 // · LSB·熔炼材料筛选 v1.0.0
-// · LSB·配置迁移 v1.0.0
+// · LSB·配置迁移 v1.1.0
 // · LSB·个人存档 v1.1.0
 // · LSB·年度报告 v1.0.1
-// · LSB·界面精修 v2.0.83
+// · LSB·界面精修 v2.0.86
 // · LSB·实时流 v1.2.28
 // · LSB·性能探针 v1.0.0
-// · 积分-称号工作台 v2.4.19
+// · 积分-称号工作台 v2.4.27
 //
 
 (() => {
@@ -60,18 +60,68 @@
       __defProp(target, name, { get: all[name], enumerable: !0 });
   };
 
+  // extra/src/ui/command-shortcuts.js
+  var DEFAULT_COMMAND_SHORTCUT = "ctrl+alt+shift+k", COMMAND_SHORTCUT_OPTIONS = Object.freeze([
+    Object.freeze({ value: DEFAULT_COMMAND_SHORTCUT, label: "Ctrl + Alt + Shift + K（默认）" }),
+    Object.freeze({ value: "ctrl+alt+shift+p", label: "Ctrl + Alt + Shift + P" }),
+    Object.freeze({ value: "alt+shift+k", label: "Alt + Shift + K（可能与系统输入法冲突）" }),
+    Object.freeze({ value: "off", label: "关闭快捷键" })
+  ]), chords = /* @__PURE__ */ new Map([
+    [DEFAULT_COMMAND_SHORTCUT, { ctrl: !0, key: "k" }],
+    ["ctrl+alt+shift+p", { ctrl: !0, key: "p" }],
+    ["alt+shift+k", { ctrl: !1, key: "k" }]
+  ]), interactive = 'input, textarea, select, button, [role="button"], [role="textbox"], [role="combobox"], [role="searchbox"], [role="spinbutton"], [role="listbox"], [contenteditable]:not([contenteditable="false"]), iframe', dialogs = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"], .lsb-mask, .modal-backdrop, #notify-modal', normalizeCommandShortcut = (value) => chords.has(value) ? value : "off";
+  function matchesCommandShortcut(event, value) {
+    let chord = chords.get(normalizeCommandShortcut(value));
+    return !chord || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 || event.getModifierState?.("AltGraph") || !!event.ctrlKey !== chord.ctrl || !event.altKey || !event.shiftKey || event.metaKey ? !1 : event.code && event.code !== "Unidentified" ? event.code === "Key" + chord.key.toUpperCase() : String(event.key || "").toLowerCase() === chord.key;
+  }
+  function isInteractive(element) {
+    return !!(element?.isContentEditable || element?.closest?.(interactive));
+  }
+  function visibleDialog(element, win) {
+    for (let node2 = element; node2; node2 = node2.parentElement) {
+      if (node2.hidden || node2.getAttribute?.("aria-hidden") === "true" || node2.inert) return !1;
+      let style = win.getComputedStyle?.(node2);
+      if (style?.display === "none" || style?.visibility === "hidden" || style?.visibility === "collapse") return !1;
+    }
+    return !0;
+  }
+  function createCommandShortcut({ doc, win, getShortcut, onOpen, isOpen = () => !1 }) {
+    let started = !1, composing = !1, compositionStart = () => {
+      composing = !0;
+    }, compositionEnd = () => {
+      composing = !1;
+    };
+    function keydown(event) {
+      !event.altKey || !event.shiftKey || composing || isOpen() || !matchesCommandShortcut(event, getShortcut?.()) || doc.designMode?.toLowerCase() === "on" || isInteractive(doc.activeElement) || (event.composedPath?.() || [event.target]).some(isInteractive) || [...doc.querySelectorAll(dialogs)].some((node2) => visibleDialog(node2, win)) || (event.cancelable && event.preventDefault(), onOpen?.());
+    }
+    return {
+      start() {
+        started || !doc?.addEventListener || !win?.addEventListener || (started = !0, win.addEventListener("keydown", keydown), doc.addEventListener("compositionstart", compositionStart, !0), doc.addEventListener("compositionend", compositionEnd, !0), win.addEventListener("blur", compositionEnd));
+      },
+      dispose() {
+        started && (started = !1, composing = !1, win.removeEventListener("keydown", keydown), doc.removeEventListener("compositionstart", compositionStart, !0), doc.removeEventListener("compositionend", compositionEnd, !0), win.removeEventListener("blur", compositionEnd));
+      }
+    };
+  }
+
   // extra/src/contracts.js
-  var EXTRA_PLUGIN_ID = "points-title-workbench-extra", EXTRA_PLUGIN_NAME = "积分-称号工作台", EXTRA_VERSION = "2.4.19", LEGACY_PLUGIN_IDS = Object.freeze({
+  var EXTRA_PLUGIN_ID = "points-title-workbench-extra", EXTRA_PLUGIN_NAME = "积分-称号工作台", EXTRA_VERSION = "2.4.27", LEGACY_PLUGIN_IDS = Object.freeze({
     QUOTES: "title-quotes",
     PLANNER: "title-forge-planner",
     WORKBENCH: "points-title-workbench",
     POINTS_LEDGER: "points-ledger",
     FORGE_SELECT: "title-forge-select"
   }), EXTRA_PERMISSIONS = Object.freeze(["read", "storage", "ui", "events"]), EXTRA_CONFIG_SCHEMA = Object.freeze({
+    marketSource: Object.freeze({ type: "select", label: "行情数据源（服务器每 5 分钟，仅公开挂单）", default: "local", options: [
+      { value: "local", label: "本地站内采集（默认）" },
+      { value: "server", label: "服务器 · linuxsb-wiki.ccwu.cc（不发送账号信息）" }
+    ] }),
     intervalSec: Object.freeze({ type: "number", label: "行情巡检间隔 (秒)", default: 30 }),
     keepDays: Object.freeze({ type: "number", label: "行情保留天数", default: 90 }),
     pointsIntervalHours: Object.freeze({ type: "number", label: "积分自动快照间隔 (小时)", default: 6 }),
     pointsKeepDays: Object.freeze({ type: "number", label: "积分保留天数", default: 365 }),
+    commandShortcut: Object.freeze({ type: "select", label: "命令面板快捷键", default: DEFAULT_COMMAND_SHORTCUT, options: COMMAND_SHORTCUT_OPTIONS, desc: "输入、编辑、组合输入和已有对话框内不会触发；系统保留的组合键可能不可用。" }),
     enableMarketEmbed: Object.freeze({ type: "switch", label: "交易页内嵌行情面板", default: !0 }),
     enableForgeSelect: Object.freeze({ type: "switch", label: "熔炼页材料筛选助手", default: !0 }),
     concurrency: Object.freeze({ type: "number", label: "市场分页并发数", default: 4 })
@@ -81,7 +131,7 @@
       id: EXTRA_PLUGIN_ID,
       name: EXTRA_PLUGIN_NAME,
       version: EXTRA_VERSION,
-      description: "独立高性能积分-称号工作台：市场行情K线/大盘/浮窗、UR 合成路径最优规划、熔炼材料筛选与积分趋势分析",
+      description: "独立高性能积分-称号工作台：市场行情K线/大盘/浮窗、UR 合成路径最优规划、熔炼材料筛选与积分趋势分析，支持全局命令面板",
       author: "you",
       requires: { base: "^2.0.0" },
       permissions: [...EXTRA_PERMISSIONS],
@@ -285,32 +335,32 @@
     intern(keyOrName, rarity) {
       let key = rarity === void 0 ? String(keyOrName ?? "") : `${keyOrName ?? ""}@${rarity ?? ""}`, existing = this._keyToId.get(key);
       if (existing !== void 0) return existing;
-      let id = this._size++, name, rar;
+      let id2 = this._size++, name, rar;
       if (rarity === void 0) {
         let idx = key.lastIndexOf("@");
         idx < 0 ? (name = key, rar = "") : (name = key.slice(0, idx), rar = key.slice(idx + 1));
       } else
         name = String(keyOrName ?? ""), rar = String(rarity ?? "");
-      return id >= this.rarityCodes.length && (this.rarityCodes = growTypedArray(this.rarityCodes, id + 1)), this._keyToId.set(key, id), this.keys.push(key), this.names.push(name), this.rarities.push(rar), this.rarityCodes[id] = encodeRarity(rar), id;
+      return id2 >= this.rarityCodes.length && (this.rarityCodes = growTypedArray(this.rarityCodes, id2 + 1)), this._keyToId.set(key, id2), this.keys.push(key), this.names.push(name), this.rarities.push(rar), this.rarityCodes[id2] = encodeRarity(rar), id2;
     }
     idOf(key) {
-      let id = this._keyToId.get(String(key ?? ""));
-      return id === void 0 ? -1 : id;
+      let id2 = this._keyToId.get(String(key ?? ""));
+      return id2 === void 0 ? -1 : id2;
     }
     has(key) {
       return this._keyToId.has(String(key ?? ""));
     }
-    keyOf(id) {
-      return id >= 0 && id < this._size ? this.keys[id] : "";
+    keyOf(id2) {
+      return id2 >= 0 && id2 < this._size ? this.keys[id2] : "";
     }
-    nameOf(id) {
-      return id >= 0 && id < this._size ? this.names[id] : "";
+    nameOf(id2) {
+      return id2 >= 0 && id2 < this._size ? this.names[id2] : "";
     }
-    rarityOf(id) {
-      return id >= 0 && id < this._size ? this.rarities[id] : "";
+    rarityOf(id2) {
+      return id2 >= 0 && id2 < this._size ? this.rarities[id2] : "";
     }
-    rarityCodeOf(id) {
-      return id >= 0 && id < this._size ? this.rarityCodes[id] : 0;
+    rarityCodeOf(id2) {
+      return id2 >= 0 && id2 < this._size ? this.rarityCodes[id2] : 0;
     }
     toSnapshot() {
       return { v: 1, keys: this.keys.slice(0, this._size) };
@@ -351,18 +401,20 @@
       fills: new Uint32Array(rCap)
     };
   }
-  function ensureQuoteSnapCapacity(buf, neededSnaps) {
+  function ensureQuoteSnapCapacity(buf, neededSnaps, maxCap = 1 / 0) {
     if (neededSnaps <= buf.snapCap) return buf;
-    let nextCap = Math.max(neededSnaps, buf.snapCap * 2);
+    let nextCap = Math.min(maxCap, Math.max(neededSnaps, buf.snapCap * 2));
+    if (nextCap < neededSnaps) throw new RangeError("Quote snapshot capacity exceeded");
     return buf.snapTs = growTypedArray(buf.snapTs, nextCap), buf.snapOffsets = growTypedArray(buf.snapOffsets, nextCap + 1), buf.snapOverallMid = growTypedArray(buf.snapOverallMid, nextCap), buf.snapRaritySum = growTypedArray(buf.snapRaritySum, nextCap * RARITY_COUNT), buf.snapRarityCount = growTypedArray(buf.snapRarityCount, nextCap * RARITY_COUNT), buf.snapCap = nextCap, buf;
   }
-  function ensureQuoteRowCapacity(buf, neededRows) {
+  function ensureQuoteRowCapacity(buf, neededRows, maxCap = 1 / 0) {
     if (neededRows <= buf.rowCap) return buf;
-    let nextCap = Math.max(neededRows, buf.rowCap * 2);
+    let nextCap = Math.min(maxCap, Math.max(neededRows, buf.rowCap * 2));
+    if (nextCap < neededRows) throw new RangeError("Quote row capacity exceeded");
     return buf.titleId = growTypedArray(buf.titleId, nextCap), buf.lo = growTypedArray(buf.lo, nextCap), buf.hi = growTypedArray(buf.hi, nextCap), buf.mid = growTypedArray(buf.mid, nextCap), buf.qty = growTypedArray(buf.qty, nextCap), buf.sold = growTypedArray(buf.sold, nextCap), buf.fills = growTypedArray(buf.fills, nextCap), buf.rowCap = nextCap, buf;
   }
-  function createTitleSeriesBuffer(initialCap = 64) {
-    let cap = Math.max(16, initialCap | 0);
+  function createTitleSeriesBuffer(initialCap = 64, minCap = 16) {
+    let cap = Math.max(minCap, initialCap | 0);
     return {
       length: 0,
       capacity: cap,
@@ -583,10 +635,10 @@
     let op = m[1] || "=", t = [Number(m[2]), m[3] === void 0 ? 0 : Number(m[3]), m[4] === void 0 ? 0 : Number(m[4])], cmp = cmpArr(v, t);
     return op === "=" ? cmp === 0 : op === ">" ? cmp > 0 : op === ">=" ? cmp >= 0 : op === "<" ? cmp < 0 : op === "<=" ? cmp <= 0 : op === "^" ? cmp >= 0 && (t[0] === 0 ? t[1] === 0 ? v[0] === 0 && v[1] === 0 && v[2] === t[2] : v[0] === 0 && v[1] === t[1] : v[0] === t[0]) : op === "~" && cmp >= 0 && v[0] === t[0] && v[1] === t[1];
   }
-  function satisfies(version, range) {
-    let vStr = String(version ?? ""), key = `${vStr.length}:${vStr}\0${range}`, cached = SATISFIES_CACHE.get(key);
+  function satisfies(version, range2) {
+    let vStr = String(version ?? ""), key = `${vStr.length}:${vStr}\0${range2}`, cached = SATISFIES_CACHE.get(key);
     if (cached !== void 0) return cached;
-    let r = String(range || "*").trim(), ok = !r || r === "*" || r === "latest";
+    let r = String(range2 || "*").trim(), ok = !r || r === "*" || r === "latest";
     if (!ok) {
       let v = parseVersion(version);
       v && (ok = r.split("||").some((part) => part.split(/\s+/).filter(Boolean).every((c) => satisfiesOne(v, c))));
@@ -635,10 +687,10 @@
     }
     return str;
   }
-  function idFrom(href, prefix) {
+  function idFrom(href, prefix2) {
     if (!href) return null;
-    let str = String(href), needle = ID_FROM_NEEDLES.get(prefix);
-    if (needle === void 0 && ID_FROM_WORD.test(prefix) && (needle = `/${prefix}/`, ID_FROM_NEEDLES.size < 64 && ID_FROM_NEEDLES.set(prefix, needle)), needle !== void 0) {
+    let str = String(href), needle = ID_FROM_NEEDLES.get(prefix2);
+    if (needle === void 0 && ID_FROM_WORD.test(prefix2) && (needle = `/${prefix2}/`, ID_FROM_NEEDLES.size < 64 && ID_FROM_NEEDLES.set(prefix2, needle)), needle !== void 0) {
       for (let pos = 0; (pos = str.indexOf(needle, pos)) !== -1; ) {
         let start = pos + needle.length, end = start, acc = 0;
         for (; end < str.length; ) {
@@ -651,12 +703,12 @@
       }
       return null;
     }
-    let re = ID_FROM_REGEXES.get(prefix);
-    re || (re = new RegExp(`/${prefix}/(\\d+)`), ID_FROM_REGEXES.size < 64 && ID_FROM_REGEXES.set(prefix, re));
+    let re = ID_FROM_REGEXES.get(prefix2);
+    re || (re = new RegExp(`/${prefix2}/(\\d+)`), ID_FROM_REGEXES.size < 64 && ID_FROM_REGEXES.set(prefix2, re));
     let m = str.match(re);
     return m ? Number(m[1]) : null;
   }
-  var uid = (prefix = "lsb") => `${prefix}-${UID_SALT}${(++uidSeq).toString(36)}`;
+  var uid = (prefix2 = "lsb") => `${prefix2}-${UID_SALT}${(++uidSeq).toString(36)}`;
   function throttle(fn, wait) {
     let last = 0, timer = null, pending = null;
     return function(...args) {
@@ -703,8 +755,8 @@
 
   // src/bus.js
   var isWildcard = (ev) => ev === "*" || ev.length >= 2 && ev.charCodeAt(ev.length - 1) === 42 && ev.charCodeAt(ev.length - 2) === 58, EventMeta = class {
-    constructor(event, source, prefix, seq, ts) {
-      this.event = event, this.source = source, this._p = prefix, this._s = seq, this._ts = ts, this._id = null;
+    constructor(event, source, prefix2, seq, ts) {
+      this.event = event, this.source = source, this._p = prefix2, this._s = seq, this._ts = ts, this._id = null;
     }
     get ts() {
       return this._ts || (this._ts = Date.now());
@@ -922,15 +974,15 @@
   }, ROUTES = {
     home: "/",
     homeSorted: (sort = "post", p = 1) => `/index.php?sort=${sort}${p > 1 ? `&p=${p}` : ""}`,
-    forum: (id, { sort, p } = {}) => `/forum/${id}${querySuffix([["sort", sort || null], ["p", p > 1 ? p : null]])}`,
-    topic: (id, p = 1) => `/topic/${id}${p > 1 ? `?p=${p}` : ""}`,
+    forum: (id2, { sort, p } = {}) => `/forum/${id2}${querySuffix([["sort", sort || null], ["p", p > 1 ? p : null]])}`,
+    topic: (id2, p = 1) => `/topic/${id2}${p > 1 ? `?p=${p}` : ""}`,
     topicReply: (topicId, postId) => {
       let topic = posInt(topicId), post = posInt(postId);
       if (!topic || !post) throw new Error("主题或回帖路由 ID 无效");
       return `/topic/${topic}?replyid=${post}`;
     },
-    user: (id, tab, p = 1) => {
-      let uid2 = posInt(id), page = posInt(p);
+    user: (id2, tab, p = 1) => {
+      let uid2 = posInt(id2), page = posInt(p);
       if (!uid2 || !page) throw new Error("用户路由 ID 或页码无效");
       if (tab != null && !USER_TABS.includes(String(tab))) throw new Error("用户路由 tab 无效");
       return `/user/${uid2}${querySuffix([["tab", tab], ["p", page > 1 ? page : null]])}`;
@@ -961,14 +1013,14 @@
     resourceVoteRanking: "/resource_vote_ranking",
     footprint: "/unread_topic_notice_footprint",
     collections: "/topic_collections",
-    collection: (id) => `/topic_collection/${id}`,
+    collection: (id2) => `/topic_collection/${id2}`,
     nodes: (tab, p = 1) => {
       let page = posInt(p), key = tab === "everyone" ? "popular" : tab == null ? null : String(tab);
       if (!page || key != null && !NODE_TABS.includes(key)) throw new Error("节点目录 tab 或页码无效");
       return `/nodes${querySuffix([["tab", key], ["p", page > 1 ? page : null]])}`;
     },
-    node: (id, { sort, p = 1 } = {}) => {
-      let nodeId = posInt(id), page = posInt(p);
+    node: (id2, { sort, p = 1 } = {}) => {
+      let nodeId = posInt(id2), page = posInt(p);
       if (!nodeId || !page) throw new Error("节点路由 ID 或页码无效");
       if (sort != null && !NODE_SORTS.includes(String(sort))) throw new Error("节点路由排序无效");
       return `/node/${nodeId}${querySuffix([["sort", sort], ["p", page > 1 ? page : null]])}`;
@@ -987,8 +1039,8 @@
     userModeration: "/user_moderation",
     donate: (topicId) => `/donate${topicId ? `?topic_id=${topicId}` : ""}`,
     donateFeed: "/donate_feed",
-    notify: (id) => `/notify/${id}`,
-    report: (id) => `/content_report/${id}`,
+    notify: (id2) => `/notify/${id2}`,
+    report: (id2) => `/content_report/${id2}`,
     post: {
       reply: "/reply_edit",
       topic: "/topic_edit",
@@ -1120,23 +1172,23 @@
     let ch1 = path.charCodeAt(1);
     if (ch1 === 116) {
       if (path.startsWith("/topic/")) {
-        let id = parseTrailingUint(path, 7);
-        if (id >= 0) return { type: "topic", id, page };
+        let id2 = parseTrailingUint(path, 7);
+        if (id2 >= 0) return { type: "topic", id: id2, page };
       } else if (path.startsWith("/topic_collection/")) {
-        let id = parseTrailingUint(path, 18);
-        if (id >= 0) return { type: "collection", id };
+        let id2 = parseTrailingUint(path, 18);
+        if (id2 >= 0) return { type: "collection", id: id2 };
       } else if (path === "/topic_collections")
         return { type: "collections", tab: qp("tab") || "mine" };
     } else if (ch1 === 102) {
       if (path.startsWith("/forum/")) {
-        let id = parseTrailingUint(path, 7);
-        if (id >= 0) return { type: "forum", id, page, sort: qp("sort") || "comment" };
+        let id2 = parseTrailingUint(path, 7);
+        if (id2 >= 0) return { type: "forum", id: id2, page, sort: qp("sort") || "comment" };
       } else if (path === "/forum_oauth_apps" && qp("view") === "directory")
         return { type: "app_directory" };
     } else if (ch1 === 117) {
       if (path.startsWith("/user/")) {
-        let id = parseTrailingUint(path, 6);
-        if (id >= 0) return { type: "user", id, tab: qp("tab") || "topics" };
+        let id2 = parseTrailingUint(path, 6);
+        if (id2 >= 0) return { type: "user", id: id2, tab: qp("tab") || "topics" };
       }
     } else if (ch1 === 110) {
       if (path === "/nodes") {
@@ -1145,16 +1197,16 @@
       }
       if (path.startsWith("/node/")) {
         if (path.charCodeAt(6) >= 49 && path.charCodeAt(6) <= 57) {
-          let id = parseTrailingUint(path, 6);
-          if (id > 0 && Number.isSafeInteger(id)) return { type: "node", id, sort: qp("sort") || "comment", page };
+          let id2 = parseTrailingUint(path, 6);
+          if (id2 > 0 && Number.isSafeInteger(id2)) return { type: "node", id: id2, sort: qp("sort") || "comment", page };
         }
       } else if (path.startsWith("/notify/")) {
-        let id = parseTrailingUint(path, 8);
-        if (id >= 0) return { type: "notify", id };
+        let id2 = parseTrailingUint(path, 8);
+        if (id2 >= 0) return { type: "notify", id: id2 };
       }
     } else if (ch1 === 99 && path.startsWith("/content_report/")) {
-      let id = parseTrailingUint(path, 16);
-      if (id >= 0) return { type: "report", id };
+      let id2 = parseTrailingUint(path, 16);
+      if (id2 >= 0) return { type: "report", id: id2 };
     }
     return { type: "unknown", path };
   }
@@ -1239,13 +1291,13 @@
     let out = /* @__PURE__ */ new Map(), addNavLink = (a) => {
       let href = a.getAttribute("href");
       if (!href || !href.startsWith("/forum/")) return;
-      let id = idFrom(href, "forum");
-      id && !out.has(id) && out.set(id, { id, name: text(a) });
+      let id2 = idFrom(href, "forum");
+      id2 && !out.has(id2) && out.set(id2, { id: id2, name: text(a) });
     }, addCountLink = (a) => {
       let href = a.getAttribute("href");
       if (!href || !href.startsWith("/forum/")) return;
-      let id = idFrom(href, "forum");
-      if (!id) return;
+      let id2 = idFrom(href, "forum");
+      if (!id2) return;
       let nameEl = null, countEl = null, stack = [a];
       for (; stack.length; ) {
         let parent = stack.pop();
@@ -1254,12 +1306,12 @@
           typeof cn == "string" && cn.length > 0 && cn.indexOf("forum-enhancements-") !== -1 && (!nameEl && (hasClassToken(cn, "forum-enhancements-left-name") || hasClassToken(cn, "forum-enhancements-sidebar-name") || hasClassToken(cn, "forum-enhancements-name")) && (nameEl = el), !countEl && (hasClassToken(cn, "forum-enhancements-left-count") || hasClassToken(cn, "forum-enhancements-sidebar-count") || hasClassToken(cn, "forum-enhancements-count")) && (countEl = el)), el.firstElementChild && stack.push(el);
         }
       }
-      let rec = out.get(id) || { id, name: nameEl ? text(nameEl) : text(a) };
+      let rec = out.get(id2) || { id: id2, name: nameEl ? text(nameEl) : text(a) };
       if (nameEl && (rec.name = text(nameEl)), countEl) {
         let n = num(text(countEl));
         Number.isFinite(n) && (rec.topics = n);
       }
-      out.set(id, rec);
+      out.set(id2, rec);
     };
     if (doc?.body && doc.body.nodeType === 1) {
       let scanContainer = (el, fn) => {
@@ -1330,8 +1382,8 @@
     }
   }
   function collectTextSkipping(root, skipFn) {
-    let out = "", walk = (node) => {
-      for (let c = node.firstChild; c; c = c.nextSibling)
+    let out = "", walk = (node2) => {
+      for (let c = node2.firstChild; c; c = c.nextSibling)
         c.nodeType === 3 ? out += c.nodeValue || "" : c.nodeType === 1 && !skipFn(c) && walk(c);
     };
     return walk(root), out ? out.replace(WS_RUN, " ").trim() : "";
@@ -1349,14 +1401,14 @@
         if (d < 0 || d > 9) return 0;
         acc = acc * 10 + d;
       }
-      let id = len - 6 <= 15 ? acc : Number(href.slice(6));
-      return Number.isSafeInteger(id) && id > 0 ? id : 0;
+      let id2 = len - 6 <= 15 ? acc : Number(href.slice(6));
+      return Number.isSafeInteger(id2) && id2 > 0 ? id2 : 0;
     }
     try {
       let url = new URL(href, base);
       if (url.origin !== base.origin || url.search || url.hash) return 0;
-      let m = url.pathname.match(/^\/node\/([1-9]\d*)$/), id = m ? Number(m[1]) : 0;
-      return Number.isSafeInteger(id) && id > 0 ? id : 0;
+      let m = url.pathname.match(/^\/node\/([1-9]\d*)$/), id2 = m ? Number(m[1]) : 0;
+      return Number.isSafeInteger(id2) && id2 > 0 ? id2 : 0;
     } catch {
       return 0;
     }
@@ -1371,10 +1423,10 @@
     for (let i = 0; i < anchors.length; i++) {
       let anchor = anchors[i], href = anchor.getAttribute("href");
       if (!href) continue;
-      let id = parseNodeIdFromHref(href, base);
-      if (!id || nodes.has(id)) continue;
+      let id2 = parseNodeIdFromHref(href, base);
+      if (!id2 || nodes.has(id2)) continue;
       let name = anchor.firstElementChild ? collectTextSkipping(anchor, skipNodeTagDecor) : text(anchor);
-      name && nodes.set(id, { id, name, url: `/node/${id}` });
+      name && nodes.set(id2, { id: id2, name, url: `/node/${id2}` });
     }
     return [...nodes.values()];
   }
@@ -1401,7 +1453,7 @@
     if (!skipAncestorCheck) {
       for (let p = li.parentElement; p; p = p.parentElement) if (hasClassToken2(p.className, "node-node-list")) return null;
     }
-    let titleA = null, avatarAuthorA = null, metaAuthorA = null, forumA = null, stamp = null, replies = null, pinned = hasClassToken2(cn0, "topic-pinned"), badges = null, redEls = null, vcEls = null, nodeTagsEl = null, walk = (parent, inAvatar, inMeta, inForumMeta) => {
+    let titleA = null, avatarAuthorA = null, metaAuthorA = null, forumA = null, stamp2 = null, replies = null, pinned = hasClassToken2(cn0, "topic-pinned"), badges = null, redEls = null, vcEls = null, nodeTagsEl = null, walk = (parent, inAvatar, inMeta, inForumMeta) => {
       for (let el = parent.firstElementChild; el; el = el.nextElementSibling) {
         let tag = el.tagName;
         if (tag === "SVG" || tag === "svg" || tag === "IMG" || tag === "BR" || tag === "HR") continue;
@@ -1412,8 +1464,8 @@
             href && (href.startsWith("/user/") ? inAvatar && !avatarAuthorA ? avatarAuthorA = el : inMeta && !metaAuthorA && (metaAuthorA = el) : !forumA && (inForumMeta || inMeta) && href.startsWith("/forum/") && (forumA = el));
           }
         } else if (tag === "SPAN") {
-          if (!stamp && el.hasAttribute("data-performance-time"))
-            stamp = el;
+          if (!stamp2 && el.hasAttribute("data-performance-time"))
+            stamp2 = el;
           else if (inMeta) {
             let fc = el.firstChild;
             if (fc && fc.nodeType === 3 && !fc.nextSibling) {
@@ -1453,7 +1505,7 @@
       forumName: forumA ? text(forumA) : null,
       nodes: nodeTagsEl ? nodeAssociationsFromAnchors(nodeTagsEl.getElementsByTagName("a"), docBaseUrl(li)) : [],
       replies,
-      lastActiveTs: stamp ? num(stamp.getAttribute("data-performance-time")) : null,
+      lastActiveTs: stamp2 ? num(stamp2.getAttribute("data-performance-time")) : null,
       pinned,
       badges: badges || [],
       marks: { redPacket: redEls ? redPacketState(redEls) : null, virtualCard: vcEls ? virtualCardState(vcEls) : null },
@@ -1540,7 +1592,7 @@
       }
       ok && (postId = idStr.length - 5 <= 15 ? acc : Number(idStr.slice(5)));
     }
-    let rawFloor = li?.getAttribute ? li.getAttribute("data-floor") : li?.dataset?.floor, floor = rawFloor != null && rawFloor !== "" && Number.isSafeInteger(Number(rawFloor)) && Number(rawFloor) >= 0 ? Number(rawFloor) : null, authorTitleA = null, avatarAuthorA = null, stamp = null, likeBtn = null, likeCountEl = null, donateEl = null, floorEl = null, contentEl = null, groups = [], walk = (parent, inAvatar) => {
+    let rawFloor = li?.getAttribute ? li.getAttribute("data-floor") : li?.dataset?.floor, floor = rawFloor != null && rawFloor !== "" && Number.isSafeInteger(Number(rawFloor)) && Number(rawFloor) >= 0 ? Number(rawFloor) : null, authorTitleA = null, avatarAuthorA = null, stamp2 = null, likeBtn = null, likeCountEl = null, donateEl = null, floorEl = null, contentEl = null, groups = [], walk = (parent, inAvatar) => {
       for (let el = parent.firstElementChild; el; el = el.nextElementSibling) {
         let tag = el.tagName;
         if (tag === "SVG" || tag === "svg" || tag === "IMG" || tag === "BR" || tag === "HR") continue;
@@ -1550,7 +1602,7 @@
             let href = el.getAttribute("href");
             href && href.startsWith("/user/") && (avatarAuthorA = el);
           }
-        } else tag === "SPAN" && !stamp && el.hasAttribute("data-performance-time") && (stamp = el);
+        } else tag === "SPAN" && !stamp2 && el.hasAttribute("data-performance-time") && (stamp2 = el);
         if (!likeBtn && (tag === "BUTTON" || tag === "A" || tag === "SPAN" || tag === "DIV") && el.hasAttribute("data-like-coin-action") && (likeBtn = el), hasCls) {
           if (!contentEl && cn.indexOf("post-content") !== -1 && hasClassToken2(cn, "post-content")) {
             contentEl = el;
@@ -1582,7 +1634,7 @@
       authorId: authorA ? idFrom(authorA.getAttribute("href"), "user") : null,
       authorName,
       groups,
-      ts: stamp ? num(stamp.getAttribute("data-performance-time")) : null,
+      ts: stamp2 ? num(stamp2.getAttribute("data-performance-time")) : null,
       likes,
       liked: likeBtn ? likeBtn.getAttribute("data-like-coin-liked") === "1" : null,
       coined: likeBtn ? num(likeBtn.getAttribute("data-like-coin-coined")) : null,
@@ -1802,16 +1854,16 @@
     if (coins.length) return coins;
     let targets = /* @__PURE__ */ new Map();
     for (let btn of doc.querySelectorAll("[data-donate-btn], [data-donate-reaction]")) {
-      let replyRaw = btn.getAttribute("data-donate-reply-id") ?? btn.getAttribute("data-reply-id"), targetType = replyRaw != null && replyRaw !== "" ? "reply" : "topic", id = num(targetType === "reply" ? replyRaw : btn.getAttribute("data-donate-topic-id") ?? btn.getAttribute("data-topic-id")), countEl = btn.querySelector(".donate-reaction-count, .donate-topic-reaction-count, [data-donate-topic-like-count]") || btn, likedRaw = btn.getAttribute("data-liked"), coinedRaw = btn.getAttribute("data-coined"), row = {
+      let replyRaw = btn.getAttribute("data-donate-reply-id") ?? btn.getAttribute("data-reply-id"), targetType = replyRaw != null && replyRaw !== "" ? "reply" : "topic", id2 = num(targetType === "reply" ? replyRaw : btn.getAttribute("data-donate-topic-id") ?? btn.getAttribute("data-topic-id")), countEl = btn.querySelector(".donate-reaction-count, .donate-topic-reaction-count, [data-donate-topic-like-count]") || btn, likedRaw = btn.getAttribute("data-liked"), coinedRaw = btn.getAttribute("data-coined"), row = {
         type: "donate",
         targetType,
-        id,
+        id: id2,
         tiers: [],
         liked: likedRaw === "1" ? !0 : likedRaw === "0" ? !1 : btn.classList.contains("active") ? !0 : null,
         coined: coinedRaw === "1" ? !0 : coinedRaw === "0" ? !1 : null,
         count: num(text(countEl)),
         el: btn
-      }, key = `${targetType}:${id}`, prev = targets.get(key);
+      }, key = `${targetType}:${id2}`, prev = targets.get(key);
       prev ? (row.liked != null && (prev.liked = row.liked), row.coined != null && (prev.coined = row.coined), Number.isFinite(row.count) && (!Number.isFinite(prev.count) || row.count > prev.count) && (prev.count = row.count)) : targets.set(key, row);
     }
     return [...targets.values()];
@@ -1898,8 +1950,8 @@
       if (this._gmListeners.has(key)) return !0;
       if (typeof GM_addValueChangeListener != "function") return !1;
       try {
-        let id = GM_addValueChangeListener(key, () => this._mem.delete(key));
-        return !Number.isInteger(id) || id < 0 ? !1 : (this._gmListeners.set(key, id), !0);
+        let id2 = GM_addValueChangeListener(key, () => this._mem.delete(key));
+        return !Number.isInteger(id2) || id2 < 0 ? !1 : (this._gmListeners.set(key, id2), !0);
       } catch {
         return !1;
       }
@@ -1975,6 +2027,14 @@
         localStorage.removeItem(key);
       } catch {
       }
+    }
+    // Migration needs write errors and must not trust the ordinary read/write cache.
+    writePersisted(key, value) {
+      if (this._mem.delete(key), gmAvailable())
+        if (value !== void 0) GM_setValue(key, value);
+        else if (typeof GM_deleteValue == "function") GM_deleteValue(key);
+        else throw new Error("GM_deleteValue unavailable");
+      else value === void 0 ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value));
     }
     keys() {
       if (gmAvailable() && typeof GM_listValues == "function") return GM_listValues();
@@ -2065,7 +2125,8 @@
     saveConfig(patch) {
       return this.update("__config", (cur) => ({ ...cur || {}, ...patch }), {});
     }
-  }, makeStore = (ns) => new Store(ns), coreStore = new Store("__core"), RAW_PREFIX = PREFIX, rawKeys = () => backend.keys().filter((k) => k.startsWith(PREFIX)), rawGet = (k) => backend.get(k, void 0), rawSet = (k, v) => backend.set(k, v);
+  }, makeStore = (ns) => new Store(ns), coreStore = new Store("__core"), RAW_PREFIX = PREFIX, rawKeys = () => backend.keys().filter((k) => k.startsWith(PREFIX)), rawGet = (k) => backend.get(k, void 0);
+  var rawMigrationRead = (k) => backend.getPersisted(k, void 0), rawMigrationWrite = (k, v) => backend.writePersisted(k, v), rawMigrationCanDelete = () => !gmAvailable() || typeof GM_deleteValue == "function";
 
   // src/site/native-list.js
   var documents = /* @__PURE__ */ new WeakMap(), ownedDocuments = /* @__PURE__ */ new WeakSet(), CONFIG_NAMES = ["__sbInfiniteScrollConfig", "__infiniteScrollConfig"], defaultWin = () => typeof unsafeWindow < "u" ? unsafeWindow : globalThis.window;
@@ -2227,8 +2288,8 @@
     }
     _inflightKey(url, signal) {
       if (!signal || typeof signal != "object" && typeof signal != "function") return `GET ${url}`;
-      let id = this._signalIds.get(signal);
-      return id || (id = this._nextSignalId++, this._signalIds.set(signal, id)), `GET ${url} signal:${id}`;
+      let id2 = this._signalIds.get(signal);
+      return id2 || (id2 = this._nextSignalId++, this._signalIds.set(signal, id2)), `GET ${url} signal:${id2}`;
     }
     _sameOrigin(url) {
       try {
@@ -2411,10 +2472,10 @@
       if (target.origin !== this.origin || !/^\/(?:index\.php|search)(?:\?|$)/.test(targetPath)) throw new Error("搜索接口返回了站外或未知 redirect");
       return { url: targetPath, doc: await this.doc(targetPath, opts) };
     }
-    async form(path, fields = {}, opts = {}) {
-      let fd = fields instanceof FormData ? fields : new FormData();
-      if (!(fields instanceof FormData))
-        for (let [k, v] of Object.entries(fields)) v != null && fd.append(k, v);
+    async form(path, fields2 = {}, opts = {}) {
+      let fd = fields2 instanceof FormData ? fields2 : new FormData();
+      if (!(fields2 instanceof FormData))
+        for (let [k, v] of Object.entries(fields2)) v != null && fd.append(k, v);
       if (!fd.has("_csrf")) {
         let token = this.csrf();
         if (!token) throw new Error("缺少 _csrf：当前页面未登录或未渲染表单");
@@ -2426,24 +2487,24 @@
     constructor(net) {
       this.net = net;
     }
-    async _write(path, fields) {
-      let p = classifyWriteResponse(await this.net.form(path, fields), { actionPath: path });
+    async _write(path, fields2) {
+      let p = classifyWriteResponse(await this.net.form(path, fields2), { actionPath: path });
       return { ok: p.outcome === "success", outcome: p.outcome, status: p.status, ...p.message ? { message: p.message } : {}, ...p.redirect ? { redirect: p.redirect } : {} };
     }
     async reply(topicId, body, extra = {}) {
       if (!body || !String(body).trim()) throw new Error("回复内容不能为空");
       return this._write(ROUTES.post.reply, { topic_id: topicId, body, ...extra });
     }
-    async topic(forumId, title, body, extra = {}) {
-      if (!title || !String(title).trim()) throw new Error("主题标题不能为空");
+    async topic(forumId, title2, body, extra = {}) {
+      if (!title2 || !String(title2).trim()) throw new Error("主题标题不能为空");
       if (!body || !String(body).trim()) throw new Error("主题内容不能为空");
-      return this._write(ROUTES.post.topic, { forum_id: forumId, title, body, ...extra });
+      return this._write(ROUTES.post.topic, { forum_id: forumId, title: title2, body, ...extra });
     }
     toggleFavorite(topicId) {
       return this._write(ROUTES.post.favorite, { topic_id: topicId });
     }
-    likeCoin({ type = "reply", id, coin = 0 }) {
-      return this._write(ROUTES.post.likeCoin, { like_coin_type: type, like_coin_id: id, ...coin ? { coin } : {} });
+    likeCoin({ type = "reply", id: id2, coin = 0 }) {
+      return this._write(ROUTES.post.likeCoin, { like_coin_type: type, like_coin_id: id2, ...coin ? { coin } : {} });
     }
     async preview(body) {
       return (await this.net.form(ROUTES.post.preview, { body })).text;
@@ -2510,7 +2571,7 @@
     let input = manifest2?.permissions ?? manifest2?.capabilities ?? [], values = Array.isArray(input) ? input : [];
     return Object.freeze([...new Set(values.map((v) => String(v)).filter((v) => KNOWN.has(v)))]);
   }
-  var capabilityError = (code, fields, message) => Object.assign(new Error(message || code), { code }, fields || {}), safePurpose = (purpose) => String(purpose || "未说明用途").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120);
+  var capabilityError = (code, fields2, message) => Object.assign(new Error(message || code), { code }, fields2 || {}), safePurpose = (purpose) => String(purpose || "未说明用途").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120);
   function createCapabilityContext(manifest2 = {}, services = {}) {
     let parent = services.parent || null, owner = String(manifest2.id || services.owner || "anonymous"), capabilities = normalizeCapabilities(manifest2), capabilitySet = new Set(capabilities), controller = new AbortController(), disposed = !1, parentStop = null, disposers = [], parentSignal = services.signal || parent?.signal;
     parentSignal && (parentStop = () => controller.abort(), parentSignal.aborted ? controller.abort() : parentSignal.addEventListener("abort", parentStop, { once: !0 }));
@@ -2573,8 +2634,8 @@
 
   // src/runtime/request-broker.js
   var METHODS = /* @__PURE__ */ new Set(["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]), IDEMPOTENT = /* @__PURE__ */ new Set(["GET", "HEAD", "OPTIONS"]);
-  function errorWith(code, message, fields = {}) {
-    let error = Object.assign(new Error(message || code), { code }, fields);
+  function errorWith(code, message, fields2 = {}) {
+    let error = Object.assign(new Error(message || code), { code }, fields2);
     return code === "request.aborted" && (error.name = "AbortError"), error;
   }
   function nowOrigin(value) {
@@ -2936,12 +2997,12 @@
       return cut(value, low);
     }
     if (!value || typeof value != "object") return "[truncated]";
-    let result = Array.isArray(value) ? [] : {}, used = 2, keys = Object.keys(value), count = 0;
+    let result = Array.isArray(value) ? [] : {}, used = 2, keys = Object.keys(value), count2 = 0;
     for (let i = 0; i < keys.length; i++) {
-      let key = keys[i], overhead = (count ? 1 : 0) + (Array.isArray(value) ? 0 : serializedBytes(key) + 1);
+      let key = keys[i], overhead = (count2 ? 1 : 0) + (Array.isArray(value) ? 0 : serializedBytes(key) + 1);
       if (limit - used - overhead < 16) break;
       let part = fit(value[key], limit - used - overhead);
-      Object.defineProperty(result, key, { value: part, enumerable: !0, configurable: !0, writable: !0 }), used += overhead + serializedBytes(part), count++;
+      Object.defineProperty(result, key, { value: part, enumerable: !0, configurable: !0, writable: !0 }), used += overhead + serializedBytes(part), count2++;
     }
     return result;
   }
@@ -3046,13 +3107,13 @@
   }
 
   // src/runtime/action-broker.js
-  var actionError = (code, message, fields = {}) => Object.assign(new Error(message || code), { code }, fields), contextOf = (owner) => owner?.require ? owner : owner?.context?.require ? owner.context : null, randomPart = () => {
+  var actionError = (code, message, fields2 = {}) => Object.assign(new Error(message || code), { code }, fields2), contextOf = (owner) => owner?.require ? owner : owner?.context?.require ? owner.context : null, randomPart = () => {
     try {
       return crypto.randomUUID();
     } catch {
       return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     }
-  }, getAction = (actions, id) => actions instanceof Map ? actions.get(id) : actions && typeof actions == "object" ? actions[id] : null;
+  }, getAction = (actions, id2) => actions instanceof Map ? actions.get(id2) : actions && typeof actions == "object" ? actions[id2] : null;
   function assertSerializable(value, seen = /* @__PURE__ */ new WeakSet()) {
     if (!(value == null || typeof value == "string" || typeof value == "number" || typeof value == "boolean")) {
       if (typeof value == "bigint" || typeof value == "function" || typeof value == "symbol" || value instanceof WeakMap || value instanceof WeakSet)
@@ -3113,12 +3174,12 @@
       this.maxRecords = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 256, this.targetAllowlist = targetAllowlist, this._counter = 0, this._pending = /* @__PURE__ */ new Map(), this._confirmed = /* @__PURE__ */ new WeakMap(), this._idempotency = /* @__PURE__ */ new Map();
     }
     register(actionId, provider) {
-      let id = String(actionId || "");
-      if (!id || !provider || typeof provider.execute != "function") throw actionError("action.invalid-provider", "动作提供方无效");
+      let id2 = String(actionId || "");
+      if (!id2 || !provider || typeof provider.execute != "function") throw actionError("action.invalid-provider", "动作提供方无效");
       if (!(this.actions instanceof Map)) throw actionError("action.registry-immutable", "当前动作目录不可注册");
-      if (this.actions.has(id)) throw actionError("action.duplicate", "动作已注册");
-      return this.actions.set(id, provider), () => {
-        this.actions.get(id) === provider && this.actions.delete(id);
+      if (this.actions.has(id2)) throw actionError("action.duplicate", "动作已注册");
+      return this.actions.set(id2, provider), () => {
+        this.actions.get(id2) === provider && this.actions.delete(id2);
       };
     }
     _emit(event) {
@@ -3127,8 +3188,8 @@
       } catch {
       }
     }
-    _retireRecord(record) {
-      record && (this._pending.delete(record.nonce), this._idempotency.delete(record.idempotencyKey), record.owner = record.provider = record.targetScope = record.args = null);
+    _retireRecord(record2) {
+      record2 && (this._pending.delete(record2.nonce), this._idempotency.delete(record2.idempotencyKey), record2.owner = record2.provider = record2.targetScope = record2.args = null);
     }
     _pruneRecords(now = this.clock()) {
       for (let r of this._idempotency.values()) now >= r.expiresAt && this._retireRecord(r);
@@ -3137,26 +3198,26 @@
     _getRecord(item) {
       return !item || typeof item != "object" ? null : item.__actionBroker === this ? item : this._pending.get(item.nonce) || this._idempotency.get(item.idempotencyKey) || null;
     }
-    _routeCheck(record, phase) {
-      if (String(routeFingerprint(snapshotValue(this.snapshot)) ?? "") !== String(record.routeFingerprint ?? ""))
+    _routeCheck(record2, phase) {
+      if (String(routeFingerprint(snapshotValue(this.snapshot)) ?? "") !== String(record2.routeFingerprint ?? ""))
         throw actionError("action.route-mismatch", `动作在 ${phase} 阶段离开了原路由`);
     }
-    _targetCheck(record) {
-      if (!targetAllowed(record.provider, record.targetScope, this.targetAllowlist)) throw actionError("action.target-denied", "动作目标不在本地允许范围");
+    _targetCheck(record2) {
+      if (!targetAllowed(record2.provider, record2.targetScope, this.targetAllowlist)) throw actionError("action.target-denied", "动作目标不在本地允许范围");
     }
     prepare({ owner, actionId, summary = "", targetScope = null, routeFingerprint: requestedRoute, args = {}, schema } = {}) {
       this._pruneRecords();
-      let id = String(actionId || ""), provider = getAction(this.actions, id);
+      let id2 = String(actionId || ""), provider = getAction(this.actions, id2);
       if (!provider || typeof provider.execute != "function") throw actionError("action.unknown", "动作不存在");
       if (assertSerializable(args), !validateSchema(schema || provider.schema, args)) throw actionError("action.schema-invalid", "动作参数不符合 schema");
       let currentRoute = routeFingerprint(snapshotValue(this.snapshot));
       if (requestedRoute != null && String(requestedRoute) !== String(currentRoute ?? "")) throw actionError("action.route-mismatch", "动作目标已离开原路由");
       if (!targetAllowed(provider, targetScope, this.targetAllowlist)) throw actionError("action.target-denied", "动作目标不在本地允许范围");
-      let createdAt = this.clock(), nonce = `scope-${++this._counter}-${randomPart()}`, idempotencyKey = `action-${id}-${this._counter}-${randomPart()}`, record = {
+      let createdAt = this.clock(), nonce = `scope-${++this._counter}-${randomPart()}`, idempotencyKey = `action-${id2}-${this._counter}-${randomPart()}`, record2 = {
         __actionBroker: this,
         owner,
         provider,
-        actionId: id,
+        actionId: id2,
         summary: String(summary || "").slice(0, 240),
         targetScope: clone(targetScope),
         routeFingerprint: currentRoute,
@@ -3169,84 +3230,84 @@
         confirmed: !1,
         executed: !1
       };
-      return this._pending.set(nonce, record), this._idempotency.set(idempotencyKey, record), this._pruneRecords(createdAt), Object.freeze({
-        actionId: id,
-        summary: record.summary,
-        targetScope: clone(record.targetScope),
-        routeFingerprint: record.routeFingerprint,
-        args: clone(record.args),
+      return this._pending.set(nonce, record2), this._idempotency.set(idempotencyKey, record2), this._pruneRecords(createdAt), Object.freeze({
+        actionId: id2,
+        summary: record2.summary,
+        targetScope: clone(record2.targetScope),
+        routeFingerprint: record2.routeFingerprint,
+        args: clone(record2.args),
         nonce,
         idempotencyKey,
         createdAt,
-        expiresAt: record.expiresAt
+        expiresAt: record2.expiresAt
       });
     }
     async confirm(pending, { nonce, userConfirmed = !1 } = {}) {
-      let record = this._pending.get(pending?.nonce);
-      if (!record || record !== this._getRecord(pending)) throw actionError("action.pending-invalid", "动作 scope 无效");
-      if (record.nonceUsed) throw actionError("action.nonce-used", "动作确认 nonce 已使用");
-      if (String(nonce || "") !== record.nonce) throw actionError("action.nonce-invalid", "动作确认 nonce 无效");
-      if (this.clock() > record.expiresAt)
-        throw record.nonceUsed = !0, this._retireRecord(record), actionError("action.scope-expired", "动作确认 scope 已过期");
+      let record2 = this._pending.get(pending?.nonce);
+      if (!record2 || record2 !== this._getRecord(pending)) throw actionError("action.pending-invalid", "动作 scope 无效");
+      if (record2.nonceUsed) throw actionError("action.nonce-used", "动作确认 nonce 已使用");
+      if (String(nonce || "") !== record2.nonce) throw actionError("action.nonce-invalid", "动作确认 nonce 无效");
+      if (this.clock() > record2.expiresAt)
+        throw record2.nonceUsed = !0, this._retireRecord(record2), actionError("action.scope-expired", "动作确认 scope 已过期");
       if (!userConfirmed) throw actionError("action.confirmation-required", "动作需要用户明确确认");
-      let context = contextOf(record.owner);
+      let context = contextOf(record2.owner);
       if (!context) throw actionError("capability.denied", "动作没有能力上下文", { capability: "write" });
-      context.require("write", `确认动作 ${record.actionId}`), this._routeCheck(record, "confirm"), this._targetCheck(record), record.nonceUsed = record.confirmed = !0;
+      context.require("write", `确认动作 ${record2.actionId}`), this._routeCheck(record2, "confirm"), this._targetCheck(record2), record2.nonceUsed = record2.confirmed = !0;
       let confirmedAt = this.clock();
-      record.expiresAt = confirmedAt + this.scopeTtlMs;
+      record2.expiresAt = confirmedAt + this.scopeTtlMs;
       let confirmed = Object.freeze({
-        actionId: record.actionId,
-        summary: record.summary,
-        targetScope: clone(record.targetScope),
-        routeFingerprint: record.routeFingerprint,
-        args: clone(record.args),
-        nonce: record.nonce,
-        idempotencyKey: record.idempotencyKey,
+        actionId: record2.actionId,
+        summary: record2.summary,
+        targetScope: clone(record2.targetScope),
+        routeFingerprint: record2.routeFingerprint,
+        args: clone(record2.args),
+        nonce: record2.nonce,
+        idempotencyKey: record2.idempotencyKey,
         confirmedAt
       });
-      return this._confirmed.set(confirmed, record), this._emit({ kind: "confirm", owner: context.owner, actionId: record.actionId, idempotencyKey: record.idempotencyKey }), confirmed;
+      return this._confirmed.set(confirmed, record2), this._emit({ kind: "confirm", owner: context.owner, actionId: record2.actionId, idempotencyKey: record2.idempotencyKey }), confirmed;
     }
     async execute(confirmed) {
-      let record = this._confirmed.get(confirmed) || this._getRecord(confirmed);
-      if (!record || !record.confirmed) throw actionError("action.confirmation-required", "动作尚未确认");
-      if (record.executed) throw actionError("action.duplicate", "动作幂等键已执行");
-      if (this.clock() > record.expiresAt)
-        throw this._retireRecord(record), actionError("action.scope-expired", "动作执行 scope 已过期");
-      if (this._idempotency.get(record.idempotencyKey) !== record) throw actionError("action.pending-invalid", "动作 scope 已失效");
-      let context = contextOf(record.owner);
+      let record2 = this._confirmed.get(confirmed) || this._getRecord(confirmed);
+      if (!record2 || !record2.confirmed) throw actionError("action.confirmation-required", "动作尚未确认");
+      if (record2.executed) throw actionError("action.duplicate", "动作幂等键已执行");
+      if (this.clock() > record2.expiresAt)
+        throw this._retireRecord(record2), actionError("action.scope-expired", "动作执行 scope 已过期");
+      if (this._idempotency.get(record2.idempotencyKey) !== record2) throw actionError("action.pending-invalid", "动作 scope 已失效");
+      let context = contextOf(record2.owner);
       if (!context) throw actionError("capability.denied", "动作没有能力上下文", { capability: "write" });
-      context.require("write", `执行动作 ${record.actionId}`), this._routeCheck(record, "execute"), this._targetCheck(record), record.executed = !0;
-      let meta = { actionId: record.actionId, idempotencyKey: record.idempotencyKey, targetScope: clone(record.targetScope), routeFingerprint: record.routeFingerprint, owner: context.owner, request: this.request, signal: context.signal }, result, thrown = null;
+      context.require("write", `执行动作 ${record2.actionId}`), this._routeCheck(record2, "execute"), this._targetCheck(record2), record2.executed = !0;
+      let meta = { actionId: record2.actionId, idempotencyKey: record2.idempotencyKey, targetScope: clone(record2.targetScope), routeFingerprint: record2.routeFingerprint, owner: context.owner, request: this.request, signal: context.signal }, result, thrown = null;
       try {
-        result = await record.provider.execute(clone(record.args), meta);
+        result = await record2.provider.execute(clone(record2.args), meta);
       } catch (error) {
         thrown = error;
       }
       let kind = thrown ? /network|timeout|abort|unknown|fetch/i.test(String(thrown.code || "")) ? "unknown" : "failure" : classifyExecution(result), rawStatus = Number(result?.status), receipt = Object.freeze({
-        actionId: record.actionId,
-        idempotencyKey: record.idempotencyKey,
+        actionId: record2.actionId,
+        idempotencyKey: record2.idempotencyKey,
         owner: context.owner,
-        targetScope: sanitizeDiagnostic(record.targetScope),
-        routeFingerprint: record.routeFingerprint,
+        targetScope: sanitizeDiagnostic(record2.targetScope),
+        routeFingerprint: record2.routeFingerprint,
         status: Number.isFinite(rawStatus) ? rawStatus : 0,
         kind,
         at: this.clock()
       });
-      return this._emit({ kind: "execute", owner: context.owner, actionId: record.actionId, idempotencyKey: record.idempotencyKey, outcome: kind }), this._pending.delete(record.nonce), record.args = null, record.expiresAt = this.clock() + this.scopeTtlMs, { kind, receipt };
+      return this._emit({ kind: "execute", owner: context.owner, actionId: record2.actionId, idempotencyKey: record2.idempotencyKey, outcome: kind }), this._pending.delete(record2.nonce), record2.args = null, record2.expiresAt = this.clock() + this.scopeTtlMs, { kind, receipt };
     }
     async check(receipt) {
       this._pruneRecords();
-      let record = this._idempotency.get(receipt?.idempotencyKey);
-      if (!record || record.idempotencyKey !== receipt.idempotencyKey || !record.executed) throw actionError("action.receipt-invalid", "动作回执无效");
-      let context = contextOf(record.owner);
+      let record2 = this._idempotency.get(receipt?.idempotencyKey);
+      if (!record2 || record2.idempotencyKey !== receipt.idempotencyKey || !record2.executed) throw actionError("action.receipt-invalid", "动作回执无效");
+      let context = contextOf(record2.owner);
       if (!context) throw actionError("capability.denied", "动作没有能力上下文", { capability: "read" });
-      if (context.require("read", `只读检查动作 ${record.actionId}`), typeof record.provider.check != "function") throw actionError("action.check-unavailable", "动作没有只读结果检查器");
+      if (context.require("read", `只读检查动作 ${record2.actionId}`), typeof record2.provider.check != "function") throw actionError("action.check-unavailable", "动作没有只读结果检查器");
       let result;
       try {
-        result = await record.provider.check({ ...receipt }, {
-          actionId: record.actionId,
-          targetScope: clone(record.targetScope),
-          routeFingerprint: record.routeFingerprint,
+        result = await record2.provider.check({ ...receipt }, {
+          actionId: record2.actionId,
+          targetScope: clone(record2.targetScope),
+          routeFingerprint: record2.routeFingerprint,
           owner: context.owner,
           request: this.request,
           signal: context.signal,
@@ -3256,7 +3317,7 @@
         result = { kind: "unknown" };
       }
       let kind = classifyCheck(result);
-      return this._emit({ kind: "check", owner: context.owner, actionId: record.actionId, idempotencyKey: record.idempotencyKey, outcome: kind }), kind !== "unknown" && this._retireRecord(record), { kind };
+      return this._emit({ kind: "check", owner: context.owner, actionId: record2.actionId, idempotencyKey: record2.idempotencyKey, outcome: kind }), kind !== "unknown" && this._retireRecord(record2), { kind };
     }
     async legacy(owner, actionId, execute) {
       let context = contextOf(owner);
@@ -3348,11 +3409,11 @@
     }, { passive: !1 });
   }
   var UI = class {
-    constructor({ title = "LINUX.SB · 氢", version = "", onError } = {}) {
-      this.title = title, this.version = version, this._onError = typeof onError == "function" ? onError : null, this._tabs = [], this._tabsById = /* @__PURE__ */ new Map(), this._tabsVersion = 0, this._shellAsideViews = [], this._shellAsideController = null, this._shellWindows = [], this._shellWindowController = null, this._shellScrollRootController = null, this._panel = this._active = this._renderDisposer = this._renderOwner = this._toastHost = this._launcher = null, this._renderTransition = 0, this._closingPanel = this._styleDone = !1, this._postOpsCache = /* @__PURE__ */ new WeakMap(), this._postHostCache = /* @__PURE__ */ new WeakMap();
+    constructor({ title: title2 = "LINUX.SB · 氢", version = "", onError } = {}) {
+      this.title = title2, this.version = version, this._onError = typeof onError == "function" ? onError : null, this._tabs = [], this._tabsById = /* @__PURE__ */ new Map(), this._tabsVersion = 0, this._shellAsideViews = [], this._shellAsideController = null, this._shellWindows = [], this._shellWindowController = null, this._shellScrollRootController = null, this._panel = this._active = this._renderDisposer = this._renderOwner = this._toastHost = this._launcher = null, this._renderTransition = 0, this._closingPanel = this._styleDone = !1, this._postOpsCache = /* @__PURE__ */ new WeakMap(), this._postHostCache = /* @__PURE__ */ new WeakMap();
     }
-    injectStyle(css, id) {
-      let key = id || uid("lsb-style");
+    injectStyle(css, id2) {
+      let key = id2 || uid("lsb-style");
       if (document.getElementById(key)) return;
       let el = document.createElement("style");
       el.id = key, el.textContent = css, document.head.appendChild(el);
@@ -3360,12 +3421,12 @@
     ensureBase() {
       this._styleDone || (this.injectStyle(CSS, "lsb-base-style"), this._styleDone = !0);
     }
-    toast(message, { type = "info", title = "", timeout = 2600 } = {}) {
+    toast(message, { type = "info", title: title2 = "", timeout = 2600 } = {}) {
       this.ensureBase(), this._toastHost || (this._toastHost = document.createElement("div"), this._toastHost.className = "lsb-toast-host", document.body.appendChild(this._toastHost));
       let el = document.createElement("div");
-      if (el.className = `lsb-toast${type === "error" ? " is-err" : type === "success" ? " is-ok" : ""}`, title) {
+      if (el.className = `lsb-toast${type === "error" ? " is-err" : type === "success" ? " is-ok" : ""}`, title2) {
         let titleEl = document.createElement("div");
-        titleEl.className = "lsb-toast-title", titleEl.textContent = title, el.appendChild(titleEl);
+        titleEl.className = "lsb-toast-title", titleEl.textContent = title2, el.appendChild(titleEl);
       }
       let bodyEl = document.createElement("div");
       bodyEl.textContent = message, el.appendChild(bodyEl), this._toastHost.appendChild(el), requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("is-in")));
@@ -3374,13 +3435,13 @@
       };
       return timeout && setTimeout(close, timeout), el.addEventListener("click", close), close;
     }
-    confirm(message, { title = "确认" } = {}) {
+    confirm(message, { title: title2 = "确认" } = {}) {
       return new Promise((resolve) => {
         this.ensureBase();
         let mask = document.createElement("div");
         mask.className = "lsb-mask";
         let box = document.createElement("div");
-        box.className = "lsb-panel", box.style.width = "min(400px,92vw)", box.innerHTML = `<div class="lsb-panel-head"><strong>${esc(title)}</strong></div><div class="lsb-view">${esc(message)}</div><div class="lsb-actions"><button class="lsb-btn" data-no>取消</button><button class="lsb-btn is-primary" data-yes>确定</button></div>`;
+        box.className = "lsb-panel", box.style.width = "min(400px,92vw)", box.innerHTML = `<div class="lsb-panel-head"><strong>${esc(title2)}</strong></div><div class="lsb-view">${esc(message)}</div><div class="lsb-actions"><button class="lsb-btn" data-no>取消</button><button class="lsb-btn is-primary" data-yes>确定</button></div>`;
         let done = (v) => {
           mask.remove(), box.remove(), resolve(v);
         };
@@ -3395,8 +3456,8 @@
       }
       list.splice(lo, 0, item);
     }
-    registerTab({ id, name, order: order2 = 100, render, owner = "core" }) {
-      let tid = id || uid("tab"), tab = this._tabsById.get(tid);
+    registerTab({ id: id2, name, order: order2 = 100, render, owner = "core" }) {
+      let tid = id2 || uid("tab"), tab = this._tabsById.get(tid);
       if (tab) {
         let orderChanged = tab.order !== order2 || tab.name !== name;
         if (Object.assign(tab, { name, order: order2, render, owner }), orderChanged) {
@@ -3415,18 +3476,18 @@
     panelCatalog() {
       return this._tabs.map((tab) => ({ id: String(tab.id), label: String(tab.name || tab.id) }));
     }
-    registerShellAsideView({ id, label, order: order2 = 100, visible, render, windowId = "site" }) {
-      if (!id || typeof render != "function") throw new Error("侧栏视图需要 id/render");
-      let record = {
-        id: String(id),
-        label: String(label || id),
+    registerShellAsideView({ id: id2, label, order: order2 = 100, visible, render, windowId = "site" }) {
+      if (!id2 || typeof render != "function") throw new Error("侧栏视图需要 id/render");
+      let record2 = {
+        id: String(id2),
+        label: String(label || id2),
         order: Number.isFinite(Number(order2)) ? Number(order2) : 100,
         visible: typeof visible == "function" ? visible : () => !0,
         render,
         windowId: String(windowId || "site")
-      }, oldIdx = this._shellAsideViews.findIndex((item) => item.id === record.id);
-      return oldIdx !== -1 && this._shellAsideViews.splice(oldIdx, 1), this._insertSorted(this._shellAsideViews, record, "label"), () => {
-        this._shellAsideViews = this._shellAsideViews.filter((item) => item !== record);
+      }, oldIdx = this._shellAsideViews.findIndex((item) => item.id === record2.id);
+      return oldIdx !== -1 && this._shellAsideViews.splice(oldIdx, 1), this._insertSorted(this._shellAsideViews, record2, "label"), () => {
+        this._shellAsideViews = this._shellAsideViews.filter((item) => item !== record2);
       };
     }
     shellAsideViews(context = {}) {
@@ -3444,21 +3505,21 @@
         this._shellAsideController === fn && (this._shellAsideController = null);
       };
     }
-    shellAsideSelect(id) {
-      let wanted = String(id || ""), next = wanted === "site" || this._shellAsideViews.some((v) => v.id === wanted) ? wanted : "site";
+    shellAsideSelect(id2) {
+      let wanted = String(id2 || ""), next = wanted === "site" || this._shellAsideViews.some((v) => v.id === wanted) ? wanted : "site";
       if (typeof this._shellAsideController != "function") return next;
       try {
-        let selected = this._shellAsideController(next);
-        return selected === "site" || this._shellAsideViews.some((v) => v.id === selected) ? String(selected) : next;
+        let selected2 = this._shellAsideController(next);
+        return selected2 === "site" || this._shellAsideViews.some((v) => v.id === selected2) ? String(selected2) : next;
       } catch {
         return next;
       }
     }
-    registerShellWindow({ id, label, order: order2 = 100, visible, render, host, defaultRect, windowId } = {}) {
-      let wid = String(id || "");
+    registerShellWindow({ id: id2, label, order: order2 = 100, visible, render, host, defaultRect, windowId } = {}) {
+      let wid = String(id2 || "");
       if (!/^[a-z][a-z0-9-]{0,63}$/.test(wid)) throw new Error("氢壳窗口需要有效 id");
       if (typeof render != "function" && !host) throw new Error("氢壳窗口需要 render 或 host");
-      let record = {
+      let record2 = {
         id: wid,
         label: String(label || wid),
         order: Number.isFinite(Number(order2)) ? Number(order2) : 100,
@@ -3469,8 +3530,8 @@
         windowId: String(windowId || wid)
       }, oldIdx = this._shellWindows.findIndex((item) => item.id === wid);
       if (oldIdx !== -1 && this._shellWindows.splice(oldIdx, 1), oldIdx === -1 && this._shellWindows.length >= MAX_SHELL_WINDOWS) throw new Error("氢壳窗口数量超过上限");
-      return this._insertSorted(this._shellWindows, record, "label"), () => {
-        this._shellWindows = this._shellWindows.filter((item) => item !== record);
+      return this._insertSorted(this._shellWindows, record2, "label"), () => {
+        this._shellWindows = this._shellWindows.filter((item) => item !== record2);
       };
     }
     shellWindows(context = {}) {
@@ -3496,15 +3557,15 @@
         return null;
       }
     }
-    shellWindowFocus(id) {
-      let r = this._shellWindowCall("focus", String(id || ""));
+    shellWindowFocus(id2) {
+      let r = this._shellWindowCall("focus", String(id2 || ""));
       return r == null ? "" : String(r);
     }
     shellWindowArrange() {
       return this._shellWindowCall("arrange");
     }
-    shellWindowReset(id) {
-      return this._shellWindowCall("reset", id == null ? "" : String(id));
+    shellWindowReset(id2) {
+      return this._shellWindowCall("reset", id2 == null ? "" : String(id2));
     }
     shellWindowLayout() {
       return this._shellWindowCall("layout");
@@ -3531,25 +3592,25 @@
       let btn = document.createElement("button");
       btn.className = "lsb-launcher", btn.type = "button", btn.title = this.title, btn.textContent = "H", btn.onclick = () => this.openPanel(), document.body.appendChild(btn), this._launcher = btn;
     }
-    menuCommand(title, fn) {
+    menuCommand(title2, fn) {
       let reg = typeof GM_registerMenuCommand == "function" && GM_registerMenuCommand || typeof globalThis.GM_registerMenuCommand == "function" && globalThis.GM_registerMenuCommand;
       if (typeof reg != "function") return () => {
       };
-      let id = reg(String(title), fn);
+      let id2 = reg(String(title2), fn);
       return () => {
         let unreg = typeof GM_unregisterMenuCommand == "function" && GM_unregisterMenuCommand || typeof globalThis.GM_unregisterMenuCommand == "function" && globalThis.GM_unregisterMenuCommand;
-        if (typeof unreg == "function" && id != null) try {
-          unreg(id);
+        if (typeof unreg == "function" && id2 != null) try {
+          unreg(id2);
         } catch {
         }
       };
     }
-    _mountPanel(title = this.title) {
+    _mountPanel(title2 = this.title) {
       this.ensureBase();
       let mask = document.createElement("div");
       mask.className = "lsb-mask";
       let panel = document.createElement("div");
-      panel.className = "lsb-panel lsb-panel-settings", panel.innerHTML = `<div class="lsb-panel-head"><strong>${esc(title)}</strong><span class="lsb-ver">v${esc(this.version)}</span><button class="lsb-panel-close" title="关闭">×</button></div><div class="lsb-panel-body"><div class="lsb-tabs"></div><div class="lsb-view"></div></div>`;
+      panel.className = "lsb-panel lsb-panel-settings", panel.innerHTML = `<div class="lsb-panel-head"><strong>${esc(title2)}</strong><span class="lsb-ver">v${esc(this.version)}</span><button class="lsb-panel-close" title="关闭">×</button></div><div class="lsb-panel-body"><div class="lsb-tabs"></div><div class="lsb-view"></div></div>`;
       let close = () => this.closePanel();
       panel.querySelector(".lsb-panel-close").onclick = mask.onclick = close;
       let onKey = (e) => {
@@ -3575,16 +3636,16 @@
         this._mountPanel(), this.showTab(tabId || this._tabs[0]?.id);
       }
     }
-    openSettingsPanel({ id, name, render, owner = "core" }) {
+    openSettingsPanel({ id: id2, name, render, owner = "core" }) {
       if (this._closingPanel) return;
-      if (!id || typeof render != "function") throw new Error("插件设置面板需要 id/render");
+      if (!id2 || typeof render != "function") throw new Error("插件设置面板需要 id/render");
       let transition = ++this._renderTransition;
       if (this._closePanel(transition), transition !== this._renderTransition) return;
-      this._mountPanel(`${name || id} · 设置`);
+      this._mountPanel(`${name || id2} · 设置`);
       let panel = this._panel;
-      panel.tabsHost.hidden = !0, this._active = `__settings__:${id}`, this._activeTab = null;
+      panel.tabsHost.hidden = !0, this._active = `__settings__:${id2}`, this._activeTab = null;
       let heading = document.createElement("h2");
-      heading.textContent = `${name || id} 设置`, heading.style.margin = "0 0 12px", panel.view.appendChild(heading);
+      heading.textContent = `${name || id2} 设置`, heading.style.margin = "0 0 12px", panel.view.appendChild(heading);
       try {
         this._keepRenderCleanup(render(panel.view), owner, transition, panel);
       } catch (e) {
@@ -3643,9 +3704,9 @@
     }
     showTab(idOrTab) {
       if (this._closingPanel) return;
-      let byObj = typeof idOrTab == "object" && idOrTab && this._tabsById.get(idOrTab.id) === idOrTab, id = byObj ? idOrTab.id : idOrTab;
-      if (!this._panel) return this.openPanel(id);
-      let transition = ++this._renderTransition, panel = this._panel, tab = byObj ? idOrTab : this._tabsById.get(id) || this._tabs[0];
+      let byObj = typeof idOrTab == "object" && idOrTab && this._tabsById.get(idOrTab.id) === idOrTab, id2 = byObj ? idOrTab.id : idOrTab;
+      if (!this._panel) return this.openPanel(id2);
+      let transition = ++this._renderTransition, panel = this._panel, tab = byObj ? idOrTab : this._tabsById.get(id2) || this._tabs[0];
       if (this._disposeRender(), transition !== this._renderTransition || panel !== this._panel) return;
       if (panel.view.replaceChildren(), panel.view.dataset.lsbViewEnter = panel.view.dataset.lsbViewEnter === "a" ? "b" : "a", this._active = tab?.id || null, this._activeTab = tab || null, this._renderTabs(), !tab) {
         panel.view.innerHTML = '<div class="lsb-empty">还没有插件注册设置页。</div>';
@@ -3700,7 +3761,7 @@
         onSave(out), this.toast("已保存", { type: "success" });
       }, bar.appendChild(save), container.append(form, bar), inputs;
     }
-    addPostAction(postEl, { label, title, onClick, icon = "" }) {
+    addPostAction(postEl, { label, title: title2, onClick, icon = "" }) {
       let ops = this._postOpsCache.get(postEl);
       if (!ops || ops.parentNode === null || !postEl.contains(ops)) {
         if (ops = postEl.getElementsByClassName ? postEl.getElementsByClassName("post-ops")[0] : postEl.querySelector(".post-ops"), !ops) return null;
@@ -3712,15 +3773,15 @@
         host = last && last.classList.contains("lsb-ops") ? last : ops.getElementsByClassName ? ops.getElementsByClassName("lsb-ops")[0] : ops.querySelector(".lsb-ops"), host || (host = document.createElement("span"), host.className = "lsb-ops", ops.appendChild(host)), this._postHostCache.set(ops, host);
       }
       let btn = document.createElement("button");
-      return btn.type = "button", btn.className = "lsb-op", btn.title = title || label, icon ? btn.innerHTML = `${icon}${esc(label)}` : btn.textContent = label, btn.onclick = (e) => {
+      return btn.type = "button", btn.className = "lsb-op", btn.title = title2 || label, icon ? btn.innerHTML = `${icon}${esc(label)}` : btn.textContent = label, btn.onclick = (e) => {
         e.preventDefault(), onClick(e);
       }, host.appendChild(btn), btn;
     }
-    addTopLink({ label, href = "#", onClick, title }) {
+    addTopLink({ label, href = "#", onClick, title: title2 }) {
       let topMenus = document.getElementsByClassName("themes-top-menu"), nav = (topMenus.length ? topMenus[0].getElementsByClassName("forum-nav")[0] : null) || document.getElementsByClassName("forum-nav")[0] || null;
       if (!nav) return null;
       let a = document.createElement("a");
-      return a.className = "forum-link forum-enhancements-custom-top-link lsb-top-link", a.href = href, a.textContent = label, title && (a.title = title), onClick && (a.onclick = (e) => {
+      return a.className = "forum-link forum-enhancements-custom-top-link lsb-top-link", a.href = href, a.textContent = label, title2 && (a.title = title2), onClick && (a.onclick = (e) => {
         e.preventDefault(), onClick(e);
       }), nav.appendChild(a), a;
     }
@@ -3842,14 +3903,14 @@
         }
         if (added !== null) {
           roots = [];
-          for (let node of added) {
+          for (let node2 of added) {
             let nested = !1;
-            for (let p = node.parentNode; p; p = p.parentNode)
+            for (let p = node2.parentNode; p; p = p.parentNode)
               if (added.has(p)) {
                 nested = !0;
                 break;
               }
-            nested || roots.push(node);
+            nested || roots.push(node2);
           }
         } else first !== null && (roots = [first]);
       }
@@ -4042,11 +4103,11 @@
         return;
       }
       if (typeof GM_addValueChangeListener == "function" && this.store) {
-        let key = "__channel", id = GM_addValueChangeListener(`lsb_base:__core:${key}`, (_k, _o, val, remote) => {
+        let key = "__channel", id2 = GM_addValueChangeListener(`lsb_base:__core:${key}`, (_k, _o, val, remote) => {
           remote && this._dispatch(val, !1);
         });
         this._unsub = () => {
-          typeof GM_removeValueChangeListener == "function" && GM_removeValueChangeListener(id);
+          typeof GM_removeValueChangeListener == "function" && GM_removeValueChangeListener(id2);
         }, this._fallbackKey = key;
       }
     }
@@ -4063,10 +4124,230 @@
     }
   };
 
+  // src/core/migration.js
+  var MIGRATION_LIMIT = 8 * 1024 * 1024, MIGRATION_CATEGORIES = Object.freeze(["preferences", "reading", "notes", "watches"]), prefix = RAW_PREFIX + ":", watchKey = prefix + "points-title-workbench-extra:quotes-watchlist:v1", skinKey = prefix + "skin:__config", resumeKey = prefix + "resume-reading:__config", posKey = prefix + "resume-reading:positions", own = (o, k) => Object.prototype.hasOwnProperty.call(o, k), record = (x) => x !== null && typeof x == "object" && !Array.isArray(x) && Object.prototype.toString.call(x) === "[object Object]", int = (x, min = 0) => Number.isSafeInteger(x) && x >= min, id = (x) => typeof x == "string" && /^[1-9]\d{0,15}$/.test(x) && int(Number(x), 1), notePattern = /^lsb_base:social-tools:(note|note-tags):([1-9]\d*):([1-9]\d*)$/, metaPattern = /^lsb_base:reading-center:reading-meta:([1-9]\d*)$/, bad = () => {
+    throw new Error("备份数据格式无效或超出限制");
+  }, string = (n) => (x) => typeof x == "string" && x.length <= n, bool = (x) => typeof x == "boolean", range = (min, max) => (x) => typeof x == "number" && x >= min && x <= max, oneOf = (...xs) => (x) => xs.includes(x), stamp = (x) => typeof x == "number" && Number.isFinite(x) && x > 0, count = (x) => int(x), positive = (x) => int(x, 1), nullable = (check) => (x) => x === null || check(x), title = string(500), schemas = {
+    [skinKey]: {
+      uiMode: oneOf("legacy", "ios27"),
+      shell: bool,
+      topicSpa: bool,
+      glass: bool,
+      glassOpacity: range(0.35, 1),
+      glassBlur: range(0, 32),
+      baseFontSize: range(12, 32),
+      typography: bool,
+      compactPostImages: bool,
+      density: oneOf("紧凑", "舒适"),
+      codeblock: bool,
+      floors: bool,
+      measure: bool
+    },
+    [resumeKey]: { minAsk: count, keepDays: positive, cap: positive }
+  }, readingMaps = {
+    [prefix + "reading-center:later"]: [{ title, addedAt: stamp }, ["title", "addedAt"], 500],
+    [prefix + "reading-center:held-topics"]: [{ title, addedAt: stamp, baseline: count, latest: count }, ["title", "addedAt", "baseline", "latest"], 500],
+    [posKey]: [{ title, f: count, p: positive, ts: stamp, observedReplies: count, observedAt: stamp }, ["f", "ts"], 2e3]
+  }, metaSchema = { group: (x) => string(40)(x) && x !== "*", priority: oneOf("normal", "high", "low"), replies: nullable(count), observedAt: nullable(stamp) }, tags = (x) => Array.isArray(x) && x.length <= 10 && x.every(string(20)) && new Set(x).size === x.length, watchRule = {
+    key: (x) => string(160)(x) && x.lastIndexOf("@") > 0 && !/[\x00-\x1f]/.test(x),
+    below: nullable(range(Number.MIN_VALUE, Number.MAX_SAFE_INTEGER)),
+    above: nullable(range(Number.MIN_VALUE, Number.MAX_SAFE_INTEGER)),
+    enabled: bool
+  };
+  function category(k) {
+    if (own(schemas, k)) return "preferences";
+    if (own(readingMaps, k) || metaPattern.test(k)) return "reading";
+    if (notePattern.test(k)) return "notes";
+    if (k === watchKey) return "watches";
+  }
+  function selected(c) {
+    return (!Array.isArray(c) || c.some((x) => !MIGRATION_CATEGORIES.includes(x)) || new Set(c).size !== c.length) && bad(), c;
+  }
+  function fields(x, schema, required, strict) {
+    (!record(x) || required.some((k) => !own(x, k))) && bad();
+    let result = {};
+    for (let [key, val] of Object.entries(x))
+      own(schema, key) && schema[key](val) ? result[key] = val : (strict || own(schema, key)) && bad();
+    return result;
+  }
+  function itemList(entries, limit, map) {
+    return entries.length > limit && bad(), entries.map(map);
+  }
+  function clean(key, value, strict) {
+    let note = key.match(notePattern), meta = key.match(metaPattern);
+    if (note)
+      return (!id(note[2]) || !id(note[3]) || note[2] === note[3] || !(note[1] === "note" ? string(200) : tags)(value)) && bad(), value;
+    if (meta)
+      return id(meta[1]) || bad(), fields(value, metaSchema, [], strict);
+    if (own(schemas, key)) return fields(value, schemas[key], [], strict);
+    if (key === watchKey) {
+      Array.isArray(value) || bad();
+      let rows = itemList(value, 100, (row) => fields(row, watchRule, Object.keys(watchRule), strict));
+      return (new Set(rows.map((r) => r.key)).size !== rows.length || rows.some((r) => r.below != null && r.above != null && r.above <= r.below)) && bad(), rows;
+    }
+    let [schema, required, limit] = readingMaps[key];
+    return record(value) || bad(), Object.fromEntries(itemList(Object.entries(value), limit, ([k, v]) => {
+      id(k) || bad();
+      let x = fields(v, schema, required, strict);
+      return x.latest < x.baseline && bad(), [k, x];
+    }));
+  }
+  function validateJSON(input) {
+    let nodes = 0, chars = 0;
+    function check(x, depth) {
+      if ((++nodes > 3e5 || depth > 24 || chars > MIGRATION_LIMIT) && bad(), !(x === null || typeof x == "boolean" || typeof x == "number" && Number.isFinite(x))) {
+        if (typeof x == "string") {
+          chars += x.length;
+          return;
+        }
+        !Array.isArray(x) && !record(x) && bad(), Array.isArray(x) && x.length > 3e5 && bad();
+        for (let [k, v] of Object.entries(x))
+          (k === "__proto__" || k === "prototype" || k === "constructor") && bad(), chars += k.length, check(v, depth + 1);
+      }
+    }
+    check(input, 0), new Blob([JSON.stringify(input)]).size > MIGRATION_LIMIT && bad();
+  }
+  function exportMigration(categories = ["preferences"], owner = "") {
+    let chosen = selected(categories);
+    if (chosen.includes("notes") && !id(owner)) throw new Error("请登录当前账号后再备份备注");
+    let data = /* @__PURE__ */ Object.create(null), omitted = 0, badNotes = /* @__PURE__ */ new Set();
+    for (let key of rawKeys()) {
+      let kind = category(key), note = kind === "notes" ? key.match(notePattern) : null;
+      if (!(!chosen.includes(kind) || note && note[2] !== owner))
+        try {
+          let val = rawMigrationRead(key);
+          val !== void 0 && (data[key] = clean(key, val, !1));
+        } catch {
+          omitted++, note && badNotes.add(note[3]);
+        }
+    }
+    for (let key of Object.keys(data)) {
+      let note = key.match(notePattern);
+      note && badNotes.has(note[3]) && (delete data[key], omitted++);
+    }
+    if (Object.keys(data).length > 4e3) throw new Error("备份项目超过 4000 个键，请分组导出");
+    let payload = {
+      app: "lsb",
+      schemaVersion: 2,
+      exportedAt: Date.now(),
+      categories: [...chosen],
+      ...chosen.includes("notes") ? { ownerUid: owner } : {},
+      count: Object.keys(data).length,
+      data
+    };
+    return validateJSON(payload), { payload, omitted };
+  }
+  function packed(x) {
+    return JSON.stringify(x, (_, v) => record(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v);
+  }
+  function rollback(steps) {
+    let rolledBack = 0, unrestored = 0;
+    for (let { key, before, after } of steps.reverse())
+      try {
+        let current = packed(rawMigrationRead(key));
+        if (current === before) continue;
+        if (current !== after) {
+          unrestored++;
+          continue;
+        }
+        rawMigrationWrite(key, before === void 0 ? void 0 : JSON.parse(before)), packed(rawMigrationRead(key)) === before ? rolledBack++ : unrestored++;
+      } catch {
+        unrestored++;
+      }
+    return { rolledBack, unrestored };
+  }
+  function planMigration(payload, { categories = ["preferences"], legacy = !1, merge = !0 } = {}, owner = "") {
+    if ((!record(payload) || payload.app !== "lsb" || !record(payload.data) || Object.keys(payload.data).length > 4e3) && bad(), validateJSON(payload), payload.schemaVersion !== 2 && (own(payload, "schemaVersion") || !legacy))
+      throw new Error(own(payload, "schemaVersion") ? "不支持此备份版本" : "旧版备份请启用兼容模式后预览");
+    let oldFormat = payload.schemaVersion !== 2, overwrite = oldFormat && !merge, summary = { inserted: 0, replaced: 0, conflicts: 0, unchanged: 0, skipped: 0, writes: 0, entries: [], legacy: oldFormat }, steps = [], notes = /* @__PURE__ */ new Map(), excludedNotes = /* @__PURE__ */ new Set(), track = (type, label) => {
+      summary[type]++, summary.entries.length < 60 && summary.entries.push({ type, label });
+    }, stage = (key, current, next) => {
+      current !== void 0 && validateJSON(current);
+      let before = packed(current), after = packed(next);
+      steps.push({ key, before, after });
+    };
+    function mergeRows(key, value, current, asList = !1) {
+      if (current !== void 0 && !(asList ? Array.isArray(current) : record(current))) throw new Error("目标库中的数据格式异常，未执行迁移");
+      if (asList && current?.some((row) => !record(row) || typeof row.key != "string")) throw new Error("目标行情关注规则格式异常");
+      let destination = new Map(asList ? (current ?? []).map((v) => [v.key, v]) : Object.entries(current ?? {})), incoming = asList ? value.map((v) => [v.key, v]) : Object.entries(value), cap = asList ? 100 : readingMaps[key]?.[2] ?? 1 / 0, changed = !1;
+      for (let [k, v] of incoming) {
+        let label = key.slice(prefix.length) + " / " + k;
+        destination.has(k) ? packed(v) === packed(destination.get(k)) ? track("unchanged", label) : overwrite ? (destination.set(k, v), track("replaced", label), changed = !0) : track("conflicts", label) : destination.size >= cap ? track("skipped", label) : (destination.set(k, v), track("inserted", label), changed = !0);
+      }
+      changed && stage(key, current, asList ? [...destination.values()] : Object.fromEntries(destination));
+    }
+    let available = oldFormat ? MIGRATION_CATEGORIES : selected(payload.categories), want = oldFormat ? available : selected(categories);
+    !oldFormat && (available.includes("notes") !== own(payload, "ownerUid") || available.includes("notes") && !id(payload.ownerUid)) && bad();
+    for (let [key, val] of Object.entries(payload.data)) {
+      let kind = category(key), note = key.match(notePattern);
+      if (oldFormat && (!kind || note && note[2] !== owner)) {
+        track("skipped", "非支持项或不属于当前账号的旧键");
+        continue;
+      }
+      (!available.includes(kind) || !oldFormat && note && note[2] !== payload.ownerUid) && bad();
+      let value;
+      try {
+        value = clean(key, val, !oldFormat);
+      } catch (e) {
+        if (!oldFormat) throw e;
+        note && notes.set(note[3], null), track("skipped", "旧版记录格式无效");
+        continue;
+      }
+      if (note && (!want.includes("notes") || !oldFormat && payload.ownerUid !== owner)) {
+        excludedNotes.has(note[3]) || (excludedNotes.add(note[3]), track("skipped", "未选备注或 UID 不匹配"));
+        continue;
+      }
+      if (note) {
+        notes.has(note[3]) || notes.set(note[3], []), notes.get(note[3])?.push([key, value]);
+        continue;
+      }
+      if (!want.includes(kind)) {
+        track("skipped", kind + " 未选择");
+        continue;
+      }
+      let current = rawMigrationRead(key);
+      if (key === watchKey || own(readingMaps, key) || own(schemas, key)) mergeRows(key, value, current, key === watchKey);
+      else {
+        let label = key.slice(prefix.length);
+        current === void 0 ? (track("inserted", label), stage(key, current, value)) : packed(current) === packed(value) ? track("unchanged", label) : overwrite ? (track("replaced", label), stage(key, current, value)) : track("conflicts", label);
+      }
+    }
+    for (let [target, rows] of notes) {
+      if (!rows) continue;
+      let label = "备注 UID " + target, observed = ["note", "note-tags"].map((type) => prefix + "social-tools:" + type + ":" + owner + ":" + target).map((k) => [k, rawMigrationRead(k)]);
+      if (observed.every(([, v]) => v === void 0)) {
+        track("inserted", label);
+        for (let [key, val] of rows) stage(key, void 0, val);
+        for (let [key] of observed) rows.some(([k]) => k === key) || steps.push({ key, guard: !0 });
+      } else {
+        let matches = observed.every(([k, v]) => packed(v) === packed(rows.find(([key]) => key === k)?.[1]));
+        track(matches ? "unchanged" : "conflicts", label);
+      }
+    }
+    return summary.writes = steps.filter((s) => !s.guard).length, { summary, steps, owner };
+  }
+  function applyMigration(plan, owner) {
+    if (plan.owner !== owner) throw new Error("当前账号已变，请重新预览");
+    if (!rawMigrationCanDelete() && plan.steps.some((s) => s.before === void 0 && !s.guard)) throw new Error("当前存储不支持回退新增键，未执行迁移");
+    if (plan.steps.some((s) => packed(rawMigrationRead(s.key)) !== s.before)) throw new Error("本地数据在预览后已变化，请重新预览");
+    let touched = [], skipped = plan.summary.skipped + plan.summary.conflicts;
+    try {
+      for (let step of plan.steps)
+        if (!step.guard) {
+          if (packed(rawMigrationRead(step.key)) !== step.before) throw new Error("storage changed");
+          if (touched.push(step), rawMigrationWrite(step.key, JSON.parse(step.after)), packed(rawMigrationRead(step.key)) !== step.after) throw new Error("readback mismatch");
+        }
+      if (plan.steps.some((s) => packed(rawMigrationRead(s.key)) !== s.after)) throw new Error("storage changed");
+    } catch {
+      return { imported: 0, skipped, failed: !0, ...rollback(touched) };
+    }
+    return { imported: touched.length, skipped, failed: !1, rolledBack: 0, unrestored: 0 };
+  }
+
   // src/election.js
   var Election = class {
-    constructor(tabs, { onPromote, onDemote, jitter = 800, id = null, beatMs = 1e4, leaderTimeoutMs = 3e4, scope = "" } = {}) {
-      this.tabs = tabs, this.onPromote = onPromote, this.onDemote = onDemote, this.jitter = Math.max(0, Number(jitter) || 0), this.beatMs = Math.max(200, Number(beatMs) || 1e4), this.leaderTimeoutMs = Math.max(this.beatMs * 2, Number(leaderTimeoutMs) || 3e4), this.id = id || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, this.scope = String(scope), this.role = "pending", this.lastBeat = Date.now(), this.lastLeaderBeat = 0, this.leaderId = null, this._beatTimer = this._promoteTimer = this._offBeat = null, this._lastAnnounce = 0;
+    constructor(tabs, { onPromote, onDemote, jitter = 800, id: id2 = null, beatMs = 1e4, leaderTimeoutMs = 3e4, scope = "" } = {}) {
+      this.tabs = tabs, this.onPromote = onPromote, this.onDemote = onDemote, this.jitter = Math.max(0, Number(jitter) || 0), this.beatMs = Math.max(200, Number(beatMs) || 1e4), this.leaderTimeoutMs = Math.max(this.beatMs * 2, Number(leaderTimeoutMs) || 3e4), this.id = id2 || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, this.scope = String(scope), this.role = "pending", this.lastBeat = Date.now(), this.lastLeaderBeat = 0, this.leaderId = null, this._beatTimer = this._promoteTimer = this._offBeat = null, this._lastAnnounce = 0;
     }
     start() {
       this._offBeat = this.tabs.on("beat", (msg) => this._onBeat(msg)), this._beatTimer = setInterval(() => {
@@ -4152,7 +4433,7 @@
   };
 
   // src/core/core-version.js
-  var VERSION = "2.4.19";
+  var VERSION = "2.4.27";
 
   // src/core/permissions.js
   var PERMISSIONS = {
@@ -4186,10 +4467,10 @@
     snapRect: () => snapRect,
     widthBucket: () => widthBucket
   });
-  var GRID = 12, SNAP_THRESHOLD = 12, WINDOW_LIMIT = 12, LAYOUT_VERSION = 1, DEFAULT_MIN = Object.freeze({ width: 240, height: 160 }), WORKSPACE_MARGIN = 12, WORKSPACE_GAP = 12, FREE_DRAG_SPACE = 96, finite = (v, fb = 0) => Number.isFinite(Number(v)) ? Number(v) : fb, positive = (v, fb) => {
+  var GRID = 12, SNAP_THRESHOLD = 12, WINDOW_LIMIT = 12, LAYOUT_VERSION = 1, DEFAULT_MIN = Object.freeze({ width: 240, height: 160 }), WORKSPACE_MARGIN = 12, WORKSPACE_GAP = 12, FREE_DRAG_SPACE = 96, finite = (v, fb = 0) => Number.isFinite(Number(v)) ? Number(v) : fb, positive2 = (v, fb) => {
     let n = finite(v, fb);
     return n > 0 ? n : fb;
-  }, integer = (v, fb = 0) => Math.round(finite(v, fb)), clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi)), validId = (id) => /^[a-z][a-z0-9-]{0,63}$/.test(String(id || "")), snapValue = (v, g) => Math.round(v / g) * g;
+  }, integer = (v, fb = 0) => Math.round(finite(v, fb)), clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi)), validId = (id2) => /^[a-z][a-z0-9-]{0,63}$/.test(String(id2 || "")), snapValue = (v, g) => Math.round(v / g) * g;
   function copy(v) {
     if (v === null || typeof v != "object") return v;
     if (Array.isArray(v)) return v.map(copy);
@@ -4204,16 +4485,16 @@
   function normalizeRegistry(registry = []) {
     let seen = /* @__PURE__ */ new Set();
     return (Array.isArray(registry) ? registry : []).map((item, index) => {
-      let id = String(item?.id || "");
-      if (!validId(id) || seen.has(id)) return null;
-      seen.add(id);
+      let id2 = String(item?.id || "");
+      if (!validId(id2) || seen.has(id2)) return null;
+      seen.add(id2);
       let min = normalizeMin(item), dr = item?.defaultRect || {};
       return {
         ...item,
-        id,
+        id: id2,
         order: finite(item?.order, index),
         min,
-        defaultRect: { x: finite(dr.x, 0), y: finite(dr.y, 0), width: positive(dr.width, min.width), height: positive(dr.height, min.height) }
+        defaultRect: { x: finite(dr.x, 0), y: finite(dr.y, 0), width: positive2(dr.width, min.width), height: positive2(dr.height, min.height) }
       };
     }).filter(Boolean).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).slice(0, 12);
   }
@@ -4222,7 +4503,7 @@
     return { x: 0, y: 0, width: s.width, height: s.height };
   }, preferredWindowHeight = (item, b) => {
     let min = normalizeMin(item).height;
-    return clamp(positive(item?.defaultRect?.height, b.height), min, Math.max(min, b.height - WORKSPACE_MARGIN * 2 - FREE_DRAG_SPACE));
+    return clamp(positive2(item?.defaultRect?.height, b.height), min, Math.max(min, b.height - WORKSPACE_MARGIN * 2 - FREE_DRAG_SPACE));
   };
   function rectFrom(raw, item, b) {
     let min = item?.min || DEFAULT_MIN, s = raw || item?.defaultRect || {}, minW = Math.min(min.width, b.width), minH = Math.min(min.height, b.height), width = clamp(integer(s.width, item?.defaultRect?.width || minW), minW, b.width), height = clamp(integer(s.height, item?.defaultRect?.height || minH), minH, b.height);
@@ -4263,24 +4544,24 @@
   }
   function sanitizeShellLayout(raw, { width, height, registry = [] } = {}) {
     let viewport = normalizeViewport({ width, height }), normalized = normalizeRegistry(registry), byId = new Map(normalized.map((i) => [i.id, i])), b = boundsFor(viewport), windows = {};
-    for (let [id, st] of Object.entries(raw && typeof raw.windows == "object" ? raw.windows : {})) {
-      let item = byId.get(id);
+    for (let [id2, st] of Object.entries(raw && typeof raw.windows == "object" ? raw.windows : {})) {
+      let item = byId.get(id2);
       if (!item || item.visible === !1) continue;
       let s = st && typeof st == "object" ? st : {};
-      windows[id] = { ...rectFrom(s, item, b), visible: s.visible !== !1, collapsed: s.collapsed === !0, overrides: s.overrides && typeof s.overrides == "object" ? copy(s.overrides) : {} };
+      windows[id2] = { ...rectFrom(s, item, b), visible: s.visible !== !1, collapsed: s.collapsed === !0, overrides: s.overrides && typeof s.overrides == "object" ? copy(s.overrides) : {} };
     }
     let zOrder = [];
-    for (let id of Array.isArray(raw?.zOrder) ? raw.zOrder : []) Object.prototype.hasOwnProperty.call(windows, id) && !zOrder.includes(id) && zOrder.push(id);
-    for (let id of Object.keys(windows)) !zOrder.includes(id) && windows[id].visible && zOrder.push(id);
+    for (let id2 of Array.isArray(raw?.zOrder) ? raw.zOrder : []) Object.prototype.hasOwnProperty.call(windows, id2) && !zOrder.includes(id2) && zOrder.push(id2);
+    for (let id2 of Object.keys(windows)) !zOrder.includes(id2) && windows[id2].visible && zOrder.push(id2);
     return { version: 1, viewport, windows, zOrder, updatedAt: finite(raw?.updatedAt, 0), ...raw?.compat && typeof raw.compat == "object" ? { compat: copy(raw.compat) } : {} };
   }
   function arrangeShellWindows(layout, registry = [], viewport = {}) {
-    let normalized = normalizeRegistry(registry), size = normalizeViewport(viewport), clean = sanitizeShellLayout(layout, { ...size, registry: normalized }), defaults = defaultShellLayout({ ...size, registry: normalized }), windows = {};
+    let normalized = normalizeRegistry(registry), size = normalizeViewport(viewport), clean2 = sanitizeShellLayout(layout, { ...size, registry: normalized }), defaults = defaultShellLayout({ ...size, registry: normalized }), windows = {};
     for (let item of normalized) {
-      let fallback = defaults.windows[item.id], prev = clean.windows[item.id];
+      let fallback = defaults.windows[item.id], prev = clean2.windows[item.id];
       fallback && (windows[item.id] = { ...fallback, ...prev ? { visible: prev.visible, collapsed: prev.collapsed, overrides: copy(prev.overrides) } : {} });
     }
-    return { ...defaults, windows, zOrder: Object.keys(windows), updatedAt: clean.updatedAt };
+    return { ...defaults, windows, zOrder: Object.keys(windows), updatedAt: clean2.updatedAt };
   }
   function candidatesFor(value, candidates, threshold) {
     let best = value, distance = threshold + 1;
@@ -4376,8 +4657,8 @@
     } catch {
     }
     carried && shouldDispatch && dispatchScroll(win);
-    let restoreAxis = (own, name, desc) => {
-      if (own)
+    let restoreAxis = (own2, name, desc) => {
+      if (own2)
         try {
           desc ? Object.defineProperty(win, name, desc) : delete win[name];
         } catch {
@@ -4471,14 +4752,14 @@
     }
     return out.join(";");
   }
-  function moduleInspectorModel(layout = {}, id = "") {
-    let state = layout?.windows?.[id] && typeof layout.windows[id] == "object" ? layout.windows[id] : {}, overrides = state.overrides && typeof state.overrides == "object" ? state.overrides : {}, values = {}, inherited = {};
+  function moduleInspectorModel(layout = {}, id2 = "") {
+    let state = layout?.windows?.[id2] && typeof layout.windows[id2] == "object" ? layout.windows[id2] : {}, overrides = state.overrides && typeof state.overrides == "object" ? state.overrides : {}, values = {}, inherited = {};
     for (let name of Object.keys(TOKEN_SCHEMA)) {
       let v = sanitizeTokenValue(name, overrides[name]);
       values[name] = v, inherited[name] = v == null;
     }
     return {
-      id: String(id || ""),
+      id: String(id2 || ""),
       values,
       inherited,
       visible: state.visible !== !1,
@@ -4607,7 +4888,10 @@
     let need = (p, what) => {
       if (rec.context) return rec.context.require(p, what);
       if (!rec.permissions.includes(p)) throw new Error(`插件 ${rec.id} 未声明 '${p}' 权限，无法 ${what}`);
-    }, own = (fn) => (rec.disposers.push(fn), fn), wrapApi = (perm, mod, entries) => Object.freeze(Object.fromEntries(entries.map(([k, what]) => [k, (...a) => (need(perm, what), mod[k](...a))]))), requestOpts = (opts) => ({ ...opts && typeof opts == "object" ? opts : {}, signal: opts?.signal || rec.abortController?.signal }), store = makeStore(rec.id), emitOpts = { source: rec.id }, pluginEventPrefix = `plugin:${rec.id}:`, loggingContext = rec.context, loggingActive = () => loggingContext && !loggingContext.disposed && !loggingContext.signal.aborted, brokerReq = (path, opts, defaultPurpose, response) => core.requestBroker.request({
+    }, own2 = (fn) => (rec.disposers.push(fn), fn), wrapApi = (perm, mod, entries) => Object.freeze(Object.fromEntries(entries.map(([k, what]) => [k, (...a) => (need(perm, what), mod[k](...a))]))), requestOpts = (opts) => ({ ...opts && typeof opts == "object" ? opts : {}, signal: opts?.signal || rec.abortController?.signal }), store = makeStore(rec.id), emitOpts = { source: rec.id }, pluginEventPrefix = `plugin:${rec.id}:`, migrationPlan, migrationOwner = () => {
+      let uid2 = core.snapshot.me?.uid;
+      return !core.snapshot.me?.guest && Number.isSafeInteger(Number(uid2)) && Number(uid2) > 0 ? String(uid2) : "";
+    }, loggingContext = rec.context, loggingActive = () => loggingContext && !loggingContext.disposed && !loggingContext.signal.aborted, brokerReq = (path, opts, defaultPurpose, response) => core.requestBroker.request({
       owner: rec.context,
       purpose: opts.purpose || defaultPurpose,
       path,
@@ -4658,16 +4942,16 @@
       get signal() {
         return rec.abortController?.signal || null;
       },
-      on: (ev, fn) => (need("events", "订阅事件"), own(core.bus.on(ev, fn, { owner: rec.id }))),
-      once: (ev, fn) => (need("events", "订阅事件"), own(core.bus.once(ev, fn, { owner: rec.id }))),
+      on: (ev, fn) => (need("events", "订阅事件"), own2(core.bus.on(ev, fn, { owner: rec.id }))),
+      once: (ev, fn) => (need("events", "订阅事件"), own2(core.bus.once(ev, fn, { owner: rec.id }))),
       emit: (ev, payload, opts) => (need("events", "广播事件"), core.bus.emit(pluginEventPrefix + ev, payload, opts === void 0 ? emitOpts : { ...opts, source: rec.id })),
       emitGlobal: (ev, payload, opts) => (need("events", "广播事件"), core.bus.emit(ev, payload, opts === void 0 ? emitOpts : { ...opts, source: rec.id })),
-      handle: (name, fn, opts) => (need("events", "注册 RPC"), own(core.bus.handle(name, fn, opts && typeof opts == "object" ? { owner: rec.id, fallback: !!opts.fallback, onYield: opts.onYield } : { owner: rec.id }))),
+      handle: (name, fn, opts) => (need("events", "注册 RPC"), own2(core.bus.handle(name, fn, opts && typeof opts == "object" ? { owner: rec.id, fallback: !!opts.fallback, onYield: opts.onYield } : { owner: rec.id }))),
       request: (name, payload, opts) => (need("events", "调用 RPC"), core.bus.request(name, payload, opts)),
       hasHandler: (name) => core.bus.hasHandler(name),
-      plugin(id) {
-        if (!(rec.requires.plugins || {})[id] && id !== rec.id) throw new Error(`插件 ${rec.id} 未在 requires.plugins 声明依赖 ${id}`);
-        return core.plugins.get(id)?.exports ?? null;
+      plugin(id2) {
+        if (!(rec.requires.plugins || {})[id2] && id2 !== rec.id) throw new Error(`插件 ${rec.id} 未在 requires.plugins 声明依赖 ${id2}`);
+        return core.plugins.get(id2)?.exports ?? null;
       },
       store: {
         get: (k, d) => (need("storage", "读取存储"), store.get(k, d)),
@@ -4676,7 +4960,7 @@
         update: (k, fn, d) => (need("storage", "更新存储"), store.update(k, fn, d)),
         keys: () => (need("storage", "列出存储"), store.keys()),
         clear: () => (need("storage", "清空存储"), store.clear()),
-        watch: (fn) => (need("storage", "监听存储"), own(store.watch(fn)))
+        watch: (fn) => (need("storage", "监听存储"), own2(store.watch(fn)))
       },
       config: () => (need("storage", "读取配置"), store.config(rec.configSchema || {})),
       saveConfig: (patch) => {
@@ -4727,17 +5011,17 @@
         toast: (msg, opts) => (need("ui", "弹提示"), core.ui.toast(msg, opts)),
         confirm: (msg, opts) => (need("ui", "弹确认框"), core.ui.confirm(msg, opts)),
         style: (css) => (need("ui", "注入样式"), core.ui.injectStyle(css, `lsb-style-${rec.id}`)),
-        showTab: (id) => {
-          need("ui", "切换面板页"), core.ui.showTab(id);
+        showTab: (id2) => {
+          need("ui", "切换面板页"), core.ui.showTab(id2);
         },
         buildForm: (host, schema, values, onSave) => (need("ui", "生成设置表单"), core.ui.buildForm(host, schema, values, onSave)),
-        tab: (opt) => (need("ui", "注册设置页"), own(core.ui.registerTab({ id: opt.id || rec.id, name: opt.name || rec.name, order: opt.order, render: opt.render, owner: rec.id }))),
-        openPanel: (id) => (need("ui", "打开面板"), core.ui.openPanel(id)),
+        tab: (opt) => (need("ui", "注册设置页"), own2(core.ui.registerTab({ id: opt.id || rec.id, name: opt.name || rec.name, order: opt.order, render: opt.render, owner: rec.id }))),
+        openPanel: (id2) => (need("ui", "打开面板"), core.ui.openPanel(id2)),
         panels: () => (need("ui", "读取面板目录"), core.ui.panelCatalog()),
-        settingsPlugins: () => (need("ui", "读取插件设置目录"), [...core.plugins.values()].filter((p) => !!p.configSchema).map(({ id, name, state }) => ({ id, name, state }))),
-        openPluginSettings: (id) => {
+        settingsPlugins: () => (need("ui", "读取插件设置目录"), [...core.plugins.values()].filter((p) => !!p.configSchema).map(({ id: id2, name, state }) => ({ id: id2, name, state }))),
+        openPluginSettings: (id2) => {
           need("ui", "打开插件设置");
-          let pluginId = String(id || ""), plugin = core.plugins.get(pluginId);
+          let pluginId = String(id2 || ""), plugin = core.plugins.get(pluginId);
           if (!plugin) throw new Error(`插件 ${pluginId || "(空)"} 不存在`);
           if (!plugin.configSchema) throw new Error(`插件 ${pluginId} 未声明配置项`);
           core.ui.openSettingsPanel({
@@ -4747,7 +5031,7 @@
             render: (host) => typeof plugin.configTabRenderer == "function" ? plugin.configTabRenderer(host) : core._renderConfigForm(plugin, host)
           });
         },
-        menuCommand: (title, fn) => (need("ui", "注册油猴菜单"), core.ui.menuCommand(title, fn)),
+        menuCommand: (title2, fn) => (need("ui", "注册油猴菜单"), core.ui.menuCommand(title2, fn)),
         postAction: (postEl, opt) => (need("ui", "注入楼层按钮"), core.ui.addPostAction(postEl, opt)),
         topLink: (opt) => (need("ui", "注入顶栏"), core.ui.addTopLink(opt)),
         configTab: (opt = {}) => {
@@ -4761,23 +5045,23 @@
           };
           return rec.configSchema && (rec.configTabRenderer = render), core.ui.registerTab({ id: opt.id || rec.id, name: opt.name || rec.name, order: opt.order, render, owner: rec.id });
         },
-        shellAsideView: (opt) => (need("ui", "注册侧栏视图"), own(core.ui.registerShellAsideView(opt))),
+        shellAsideView: (opt) => (need("ui", "注册侧栏视图"), own2(core.ui.registerShellAsideView(opt))),
         shellAsideViews: (ctx) => (need("ui", "读取侧栏视图"), core.ui.shellAsideViews(ctx)),
-        shellAsideController: (fn) => (need("ui", "注册侧栏控制器"), own(core.ui.registerShellAsideController(fn))),
-        shellAsideSelect: (id) => (need("ui", "切换侧栏视图"), core.ui.shellAsideSelect(id)),
-        shellWindowRegister: (opt) => (need("ui", "注册氢壳窗口"), own(core.ui.registerShellWindow(opt))),
+        shellAsideController: (fn) => (need("ui", "注册侧栏控制器"), own2(core.ui.registerShellAsideController(fn))),
+        shellAsideSelect: (id2) => (need("ui", "切换侧栏视图"), core.ui.shellAsideSelect(id2)),
+        shellWindowRegister: (opt) => (need("ui", "注册氢壳窗口"), own2(core.ui.registerShellWindow(opt))),
         shellWindows: (ctx) => (need("ui", "读取氢壳窗口"), core.ui.shellWindows(ctx)),
-        shellWindowController: (fn) => (need("ui", "注册氢壳窗口控制器"), own(core.ui.registerShellWindowController(fn))),
-        shellWindowFocus: (id) => (need("ui", "聚焦氢壳窗口"), core.ui.shellWindowFocus(id)),
+        shellWindowController: (fn) => (need("ui", "注册氢壳窗口控制器"), own2(core.ui.registerShellWindowController(fn))),
+        shellWindowFocus: (id2) => (need("ui", "聚焦氢壳窗口"), core.ui.shellWindowFocus(id2)),
         shellWindowArrange: () => (need("ui", "整理氢壳窗口"), core.ui.shellWindowArrange()),
-        shellWindowReset: (id) => (need("ui", "重置氢壳窗口"), core.ui.shellWindowReset(id)),
+        shellWindowReset: (id2) => (need("ui", "重置氢壳窗口"), core.ui.shellWindowReset(id2)),
         shellWindowLayout: () => (need("ui", "读取氢壳布局"), core.ui.shellWindowLayout()),
-        shellScrollRootController: (fn) => (need("ui", "注册氢壳滚动根"), own(core.ui.registerShellScrollRoot(fn))),
+        shellScrollRootController: (fn) => (need("ui", "注册氢壳滚动根"), own2(core.ui.registerShellScrollRoot(fn))),
         shellScrollRoot: () => (need("ui", "读取氢壳滚动根"), core.ui.shellScrollRoot()),
         shellScrollBridge: (options) => {
           need("ui", "安装氢壳滚动桥");
           let b = installShellScrollBridge(options);
-          return own(() => b.dispose()), b;
+          return own2(() => b.dispose()), b;
         },
         shellStyle: wrapApi("ui", style_exports, ["sanitizeTokenValue", "mergeShellTokens", "tokenCss", "moduleInspectorModel"].map((k) => [k, "读取氢壳样式函数"])),
         shellMedia: wrapApi("ui", media_exports, [
@@ -4795,26 +5079,23 @@
       admin: {
         exportAll: () => {
           need("admin", "导出全部数据");
-          let data = {};
-          for (let k of rawKeys()) data[k] = rawGet(k);
-          return { app: "lsb", version: VERSION, exportedAt: Date.now(), count: Object.keys(data).length, data };
+          let owner = migrationOwner(), { payload: { app, exportedAt, count: count2, data } } = exportMigration(MIGRATION_CATEGORIES.filter((x) => x !== "notes" || owner), owner);
+          return { app, version: VERSION, exportedAt, count: count2, data };
         },
-        importAll: (payload, opts = {}) => {
-          if (need("admin", "导入全部数据"), !payload || payload.app !== "lsb" || typeof payload.data != "object") throw new Error("备份文件格式不正确（缺少 app/data 字段）");
-          let imported = 0, skipped = 0;
-          for (let [k, v] of Object.entries(payload.data))
-            if (k.startsWith(RAW_PREFIX)) {
-              if (opts?.merge && rawGet(k) !== void 0) {
-                skipped++;
-                continue;
-              }
-              rawSet(k, v), imported++;
-            }
-          return { imported, skipped };
+        importAll: (payload, opts = {}) => (need("admin", "导入旧备份"), applyMigration(planMigration(payload, { merge: opts?.merge === !0, legacy: !0 }, migrationOwner()), migrationOwner())),
+        exportMigration: (categories) => (need("admin", "选择性备份"), exportMigration(categories, migrationOwner())),
+        previewMigration: (payload, opts) => (need("admin", "预览迁移"), migrationPlan = null, migrationPlan = planMigration(payload, opts, migrationOwner()), Object.freeze(migrationPlan.summary)),
+        applyMigration: (preview) => {
+          if (need("admin", "执行迁移"), !migrationPlan || migrationPlan.summary !== preview) throw new Error("请重新预览后再导入");
+          let plan = migrationPlan;
+          return migrationPlan = null, applyMigration(plan, migrationOwner());
+        },
+        cancelMigration: () => {
+          need("admin", "关闭迁移预览"), migrationPlan = null;
         }
       },
       dom: {
-        each: (sel, fn) => (need("read", "监听 DOM"), own(core.dom.onEach(sel, fn, { owner: rec.id }))),
+        each: (sel, fn) => (need("read", "监听 DOM"), own2(core.dom.onEach(sel, fn, { owner: rec.id }))),
         posts: () => {
           if (typeof document > "u" || !document?.body) return [];
           let out = [], walk = (el) => {
@@ -4856,7 +5137,7 @@
         post: (event, payload) => {
           need("events", "跨标签广播"), core.channel?.post({ plugin: rec.id, event, payload });
         },
-        on: (event, fn) => (need("events", "跨标签订阅"), own(core.bus.on(`tab:${rec.id}:${event}`, fn, { owner: rec.id })))
+        on: (event, fn) => (need("events", "跨标签订阅"), own2(core.bus.on(`tab:${rec.id}:${event}`, fn, { owner: rec.id })))
       },
       election: (opts = {}) => {
         need("events", "参与选主");
@@ -4869,14 +5150,14 @@
           leaderTimeoutMs: opts.leaderTimeoutMs,
           scope: opts.scope
         });
-        return el.start(), own(() => el.stop()), el;
+        return el.start(), own2(() => el.stop()), el;
       },
       util: { esc, num, text, sleep, throttle, clone, satisfies },
       logger: core._pluginLogger(rec, loggingContext),
       log: (...a) => loggingActive() ? core.log(rec.id, ...a) : null,
       error: (msg) => loggingActive() ? core._reportError(rec.id, msg, "module-error") : null,
       track: (event, detail) => loggingActive() ? core._writeLog("info", rec.id, event, detail, { event, kind: "track" }) : null,
-      onDispose: (fn) => own(fn)
+      onDispose: (fn) => own2(fn)
     };
     return api;
   }
@@ -4901,7 +5182,7 @@
     let suite = (plugins || []).find((p) => p.id === "suite");
     return suite?.version ? String(suite.version) : null;
   }
-  var installHref = (parsed, fallback) => parsed?.url || fallback, hostWindow = () => typeof unsafeWindow < "u" ? unsafeWindow : typeof window < "u" ? window : globalThis, isLtsChannel = (win = hostWindow()) => !!win && win.__LSB_CHANNEL__ === "lts", ltsDisplayVersion = (win = hostWindow()) => typeof win?.__LSB_LTS_VERSION__ == "string" ? win.__LSB_LTS_VERSION__.trim() : "";
+  var installHref = (parsed, fallback) => parsed?.url || fallback, hostWindow = () => typeof unsafeWindow < "u" ? unsafeWindow : typeof window < "u" ? window : globalThis, isLtsChannel = (win = hostWindow()) => !!win && win.__LSB_CHANNEL__ === "lts", ltsDisplayVersion = (win = hostWindow()) => typeof win?.__LSB_LTS_VERSION__ == "string" ? win.__LSB_LTS_VERSION__.trim() : "", isExtraChannel = (win = hostWindow()) => win?.__LSB_EXTRA_ALL_IN_ONE__ === !0, extraDisplayVersion = (pluginVersion) => "2.4.27";
 
   // src/core/panels/log-tab.js
   var CSS2 = `
@@ -4972,8 +5253,8 @@
       let html = entries.map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("");
       select._logOptions !== html && (select.innerHTML = html, select._logOptions = html), select.value !== value && (select.value = value);
     }, ensureDetail = (entry) => {
-      let stamp = `${entry.ts}:${entry.count}`;
-      entry.detailEl && entry.detailStamp === stamp || (entry.detailEl || (entry.detailEl = doc.createElement("div"), entry.detailEl.className = "lsb-log-detail", entry.el.appendChild(entry.detailEl)), entry.detailEl.innerHTML = buildDetailHtml(entry.row, entry.timeText), entry.detailStamp = stamp);
+      let stamp2 = `${entry.ts}:${entry.count}`;
+      entry.detailEl && entry.detailStamp === stamp2 || (entry.detailEl || (entry.detailEl = doc.createElement("div"), entry.detailEl.className = "lsb-log-detail", entry.el.appendChild(entry.detailEl)), entry.detailEl.innerHTML = buildDetailHtml(entry.row, entry.timeText), entry.detailStamp = stamp2);
     }, getOrUpdateEntry = (row) => {
       let entry = rowPool.get(row.id);
       if (entry)
@@ -5005,7 +5286,7 @@
       let logger = core.logger, queryFn = logger.query;
       if ((dataDirty || cachedAll === null || logger !== cachedLogger || queryFn !== cachedQueryFn) && (cachedAll = logger.query(), cachedLogger = logger, cachedQueryFn = queryFn, dataDirty = !1, rowPool.size > cachedAll.length + 64)) {
         let liveIds = new Set(cachedAll.map((r) => r.id));
-        for (let id of rowPool.keys()) liveIds.has(id) || rowPool.delete(id);
+        for (let id2 of rowPool.keys()) liveIds.has(id2) || rowPool.delete(id2);
       }
       let all = cachedAll, shown = filterAll(all), health = logger.status();
       if (all !== lastDropdownAll || st.scope !== lastScopeSel || st.session !== lastSessionSel || health.sessionId !== lastSessionId || core.plugins.size !== lastPluginCount) {
@@ -5031,7 +5312,7 @@
       let scrollTop = rows.scrollTop, hostScroll = host.scrollTop;
       if (showingEmpty || !rows.firstChild) {
         let frag = doc.createDocumentFragment();
-        for (let node of nextNodes) frag.appendChild(node);
+        for (let node2 of nextNodes) frag.appendChild(node2);
         rows.replaceChildren(frag);
       } else {
         let keep = new Set(nextNodes);
@@ -5040,8 +5321,8 @@
           keep.has(child) || rows.removeChild(child), child = next;
         }
         let cursor = rows.firstChild;
-        for (let node of nextNodes)
-          node === cursor ? cursor = cursor.nextSibling : rows.insertBefore(node, cursor);
+        for (let node2 of nextNodes)
+          node2 === cursor ? cursor = cursor.nextSibling : rows.insertBefore(node2, cursor);
       }
       lastRenderedNodes = nextNodes, showingEmpty = !1, rows.scrollTop = scrollTop, host.scrollTop = hostScroll;
     }, schedule = () => {
@@ -5056,12 +5337,12 @@
     rows.addEventListener("toggle", (event) => {
       let detail = event.target;
       if (disposed || !rows.contains(detail) || !detail.hasAttribute("data-log-row")) return;
-      let id = detail.dataset.logRow;
+      let id2 = detail.dataset.logRow;
       if (detail.open) {
-        expanded.add(id);
-        let e = rowPool.get(id);
+        expanded.add(id2);
+        let e = rowPool.get(id2);
         e && ensureDetail(e);
-      } else expanded.delete(id);
+      } else expanded.delete(id2);
     }, !0);
     let pauseLabel = () => {
       let label = st.paused ? "恢复实时更新" : "暂停实时更新";
@@ -5082,7 +5363,7 @@
           let data = core.logger.export({
             filters: filters(),
             diagnostic,
-            environment: { baseVersion: core.version, product: "release", plugins: [...core.plugins.values()].map(({ id, version, state }) => ({ id, version, state })) }
+            environment: { baseVersion: core.version, product: "release", plugins: [...core.plugins.values()].map(({ id: id2, version, state }) => ({ id: id2, version, state })) }
           }), url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
           urls.set(url, setTimeout(() => revoke(url), 4e3));
           let a = doc.createElement("a");
@@ -5122,17 +5403,23 @@
   function renderUpdateTab(host, core) {
     let wrap = document.createElement("div");
     host.appendChild(wrap);
-    let gen = 0, inflight = null, lts = isLtsChannel(), byId = (id) => SCRIPTS.find((s) => s.id === id), scripts = lts ? { lts: byId("lts") } : { hydrogen: byId("hydrogen"), oxygen: byId("oxygen") }, snapshot2 = () => {
+    let lts = isLtsChannel();
+    if (!lts && isExtraChannel()) {
+      let version = extraDisplayVersion(core.plugins.get("points-title-workbench-extra")?.version), ver = version ? `<span class="lsb-badge">v${esc(version)}</span>` : "";
+      wrap.innerHTML = `<div class="lsb-row" data-script="extra"><div class="lsb-row-main"><div class="lsb-row-name">H₂O Extra ${ver}<span class="lsb-badge">更新状态未知</span></div><div class="lsb-row-desc">未配置 Extra 专用更新来源，无法判断全家桶是否为最新版。请勿与氢、氧或 LTS 同时启用。</div></div></div>`;
+      return;
+    }
+    let gen = 0, inflight = null, byId = (id2) => SCRIPTS.find((s) => s.id === id2), scripts = lts ? { lts: byId("lts") } : { hydrogen: byId("hydrogen"), oxygen: byId("oxygen") }, snapshot2 = () => {
       if (lts) return { lts: { local: ltsDisplayVersion() || VERSION, missing: !1 } };
       let ox = localOxygenVersion([...core.plugins.values()]);
       return { hydrogen: { local: VERSION, missing: !1 }, oxygen: { local: ox, missing: !ox } };
     }, paint = (states, { busy = !1 } = {}) => {
-      let loc = snapshot2(), badgeCls = (s) => s === "behind" || s === "fail" || s === "invalid" ? "lsb-badge is-err" : s === "equal" ? "lsb-badge is-on" : "lsb-badge", desc = (id, st) => {
-        let local = loc[id].local;
-        return st?.status ? st.status === "missing" ? "" : st.status === "unlisted" ? "LTS 商店页公布后即可对照" : st.status === "behind" || st.status === "ahead" ? `本地 ${local} · 商店 ${st.store}` : st.status === "equal" ? `本地与商店同为 ${local}` : st.status === "invalid" ? [local, st.store].filter(Boolean).join(" · ") : st.status === "fail" ? st.connect ? id === "lts" ? "LTS 需要允许 greasyfork.org 跨域" : "氢需要允许 greasyfork.org 跨域" : "无法读取 Greasy Fork" : "" : local ? `本地 ${local}` : "";
-      }, row = (id) => {
-        let st = states[id] || (loc[id].missing ? { status: "missing" } : null), local = loc[id].local, bt = st?.status && BADGE_TEXT[st.status] || "", ver = local ? `<span class="lsb-badge">v${esc(local)}</span>` : "", bd = bt ? `<span class="${badgeCls(st.status)}">${esc(bt)}</span>` : "", d = desc(id, st), sc = scripts[id], inst = st && (st.status === "behind" || st.status === "missing") ? `<a class="lsb-btn is-primary" data-install href="${esc(st.status === "missing" ? sc.installUrl : installHref(st.parsed, sc.installUrl))}" target="_blank" rel="noopener noreferrer">打开安装页</a>` : "";
-        return `<div class="lsb-row" data-script="${id}"><div class="lsb-row-main"><div class="lsb-row-name">${esc(sc.label)} ${ver}${bd}</div>${d ? `<div class="lsb-row-desc">${esc(d)}</div>` : ""}</div>${inst}</div>`;
+      let loc = snapshot2(), badgeCls = (s) => s === "behind" || s === "fail" || s === "invalid" ? "lsb-badge is-err" : s === "equal" ? "lsb-badge is-on" : "lsb-badge", desc = (id2, st) => {
+        let local = loc[id2].local;
+        return st?.status ? st.status === "missing" ? "" : st.status === "unlisted" ? "LTS 商店页公布后即可对照" : st.status === "behind" || st.status === "ahead" ? `本地 ${local} · 商店 ${st.store}` : st.status === "equal" ? `本地与商店同为 ${local}` : st.status === "invalid" ? [local, st.store].filter(Boolean).join(" · ") : st.status === "fail" ? st.connect ? id2 === "lts" ? "LTS 需要允许 greasyfork.org 跨域" : "氢需要允许 greasyfork.org 跨域" : "无法读取 Greasy Fork" : "" : local ? `本地 ${local}` : "";
+      }, row = (id2) => {
+        let st = states[id2] || (loc[id2].missing ? { status: "missing" } : null), local = loc[id2].local, bt = st?.status && BADGE_TEXT[st.status] || "", ver = local ? `<span class="lsb-badge">v${esc(local)}</span>` : "", bd = bt ? `<span class="${badgeCls(st.status)}">${esc(bt)}</span>` : "", d = desc(id2, st), sc = scripts[id2], inst = st && (st.status === "behind" || st.status === "missing") ? `<a class="lsb-btn is-primary" data-install href="${esc(st.status === "missing" ? sc.installUrl : installHref(st.parsed, sc.installUrl))}" target="_blank" rel="noopener noreferrer">打开安装页</a>` : "";
+        return `<div class="lsb-row" data-script="${id2}"><div class="lsb-row-main"><div class="lsb-row-name">${esc(sc.label)} ${ver}${bd}</div>${d ? `<div class="lsb-row-desc">${esc(d)}</div>` : ""}</div>${inst}</div>`;
       }, rows = lts ? row("lts") : row("hydrogen") + row("oxygen"), footer = lts ? "安装仍由油猴接管。请只留 LINUX.SB（LTS），不要同时开氢或氧。" : "安装仍由油猴接管；两个都要装，先氢后氧。";
       wrap.innerHTML = `<div class="lsb-actions" style="border:0;padding:0 0 8px;justify-content:flex-start"><button class="lsb-btn is-primary" type="button" data-check${busy ? " disabled" : ""}>${busy ? "查询中…" : "对照 Greasy Fork"}</button></div>${rows}<div class="lsb-row-desc">${footer}</div>`;
       let btn = wrap.querySelector("[data-check]");
@@ -5201,7 +5488,7 @@
       }
       entry.sig !== sig && (entry.nameTextNode.nodeValue = `${rec.name} `, entry.verBadge.textContent = `v${rec.version}`, entry.stateBadge.className !== stateCls && (entry.stateBadge.className = stateCls), entry.stateBadge.textContent !== stateLabel && (entry.stateBadge.textContent = stateLabel), entry.descEl.textContent !== descText && (entry.descEl.textContent = descText), entry.permEl.textContent !== permText && (entry.permEl.textContent = permText), entry.btn.textContent !== btnText && (entry.btn.textContent = btnText), entry.sig = sig), sameOrder && host.children[idx] !== entry.row && (sameOrder = !1), nextRows.push(entry.row), idx++;
     }
-    if (pool.size > core.plugins.size) for (let id of pool.keys()) core.plugins.has(id) || pool.delete(id);
+    if (pool.size > core.plugins.size) for (let id2 of pool.keys()) core.plugins.has(id2) || pool.delete(id2);
     if (!sameOrder) {
       let frag = doc.createDocumentFragment();
       for (let i = 0; i < nextRows.length; i++) frag.appendChild(nextRows[i]);
@@ -5210,8 +5497,8 @@
     host._lsbPluginListBound || (host._lsbPluginListBound = !0, host.addEventListener("click", (e) => {
       let btn = e.target?.closest?.("[data-plugin-toggle]");
       if (!btn || !host.contains(btn)) return;
-      let id = btn.getAttribute("data-plugin-toggle"), c = host._lsbPluginListCore, rec = c?.plugins.get(id);
-      rec && (rec.state === "disabled" ? c.enable(id) : c.disable(id), c.ui.toast("设置已生效，刷新页面后完全应用", { type: "info" }), renderPluginList(host, c));
+      let id2 = btn.getAttribute("data-plugin-toggle"), c = host._lsbPluginListCore, rec = c?.plugins.get(id2);
+      rec && (rec.state === "disabled" ? c.enable(id2) : c.disable(id2), c.ui.toast("设置已生效，刷新页面后完全应用", { type: "info" }), renderPluginList(host, c));
     })), host._lsbPluginListCore = core;
   }
 
@@ -5355,11 +5642,11 @@
   }
   function normalizeRecord(raw, session, now) {
     try {
-      let id = ownValue(raw, "id"), ts = ownValue(raw, "ts"), firstTs = ownValue(raw, "firstTs"), level = ownValue(raw, "level"), count = ownValue(raw, "count");
-      if (typeof id != "string" || !id || id.length > 240 || !timestamp(ts) || !timestamp(firstTs) || firstTs > ts || ts < now - LIMITS.ttlMs || !LEVELS.includes(level) || level === "debug" || !Number.isSafeInteger(count) || count < 1 || ownValue(raw, "sessionId") !== session) return null;
+      let id2 = ownValue(raw, "id"), ts = ownValue(raw, "ts"), firstTs = ownValue(raw, "firstTs"), level = ownValue(raw, "level"), count2 = ownValue(raw, "count");
+      if (typeof id2 != "string" || !id2 || id2.length > 240 || !timestamp(ts) || !timestamp(firstTs) || firstTs > ts || ts < now - LIMITS.ttlMs || !LEVELS.includes(level) || level === "debug" || !Number.isSafeInteger(count2) || count2 < 1 || ownValue(raw, "sessionId") !== session) return null;
       for (let key of ["scope", "event", "message", "page"]) if (typeof ownValue(raw, key) != "string") return null;
       let row = {
-        id: sanitizeLogText(id, 240),
+        id: sanitizeLogText(id2, 240),
         ts,
         firstTs,
         level,
@@ -5368,7 +5655,7 @@
         message: sanitizeLogText(ownValue(raw, "message"), 1600),
         page: sanitizeLogText(ownValue(raw, "page"), 120),
         sessionId: session,
-        count
+        count: count2
       }, data = ownValue(raw, "data");
       data !== void 0 && (row.data = sanitizeLogValue(data));
       for (let key of ["stack", "where", "correlationId", "kind", "phase"]) {
@@ -5466,7 +5753,7 @@
     _readGenerations() {
       let all = this._pendingClear ?? generation(this._get(CLEAR, this._clear)), errors = this._pendingErrorsClear ?? generation(this._get(ERRORS_CLEAR, this._errorsClear));
       if (all !== this._clear && (this._rows.clear(), this._recentBySig.clear(), this._oldestTs = 1 / 0, this._storm.clear(), this._dirty = this._legacyPending = !1, this._clear = all), errors !== this._errorsClear) {
-        for (let [id, row] of this._rows) row.level === "error" && this._rows.delete(id);
+        for (let [id2, row] of this._rows) row.level === "error" && this._rows.delete(id2);
         for (let [sig, row] of this._recentBySig) row.level === "error" && this._recentBySig.delete(sig);
         this._errorsClear = errors;
       }
@@ -5690,7 +5977,7 @@
         this._readGenerations();
         let errorsOnly = ownValue(options, "errorsOnly") === !0, token = identifier();
         if (this._set(errorsOnly ? ERRORS_CLEAR : CLEAR, token) || (this[errorsOnly ? "_pendingErrorsClear" : "_pendingClear"] = token), errorsOnly) {
-          for (let [id, row] of this._rows) row.level === "error" && this._rows.delete(id);
+          for (let [id2, row] of this._rows) row.level === "error" && this._rows.delete(id2);
           for (let [sig, row] of this._recentBySig) row.level === "error" && this._recentBySig.delete(sig);
           this._errorsClear = token;
         } else
@@ -5737,8 +6024,8 @@
         }
         let now = this._now(), rows = [];
         for (let i = 0; i < Math.min(length, LIMITS.memory); i++) {
-          let old = ownValue(raw, String(i)), ts = ownValue(old, "t"), message = ownValue(old, "msg"), count = ownValue(old, "n");
-          if (!timestamp(ts) || ts < now - LIMITS.ttlMs || typeof message != "string" || count !== void 0 && (!Number.isSafeInteger(count) || count < 1)) continue;
+          let old = ownValue(raw, String(i)), ts = ownValue(old, "t"), message = ownValue(old, "msg"), count2 = ownValue(old, "n");
+          if (!timestamp(ts) || ts < now - LIMITS.ttlMs || typeof message != "string" || count2 !== void 0 && (!Number.isSafeInteger(count2) || count2 < 1)) continue;
           let kind = sanitizeLogText(ownValue(old, "kind"), 120), row = {
             id: "",
             ts,
@@ -5750,7 +6037,7 @@
             page: sanitizeLogText(ownValue(old, "page"), 120),
             sessionId: LEGACY,
             kind,
-            count: count || 1
+            count: count2 || 1
           };
           for (let key of ["phase", "where", "stack"]) ownValue(old, key) !== void 0 && (row[key] = sanitizeLogText(ownValue(old, key), key === "stack" ? 2400 : key === "where" ? 1600 : 120));
           row.id = `legacy:${i}:${hash(JSON.stringify(row))}`, (row.level !== "error" || !this._errorsClear) && rows.push(boundRecord(row));
@@ -6071,12 +6358,12 @@
       let baseRange = rec.requires.base, legacyBaseBridge = /^\^0\.(?:1|2)\./.test(String(baseRange || "")) && /^2\./.test(VERSION);
       if (baseRange && !satisfies(VERSION, baseRange) && !legacyBaseBridge) return { ok: !1, fatal: !0, state: "error", reason: `需要基座 ${baseRange}，当前 ${VERSION}` };
       if (rec.pages && !rec.pages.includes(this.snapshot.page.type)) return { ok: !1, fatal: !0, state: "skipped", reason: `不适用于 ${this.snapshot.page.type} 页` };
-      for (let [dep, range] of Object.entries(rec.requires.plugins || {})) {
+      for (let [dep, range2] of Object.entries(rec.requires.plugins || {})) {
         let d = this.plugins.get(dep);
         if (!d) return { ok: !1, fatal: !1, reason: `等待依赖 ${dep}` };
         if (["error", "disabled", "skipped"].includes(d.state)) return { ok: !1, fatal: !0, state: "error", reason: `依赖 ${dep} 不可用（${d.state}）` };
         if (d.state !== "active") return { ok: !1, fatal: !1, reason: `等待依赖 ${dep} 激活` };
-        if (range && !satisfies(d.version, range)) return { ok: !1, fatal: !0, state: "error", reason: `依赖 ${dep} 需要 ${range}，实际 ${d.version}` };
+        if (range2 && !satisfies(d.version, range2)) return { ok: !1, fatal: !0, state: "error", reason: `依赖 ${dep} 需要 ${range2}，实际 ${d.version}` };
       }
       return { ok: !0 };
     }
@@ -6108,13 +6395,13 @@
         }
       this.bus.offOwner(rec.id), this.dom.offOwner(rec.id);
     }
-    disable(id) {
-      let rec = this.plugins.get(id);
-      return rec ? (coreStore.set(`disabled:${id}`, !0), this._pending.delete(rec), this._dispose(rec), rec.state = "disabled", this._writeLog("info", rec.id, `停用 ${rec.id}`, void 0, { event: "plugin.disabled" }), this.bus.emit("plugin:disabled", { id }, { source: "core" }), !0) : !1;
+    disable(id2) {
+      let rec = this.plugins.get(id2);
+      return rec ? (coreStore.set(`disabled:${id2}`, !0), this._pending.delete(rec), this._dispose(rec), rec.state = "disabled", this._writeLog("info", rec.id, `停用 ${rec.id}`, void 0, { event: "plugin.disabled" }), this.bus.emit("plugin:disabled", { id: id2 }, { source: "core" }), !0) : !1;
     }
-    enable(id) {
-      coreStore.del(`disabled:${id}`);
-      let rec = this.plugins.get(id);
+    enable(id2) {
+      coreStore.del(`disabled:${id2}`);
+      let rec = this.plugins.get(id2);
       return rec ? (rec.state === "disabled" && (rec.state = "registered", rec.error = null, this._pending.add(rec), this._activateAll()), !0) : !1;
     }
     _onPluginError(owner, err, phase) {
@@ -6127,12 +6414,12 @@
       return createPluginApi(rec, this);
     }
     _registerCoreTabs() {
-      for (let [id, name, order2, fn] of [
+      for (let [id2, name, order2, fn] of [
         ["__core_logs", "运行日志", 2, renderLogTab],
         ["__core_plugins", "插件", 0, renderPluginList],
         ["__core_settings", "基座设置", 1, renderBaseSettings],
         ["__core_updates", "检查更新", 3, renderUpdateTab]
-      ]) this.ui.registerTab({ id, name, order: order2, render: (host) => fn(host, this) });
+      ]) this.ui.registerTab({ id: id2, name, order: order2, render: (host) => fn(host, this) });
     }
     _renderLogTab(host) {
       return renderLogTab(host, this);
@@ -6190,9 +6477,9 @@ html.lsb-canvas-navigating .forum-enhancements-left-fixed,html.lsb-canvas-naviga
     return `
 html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-size:cover;background-position:center;background-attachment:fixed}`;
   }
-  function isVisibleChallengeCopy(node, doc) {
+  function isVisibleChallengeCopy(node2, doc) {
     let view = doc.defaultView;
-    for (let cur = node; cur?.nodeType === 1; cur = cur.parentElement) {
+    for (let cur = node2; cur?.nodeType === 1; cur = cur.parentElement) {
       if (cur.hidden || cur.getAttribute?.("aria-hidden") === "true") return !1;
       let st = view?.getComputedStyle?.(cur);
       if (st && (st.display === "none" || st.visibility === "hidden" || st.visibility === "collapse" || st.opacity === "0")) return !1;
@@ -6226,8 +6513,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           for (let el of set) el.isConnected || set.delete(el);
           for (let el of verSet) el.isConnected || verSet.delete(el);
         }
-        for (let node of rec.addedNodes)
-          node.nodeType === 1 && node.id !== "lsb-shell" && node.id !== SHELL_BOOT_FRAME_ID && scanCfSubtree(node, set, verSet);
+        for (let node2 of rec.addedNodes)
+          node2.nodeType === 1 && node2.id !== "lsb-shell" && node2.id !== SHELL_BOOT_FRAME_ID && scanCfSubtree(node2, set, verSet);
       }
     }
   }
@@ -6249,8 +6536,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   function isCloudflareChallengePage(doc) {
     if (!hasChallengeMarker(doc)) return !1;
     if (CF_TITLE.test(String(doc.title || ""))) return !0;
-    for (let node of doc.querySelectorAll('h1, h2, h3, p, [role="heading"], #challenge-error-text, #challenge-body-text, [data-cf-challenge-message]'))
-      if (isVisibleChallengeCopy(node, doc) && CF_BODY.test(node.textContent || "")) return !0;
+    for (let node2 of doc.querySelectorAll('h1, h2, h3, p, [role="heading"], #challenge-error-text, #challenge-body-text, [data-cf-challenge-message]'))
+      if (isVisibleChallengeCopy(node2, doc) && CF_BODY.test(node2.textContent || "")) return !0;
     return !1;
   }
   function readBootConfig() {
@@ -6535,7 +6822,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       };
       let k = String(key), prev = debounceTimers.get(k);
       prev !== void 0 && clearTimer(prev);
-      let id = setTimer(() => {
+      let id2 = setTimer(() => {
         if (debounceTimers.delete(k), !disposed)
           try {
             fn();
@@ -6543,18 +6830,18 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
             options.onError?.(err, { phase: "debounce", key: k });
           }
       }, Math.max(0, Number(delayMs) || 0));
-      return id?.unref?.(), debounceTimers.set(k, id), () => cancelTimer(k);
+      return id2?.unref?.(), debounceTimers.set(k, id2), () => cancelTimer(k);
     }
     function cancelTimer(key) {
-      let k = String(key), id = debounceTimers.get(k);
-      id !== void 0 && (clearTimer(id), debounceTimers.delete(k));
+      let k = String(key), id2 = debounceTimers.get(k);
+      id2 !== void 0 && (clearTimer(id2), debounceTimers.delete(k));
     }
     function setIntervalManaged(key, fn, intervalMs) {
       if (disposed || typeof fn != "function") return () => {
       };
       let k = String(key);
       clearIntervalManaged(k);
-      let ms = Math.max(16, Number(intervalMs) || 1e3), id = setInt(() => {
+      let ms = Math.max(16, Number(intervalMs) || 1e3), id2 = setInt(() => {
         if (disposed) {
           clearIntervalManaged(k);
           return;
@@ -6565,11 +6852,11 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           options.onError?.(err, { phase: "interval", key: k });
         }
       }, ms);
-      return id?.unref?.(), intervalTimers.set(k, id), () => clearIntervalManaged(k);
+      return id2?.unref?.(), intervalTimers.set(k, id2), () => clearIntervalManaged(k);
     }
     function clearIntervalManaged(key) {
-      let k = String(key), id = intervalTimers.get(k);
-      id !== void 0 && (clearInt(id), intervalTimers.delete(k));
+      let k = String(key), id2 = intervalTimers.get(k);
+      id2 !== void 0 && (clearInt(id2), intervalTimers.delete(k));
     }
     function createScope(extraParent = null) {
       let ctrl = new AbortController(), cleanups = [], link = (sig) => {
@@ -6654,12 +6941,12 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         ), (signal?.aborted || disposed) && onAbort();
       });
     }
-    function invalidateCache(prefix = "") {
-      if (!prefix) {
+    function invalidateCache(prefix2 = "") {
+      if (!prefix2) {
         responseCache.clear(), conditionalCache.clear();
         return;
       }
-      let p = String(prefix);
+      let p = String(prefix2);
       for (let k of responseCache.keys()) k.startsWith(p) && responseCache.delete(k);
       for (let k of conditionalCache.keys()) k.startsWith(p) && conditionalCache.delete(k);
     }
@@ -6727,9 +7014,9 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     function dispose() {
       if (!disposed) {
         disposed = !0, parentSignal?.removeEventListener?.("abort", onParentAbort), frameHandle !== null && (frameUsesNative && nativeCaf ? nativeCaf(frameHandle) : clearTimer(frameHandle), frameHandle = null), frameTasks.clear(), idleHandle !== null && (idleUsesNative && nativeCic ? nativeCic(idleHandle) : clearTimer(idleHandle), idleHandle = null), idleTasks.clear();
-        for (let id of debounceTimers.values()) clearTimer(id);
+        for (let id2 of debounceTimers.values()) clearTimer(id2);
         debounceTimers.clear();
-        for (let id of intervalTimers.values()) clearInt(id);
+        for (let id2 of intervalTimers.values()) clearInt(id2);
         intervalTimers.clear(), masterController.abort();
         for (let scope of Array.from(activeScopes)) scope.release();
         activeScopes.clear(), namedScopes.clear(), inflight.clear(), responseCache.clear(), conditionalCache.clear();
@@ -6912,8 +7199,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     for (let s = fromSnap; s < toSnap; s++) {
       let ts = seriesBuffer.snapTs[s];
       writer.writeTimestamp(ts, prevTs, s > fromSnap), prevTs = ts;
-      let start = seriesBuffer.snapOffsets[s], end = seriesBuffer.snapOffsets[s + 1], count = Math.max(0, end - start);
-      writer.writeVarUint(count);
+      let start = seriesBuffer.snapOffsets[s], end = seriesBuffer.snapOffsets[s + 1], count2 = Math.max(0, end - start);
+      writer.writeVarUint(count2);
       for (let r = start; r < end; r++) {
         let tid = seriesBuffer.titleId[r], lo = seriesBuffer.lo[r], hi = seriesBuffer.hi[r], mid = seriesBuffer.mid[r], qty = seriesBuffer.qty[r], sold = seriesBuffer.sold[r], fills = seriesBuffer.fills[r], intPrices = isCompactIntPrice(lo) && isCompactIntPrice(hi) && isCompactIntPrice(mid) && hi >= lo && mid >= lo, flags = 0;
         intPrices && (flags |= 1), sold > 0 && (flags |= 2), fills > 0 && (flags |= 4), qty !== 1 && (flags |= 8), writer.writeU8(flags), writer.writeVarUint(tid), intPrices ? (writer.writeVarUint(lo), writer.writeVarUint(hi - lo), writer.writeVarUint(mid - lo)) : (writer.writeF64(lo), writer.writeF64(hi), writer.writeF64(mid)), flags & 8 && writer.writeVarUint(qty), flags & 2 && writer.writeVarUint(sold), flags & 4 && writer.writeVarUint(fills);
@@ -7052,16 +7339,16 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     return { interner, seriesBuffer: buf };
   }
   function convertLegacyPointsSeries(legacySeries) {
-    let clean = (Array.isArray(legacySeries) ? legacySeries : []).filter((row) => row && Number.isFinite(Number(row.t)) && Number.isFinite(Number(row.p))).map((row) => ({ t: Number(row.t), p: Number(row.p) })).sort((a, b) => a.t - b.t), buf = createPointsSeriesBuffer(Math.max(16, clean.length));
-    ensurePointsSeriesCapacity(buf, clean.length);
+    let clean2 = (Array.isArray(legacySeries) ? legacySeries : []).filter((row) => row && Number.isFinite(Number(row.t)) && Number.isFinite(Number(row.p))).map((row) => ({ t: Number(row.t), p: Number(row.p) })).sort((a, b) => a.t - b.t), buf = createPointsSeriesBuffer(Math.max(16, clean2.length));
+    ensurePointsSeriesCapacity(buf, clean2.length);
     let inflow = 0, outflow = 0, peak = -1 / 0;
-    for (let i = 0; i < clean.length; i++) {
-      let ts = clean[i].t, p = clean[i].p;
+    for (let i = 0; i < clean2.length; i++) {
+      let ts = clean2[i].t, p = clean2[i].p;
       buf.ts[i] = ts, buf.points[i] = p;
       let d = i === 0 ? 0 : p - buf.points[i - 1];
       buf.delta[i] = d, d > 0 ? inflow += d : d < 0 && (outflow += -d), p > peak && (peak = p), buf.prefixInflow[i] = inflow, buf.prefixOutflow[i] = outflow, buf.runningPeak[i] = peak;
     }
-    return buf.length = clean.length, buf;
+    return buf.length = clean2.length, buf;
   }
   function gmAvailable2() {
     return typeof globalThis.GM_getValue == "function" && typeof globalThis.GM_setValue == "function";
@@ -7149,27 +7436,27 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     win = typeof globalThis.window < "u" ? globalThis.window : null,
     doc = typeof globalThis.document < "u" ? globalThis.document : null
   } = {}) {
-    let raw = createRawStorageAdapter(rawBackend), prefix = `${STORAGE_KEYS.RAW_PREFIX}:${namespace}:`, mem = /* @__PURE__ */ new Map(), dirtyKeys = /* @__PURE__ */ new Set(), deletedKeys = /* @__PURE__ */ new Set(), watchers = /* @__PURE__ */ new Set(), quotesPackState = null, pointsPackState = null, flushScheduled = !1, disposed = !1;
+    let raw = createRawStorageAdapter(rawBackend), prefix2 = `${STORAGE_KEYS.RAW_PREFIX}:${namespace}:`, mem = /* @__PURE__ */ new Map(), dirtyKeys = /* @__PURE__ */ new Set(), deletedKeys = /* @__PURE__ */ new Set(), watchers = /* @__PURE__ */ new Set(), quotesPackState = null, pointsPackState = null, flushScheduled = !1, disposed = !1;
     function readExtraRaw(key, def = void 0) {
       if (apiStore && typeof apiStore.get == "function") {
         let v = apiStore.get(key, void 0);
         return v === void 0 ? def : v;
       }
-      return raw.get(prefix + key, def);
+      return raw.get(prefix2 + key, def);
     }
     function writeExtraRaw(key, value) {
       if (apiStore && typeof apiStore.set == "function") {
         apiStore.set(key, value);
         return;
       }
-      raw.set(prefix + key, value);
+      raw.set(prefix2 + key, value);
     }
     function delExtraRaw(key) {
       if (apiStore && typeof apiStore.del == "function") {
         apiStore.del(key);
         return;
       }
-      raw.del(prefix + key);
+      raw.del(prefix2 + key);
     }
     function notifyWatchers(key, value, oldValue) {
       if (watchers.size)
@@ -7219,9 +7506,9 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     function loadQuotesSeries(targetInterner = null) {
       if (quotesPackState)
         return { interner: quotesPackState.interner, seriesBuffer: quotesPackState.seriesBuffer, migrated: !1 };
-      let packed = readExtraRaw(STORAGE_KEYS.QUOTES_PACK, null), deltas = readExtraRaw(STORAGE_KEYS.QUOTES_DELTA, null);
-      if (typeof packed == "string" && packed.startsWith(MAGIC_QUOTES_FULL)) {
-        let decoded = decodeQuotesPack(packed, targetInterner);
+      let packed2 = readExtraRaw(STORAGE_KEYS.QUOTES_PACK, null), deltas = readExtraRaw(STORAGE_KEYS.QUOTES_DELTA, null);
+      if (typeof packed2 == "string" && packed2.startsWith(MAGIC_QUOTES_FULL)) {
+        let decoded = decodeQuotesPack(packed2, targetInterner);
         if (decoded) {
           let deltaArr = Array.isArray(deltas) ? deltas : [];
           for (let i = 0; i < deltaArr.length; i++)
@@ -7276,8 +7563,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       if (!quotesPackState || !quotesPackState.dirty) return 0;
       let st = quotesPackState;
       if (st.fullDirty || st.flushedSnapCount === 0 || st.seriesBuffer.snapCount < st.flushedSnapCount || st.deltaChunks.length >= compactThreshold) {
-        let packed = encodeQuotesPack({ interner: st.interner, seriesBuffer: st.seriesBuffer });
-        return writeExtraRaw(STORAGE_KEYS.QUOTES_PACK, packed), st.deltaChunks.length && delExtraRaw(STORAGE_KEYS.QUOTES_DELTA), st.deltaChunks = [], st.flushedSnapCount = st.seriesBuffer.snapCount, st.flushedKeyCount = st.interner.size, st.dirty = !1, st.fullDirty = !1, packed.length;
+        let packed2 = encodeQuotesPack({ interner: st.interner, seriesBuffer: st.seriesBuffer });
+        return writeExtraRaw(STORAGE_KEYS.QUOTES_PACK, packed2), st.deltaChunks.length && delExtraRaw(STORAGE_KEYS.QUOTES_DELTA), st.deltaChunks = [], st.flushedSnapCount = st.seriesBuffer.snapCount, st.flushedKeyCount = st.interner.size, st.dirty = !1, st.fullDirty = !1, packed2.length;
       }
       if (st.seriesBuffer.snapCount > st.flushedSnapCount) {
         let chunk = encodeQuotesDelta({
@@ -7293,9 +7580,9 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     function loadPointsSeries() {
       if (pointsPackState) return { pointsBuffer: pointsPackState.pointsBuffer, migrated: !1 };
-      let packed = readExtraRaw(STORAGE_KEYS.POINTS_PACK, null);
-      if (typeof packed == "string" && packed.startsWith(MAGIC_POINTS_FULL)) {
-        let decoded = decodePointsPack(packed);
+      let packed2 = readExtraRaw(STORAGE_KEYS.POINTS_PACK, null);
+      if (typeof packed2 == "string" && packed2.startsWith(MAGIC_POINTS_FULL)) {
+        let decoded = decodePointsPack(packed2);
         if (decoded)
           return pointsPackState = { pointsBuffer: decoded, dirty: !1 }, { pointsBuffer: decoded, migrated: !1 };
       }
@@ -7312,8 +7599,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     function flushPointsPack() {
       if (!pointsPackState || !pointsPackState.dirty) return 0;
-      let packed = encodePointsPack(pointsPackState.pointsBuffer);
-      return writeExtraRaw(STORAGE_KEYS.POINTS_PACK, packed), pointsPackState.dirty = !1, packed.length;
+      let packed2 = encodePointsPack(pointsPackState.pointsBuffer);
+      return writeExtraRaw(STORAGE_KEYS.POINTS_PACK, packed2), pointsPackState.dirty = !1, packed2.length;
     }
     function readLegacyMigration() {
       let qCfg = readLegacy(STORAGE_KEYS.LEGACY_QUOTES_NS, "__config", null), migratedIntervalSec = null;
@@ -7407,6 +7694,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         STORAGE_KEYS.QUOTES_DELTA,
         STORAGE_KEYS.QUOTES_BOOK,
         STORAGE_KEYS.QUOTES_MARKET,
+        "quotes-server-snapshot:v1",
+        "quotes-server-poll-state:v1",
         STORAGE_KEYS.QUOTES_PREFS,
         STORAGE_KEYS.QUOTES_WATCH_BEAT,
         STORAGE_KEYS.PLANNER_SNAPSHOT,
@@ -7464,7 +7753,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   }
 
   // extra/src/core/runtime.js
-  var REGISTERED_FLAG = "__lsbExtraRegistered__";
+  var REGISTERED_FLAG = "__lsbExtraRegistered__", EXTRA_CONFIG_DEFAULTS = Object.freeze(Object.fromEntries(Object.entries(EXTRA_CONFIG_SCHEMA).map(([k, v]) => [k, v.default])));
   function getHostWindow(win = null) {
     return win || (typeof unsafeWindow < "u" ? unsafeWindow : typeof globalThis.window < "u" ? globalThis.window : globalThis);
   }
@@ -7527,22 +7816,22 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     ownedRpcs = null
   } = {}) {
     let hostWin = getHostWindow(win), listeners = /* @__PURE__ */ new Set(), offs = [];
-    function pluginState(id) {
+    function pluginState(id2) {
       try {
         let corePlugins = hostWin?.LSB?.__core?.plugins;
         if (corePlugins && typeof corePlugins.get == "function")
-          return corePlugins.get(id)?.state ?? null;
+          return corePlugins.get(id2)?.state ?? null;
         let list = hostWin?.LSB?.info?.()?.plugins;
         if (Array.isArray(list)) {
           for (let i = 0; i < list.length; i++)
-            if (list[i]?.id === id) return list[i].state;
+            if (list[i]?.id === id2) return list[i].state;
         }
       } catch {
       }
       return null;
     }
-    function isPluginActive(id) {
-      return pluginState(id) === "active";
+    function isPluginActive(id2) {
+      return pluginState(id2) === "active";
     }
     function hasForeignHandler(rpcName) {
       if (ownedRpcs?.has?.(rpcName)) return !1;
@@ -7616,8 +7905,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       for (let ev of ["plugin:activated", "plugin:disabled"])
         try {
           let off = api.on(ev, (payload) => {
-            let id = payload?.id;
-            (id === LEGACY_PLUGIN_IDS.POINTS_LEDGER || id === LEGACY_PLUGIN_IDS.FORGE_SELECT || id === LEGACY_PLUGIN_IDS.QUOTES || id === LEGACY_PLUGIN_IDS.PLANNER || id === LEGACY_PLUGIN_IDS.WORKBENCH) && notify();
+            let id2 = payload?.id;
+            (id2 === LEGACY_PLUGIN_IDS.POINTS_LEDGER || id2 === LEGACY_PLUGIN_IDS.FORGE_SELECT || id2 === LEGACY_PLUGIN_IDS.QUOTES || id2 === LEGACY_PLUGIN_IDS.PLANNER || id2 === LEGACY_PLUGIN_IDS.WORKBENCH) && notify();
           });
           typeof off == "function" && offs.push(off);
         } catch {
@@ -7657,52 +7946,61 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     openWorkbench = () => {
     },
     openFloat = null,
+    openCommandPalette = null,
     hasSettings = !0,
     doc = typeof globalThis.document < "u" ? globalThis.document : null,
     win = typeof globalThis.window < "u" ? globalThis.window : null,
     scheduler = null
   } = {}) {
-    let disposed = !1, observer = null, topLinkEl = null, menuCleanups = [], busCleanups = [];
+    let disposed = !1, observer = null, observedShell = null, observedBody, started = !1, legacyNav = null, canvasList = null, ownedEntries = /* @__PURE__ */ new Set(), topLinkEl = null, commandTopLinkEl = null, commandMobileLinkEl = null, menuCleanups = [], busCleanups = [];
     function closeCanvasPluginSheet() {
       let sheet = doc?.querySelector?.('[data-surface="plugin-features-sheet"]');
       if (!sheet) return;
       let closeBtn = sheet.querySelector("[data-canvas-close]");
       closeBtn && typeof closeBtn.click == "function" ? closeBtn.click() : (sheet.hidden = !0, sheet.setAttribute("aria-hidden", "true"));
     }
-    function syncLegacyRail() {
-      if (!doc) return !1;
-      let shell = doc.getElementById("lsb-shell");
-      if (!shell || shell.getAttribute("data-lsb-canvas-shell") === "true") return !1;
-      let toolsSec = shell.querySelector('[data-lsb-shell-section="tools"]');
+    function syncLegacyRail(shell) {
+      if (!doc || !shell || shell.getAttribute("data-lsb-canvas-shell") === "true") return !1;
+      let fastSection = shell._lsbParts?.secTools, rail = doc.getElementById("lsb-shell-rail"), toolsSec = fastSection && shell.contains(fastSection) ? fastSection : (rail && shell.contains(rail) ? rail : shell).querySelector('[data-lsb-shell-section="tools"]');
       if (!toolsSec) return !1;
-      let nav = toolsSec.querySelector(".lsb-shell-nav");
+      let nav = legacyNav && toolsSec.contains(legacyNav) ? legacyNav : toolsSec.querySelector(".lsb-shell-nav");
       if (!nav) {
         let details = toolsSec.querySelector("details.lsb-shell-nav-section");
         details || (details = doc.createElement("details"), details.className = "lsb-shell-nav-section", details.innerHTML = '<summary class="lsb-shell-tools-toggle">工具</summary><div class="lsb-shell-nav"></div>', toolsSec.appendChild(details)), nav = details.querySelector(".lsb-shell-nav");
       }
       if (!nav) return !1;
-      toolsSec.hidden = !1;
+      legacyNav = nav, toolsSec.hidden && (toolsSec.hidden = !1);
+      let existing = /* @__PURE__ */ new Map();
+      for (let el = nav.firstElementChild; el; el = el.nextElementSibling) {
+        let id2 = el.getAttribute("data-lsb-extra-entry");
+        id2 && existing.set(id2, el);
+      }
       let ensureButton = (entryId, text2, handler) => {
-        let btn = nav.querySelector(`[data-lsb-extra-entry="${entryId}"]`);
-        if (btn) return btn;
-        btn = doc.createElement("button"), btn.type = "button", btn.className = "lsb-shell-link", btn.setAttribute("data-lsb-extra-entry", entryId);
+        let btn = existing.get(entryId);
+        if (btn && ownedEntries.has(btn)) return btn;
+        btn && btn.remove(), btn = doc.createElement("button"), btn.type = "button", btn.className = "lsb-shell-link", btn.setAttribute("data-lsb-extra-entry", entryId);
         let span = doc.createElement("span");
         return span.className = "lsb-shell-link-label", span.textContent = text2, btn.appendChild(span), btn.addEventListener("click", (e) => {
           e.preventDefault(), e.stopPropagation(), handler();
-        }), nav.appendChild(btn), btn;
+        }), nav.appendChild(btn), ownedEntries.add(btn), btn;
       };
-      return ensureButton("workbench", label, openWorkbench), typeof openFloat == "function" && ensureButton("quotes-float", floatLabel, openFloat), !0;
+      return ensureButton("workbench", label, openWorkbench), typeof openCommandPalette == "function" && ensureButton("command-palette", "命令面板", openCommandPalette), typeof openFloat == "function" && ensureButton("quotes-float", floatLabel, openFloat), !0;
     }
-    function syncCanvasFeatureSheet() {
-      if (!doc) return !1;
-      let shell = doc.getElementById("lsb-shell");
-      if (!shell || shell.getAttribute("data-lsb-canvas-shell") !== "true") return !1;
-      let list = shell.querySelector('[data-surface="plugin-features-sheet"] [data-plugin-feature-list]');
+    function syncCanvasFeatureSheet(shell) {
+      if (!doc || !shell || shell.getAttribute("data-lsb-canvas-shell") !== "true") return !1;
+      let list = canvasList && shell.contains(canvasList) ? canvasList : shell.querySelector('[data-surface="plugin-features-sheet"] [data-plugin-feature-list]');
       if (!list) return !1;
+      canvasList = list;
       let empty = list.querySelector("p.lsb-empty");
       empty && empty.remove();
       let ensureRow = (entryId, text2, handler, withSettings) => {
-        if (list.querySelector(`[data-lsb-extra-entry="${entryId}"]`)) return;
+        let previous = null;
+        for (let el = list.firstElementChild; el; el = el.nextElementSibling) if (el.getAttribute("data-lsb-extra-entry") === entryId) {
+          previous = el;
+          break;
+        }
+        if (previous && ownedEntries.has(previous)) return;
+        previous && previous.remove();
         let row = doc.createElement("div");
         row.className = "lsb-plugin-entry", row.setAttribute("data-lsb-extra-entry", entryId), row.setAttribute("data-plugin-feature-entry", entryId === "workbench" ? pluginId : `${pluginId}:${entryId}`);
         let mainBtn = doc.createElement("button");
@@ -7718,15 +8016,20 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
             }
           }), row.appendChild(gear);
         }
-        list.appendChild(row);
+        list.appendChild(row), ownedEntries.add(row);
       };
-      return ensureRow("workbench", label, openWorkbench, hasSettings), typeof openFloat == "function" && ensureRow("quotes-float", floatLabel, openFloat, !1), !0;
+      return ensureRow("workbench", label, openWorkbench, hasSettings), typeof openCommandPalette == "function" && ensureRow("command-palette", "命令面板", openCommandPalette, !1), typeof openFloat == "function" && ensureRow("quotes-float", floatLabel, openFloat, !1), !0;
     }
-    function syncNativeTopLink() {
+    function syncNativeTopLink(shell) {
       if (!doc) return;
-      if (detectShellContext(doc, win).skinActive) {
-        topLinkEl && topLinkEl.isConnected && (topLinkEl.remove(), topLinkEl = null);
+      let cl = doc.documentElement?.classList;
+      if (shell || cl?.contains("lsb-skin-shell-on") || cl?.contains("lsb-canvas-mode")) {
+        topLinkEl && (topLinkEl.remove(), topLinkEl = null), commandTopLinkEl?.remove(), commandTopLinkEl = null, commandMobileLinkEl?.remove(), commandMobileLinkEl = null;
         return;
+      }
+      if (typeof openCommandPalette == "function" && !commandTopLinkEl?.isConnected && typeof api?.ui?.topLink == "function" && (commandTopLinkEl = api.ui.topLink({ label: "命令面板", title: "打开命令面板", onClick: openCommandPalette }), commandTopLinkEl?.setAttribute("data-lsb-extra-top-command", "1")), typeof openCommandPalette == "function" && !commandMobileLinkEl?.isConnected) {
+        let mobileLinks = doc.querySelector("#mobile-menu-drawer .mobile-menu-links");
+        mobileLinks && (commandMobileLinkEl = doc.createElement("button"), commandMobileLinkEl.type = "button", commandMobileLinkEl.className = "mobile-menu-link", commandMobileLinkEl.textContent = "命令面板", commandMobileLinkEl.dataset.lsbExtraMobileCommand = "1", commandMobileLinkEl.addEventListener("click", openCommandPalette), mobileLinks.append(commandMobileLinkEl));
       }
       if (topLinkEl && topLinkEl.isConnected) return;
       let existing = (doc.getElementsByClassName?.("forum-nav")?.[0] || null)?.querySelector?.("[data-lsb-extra-top-link]") || null;
@@ -7744,16 +8047,27 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       }
     }
     function syncAll() {
-      disposed || !doc || (syncLegacyRail(), syncCanvasFeatureSheet(), syncNativeTopLink());
+      if (disposed || !doc) return;
+      let shell = doc.getElementById("lsb-shell");
+      bindObserver(shell);
+      for (let el of ownedEntries) el.isConnected || ownedEntries.delete(el);
+      shell?.getAttribute("data-lsb-canvas-shell") === "true" ? syncCanvasFeatureSheet(shell) : syncLegacyRail(shell), syncNativeTopLink(shell);
     }
     let scheduleSync = () => {
       disposed || (scheduler ? scheduler.scheduleFrame("skin-bridge:sync", syncAll) : syncAll());
     };
+    function bindObserver(shell) {
+      !observer || observedShell === shell && observedBody === doc.body || (observer.disconnect(), observedShell !== shell && (legacyNav = null, canvasList = null), observedShell = shell, observedBody = doc.body, observedBody ? observer.observe(observedBody, { childList: !0 }) : doc.documentElement && observer.observe(doc.documentElement, { childList: !0 }), shell && observer.observe(shell, { childList: !0, subtree: !0 }));
+    }
     function start() {
-      if (disposed || !doc) return;
-      if (syncAll(), typeof api?.ui?.menuCommand == "function") {
+      if (started || disposed || !doc) return;
+      if (started = !0, syncAll(), typeof api?.ui?.menuCommand == "function") {
         let off1 = api.ui.menuCommand(`打开${label}`, openWorkbench);
-        if (typeof off1 == "function" && menuCleanups.push(off1), typeof openFloat == "function") {
+        if (typeof off1 == "function" && menuCleanups.push(off1), typeof openCommandPalette == "function") {
+          let offCommand = api.ui.menuCommand("打开命令面板", openCommandPalette);
+          typeof offCommand == "function" && menuCleanups.push(offCommand);
+        }
+        if (typeof openFloat == "function") {
           let off2 = api.ui.menuCommand(`打开${floatLabel}`, openFloat);
           typeof off2 == "function" && menuCleanups.push(off2);
         }
@@ -7765,7 +8079,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         } catch {
         }
       let MO = win?.MutationObserver || globalThis.MutationObserver;
-      typeof MO == "function" && doc.body && (observer = new MO((records) => {
+      typeof MO == "function" && doc.documentElement && (observer = new MO((records) => {
         for (let i = 0; i < records.length; i++) {
           let rec = records[i], target = rec.target;
           if (target) {
@@ -7773,39 +8087,45 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
               scheduleSync();
               return;
             }
-            if (target === doc.body)
+            if (target === doc.documentElement && observedBody !== doc.body) {
+              scheduleSync();
+              return;
+            }
+            if (target === doc.body) {
+              if (observedShell && !observedShell.isConnected) {
+                scheduleSync();
+                return;
+              }
               for (let j = 0; j < rec.addedNodes.length; j++) {
-                let node = rec.addedNodes[j];
-                if (node.nodeType === 1 && node.id === "lsb-shell") {
+                let node2 = rec.addedNodes[j];
+                if (node2.nodeType === 1 && node2.id === "lsb-shell") {
                   scheduleSync();
                   return;
                 }
               }
+            }
           }
         }
-      }), observer.observe(doc.body, { childList: !0, subtree: !0 }));
+      }), bindObserver(doc.getElementById("lsb-shell")));
     }
     function dispose() {
-      if (disposed) return;
-      disposed = !0, observer?.disconnect?.(), observer = null;
-      for (let i = 0; i < menuCleanups.length; i++)
-        try {
-          menuCleanups[i]();
-        } catch {
-        }
-      menuCleanups.length = 0;
-      for (let i = 0; i < busCleanups.length; i++)
-        try {
-          busCleanups[i]();
-        } catch {
-        }
-      busCleanups.length = 0, topLinkEl?.remove?.(), topLinkEl = null;
-      let shell = doc?.getElementById?.("lsb-shell");
-      if (shell?.querySelectorAll)
-        for (let el of shell.querySelectorAll("[data-lsb-extra-entry]")) el.remove();
-      let navEl = doc?.getElementsByClassName?.("forum-nav")?.[0];
-      if (navEl?.querySelectorAll)
-        for (let el of navEl.querySelectorAll("[data-lsb-extra-top-link]")) el.remove();
+      if (!disposed) {
+        disposed = !0, observer?.disconnect?.(), observer = null, observedShell = observedBody = legacyNav = canvasList = null, scheduler?.cancelFrame?.("skin-bridge:sync");
+        for (let i = 0; i < menuCleanups.length; i++)
+          try {
+            menuCleanups[i]();
+          } catch {
+          }
+        menuCleanups.length = 0;
+        for (let i = 0; i < busCleanups.length; i++)
+          try {
+            busCleanups[i]();
+          } catch {
+          }
+        busCleanups.length = 0, topLinkEl?.remove?.(), topLinkEl = null, commandTopLinkEl?.remove(), commandTopLinkEl = null, commandMobileLinkEl?.remove(), commandMobileLinkEl = null;
+        for (let el of ownedEntries) el.remove();
+        ownedEntries.clear();
+      }
     }
     return {
       start,
@@ -7831,7 +8151,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         }
         api?.base?.debug && console.warn("[LSB extra scheduler]", info, err);
       }
-    }), internalListeners = /* @__PURE__ */ new Map(), ownedRpcs = /* @__PURE__ */ new Set(), rpcDisposers = [], skinBridge = null, disposed = !1;
+    }), internalListeners = /* @__PURE__ */ new Map(), afterEvents = /* @__PURE__ */ new Map(), emitDepth = 0, drainingEvents = !1, ownedRpcs = /* @__PURE__ */ new Set(), rpcDisposers = [], skinBridge = null, disposed = !1;
     function on(event, fn) {
       if (typeof fn != "function") return () => {
       };
@@ -7840,22 +8160,52 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         set.delete(fn), set.size || internalListeners.delete(event);
       };
     }
-    function emit(event, payload) {
-      let set = internalListeners.get(event);
-      if (!set || !set.size) return 0;
-      let count = 0;
-      for (let fn of set) {
-        count++;
+    function reportEventError(err) {
+      try {
+        api?.error?.(err?.message || String(err));
+      } catch {
+      }
+    }
+    function drainAfterEvents() {
+      if (!(emitDepth || drainingEvents || disposed || !afterEvents.size)) {
+        drainingEvents = !0;
         try {
-          fn(payload);
-        } catch (err) {
-          try {
-            api?.error?.(err?.message || String(err));
-          } catch {
+          for (; afterEvents.size && !disposed; ) {
+            let callbacks = [...afterEvents.values()];
+            afterEvents.clear();
+            for (let fn of callbacks)
+              try {
+                fn();
+              } catch (err) {
+                reportEventError(err);
+              }
           }
+        } finally {
+          drainingEvents = !1;
         }
       }
-      return count;
+    }
+    function afterEmit(key, fn) {
+      disposed || typeof fn != "function" || (afterEvents.set(key, fn), drainAfterEvents());
+    }
+    function emit(event, payload) {
+      let set = internalListeners.get(event);
+      if (!set || !set.size || disposed) return 0;
+      let count2 = 0;
+      emitDepth++;
+      try {
+        for (let fn of set) {
+          count2++;
+          try {
+            fn(payload);
+          } catch (err) {
+            reportEventError(err);
+          }
+        }
+      } finally {
+        emitDepth--, drainAfterEvents();
+      }
+      return count2;
     }
     let storage = createStorageEngine({
       namespace: pluginId,
@@ -7871,10 +8221,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       return legacyMigrationCache || (legacyMigrationCache = storage.readLegacyMigration()), legacyMigrationCache;
     }
     function readConfig() {
-      let defaults = {};
-      for (let k in EXTRA_CONFIG_SCHEMA)
-        Object.prototype.hasOwnProperty.call(EXTRA_CONFIG_SCHEMA, k) && (defaults[k] = EXTRA_CONFIG_SCHEMA[k].default);
-      let live = {};
+      let defaults = EXTRA_CONFIG_DEFAULTS, live = {};
       try {
         typeof api?.config == "function" && (live = api.config() || {});
       } catch {
@@ -7924,7 +8271,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
             rpcDisposers[i]();
           } catch {
           }
-        rpcDisposers.length = 0, storage.dispose(), scheduler.dispose(), internalListeners.clear();
+        rpcDisposers.length = 0, storage.dispose(), scheduler.dispose(), internalListeners.clear(), afterEvents.clear();
       }
     }
     return api && typeof api.onDispose == "function" && api.onDispose(dispose), {
@@ -7945,6 +8292,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       mountSkinBridge,
       on,
       emit,
+      afterEmit,
       dispose,
       get disposed() {
         return disposed;
@@ -7995,14 +8343,14 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           environment: {
             baseVersion: core.version,
             product: "release",
-            plugins: [...core.plugins.values()].map(({ id, version, state }) => ({ id, version, state }))
+            plugins: [...core.plugins.values()].map(({ id: id2, version, state }) => ({ id: id2, version, state }))
           }
         }),
         clear: (options) => ownValue(options, "errorsOnly") === !0 ? core.clearErrors() : core.logger.clear(options)
       }),
       open: (tab) => core.ui.openPanel(tab),
-      enable: (id) => core.enable(id),
-      disable: (id) => core.disable(id),
+      enable: (id2) => core.enable(id2),
+      disable: (id2) => core.disable(id2),
       shutdown: () => core.shutdown(),
       bus: core.bus
     }, queue = Array.isArray(W.LSB_PLUGINS) ? W.LSB_PLUGINS.slice() : [];
@@ -8129,12 +8477,12 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         let diff = buf.ts[a] - buf.ts[b];
         return diff !== 0 ? diff : a - b;
       });
-      let ts = new Float64Array(buf.capacity), delta = new Float64Array(buf.capacity), balance = new Float64Array(buf.capacity), category = new Uint8Array(buf.capacity), reasons = new Array(buf.capacity);
+      let ts = new Float64Array(buf.capacity), delta = new Float64Array(buf.capacity), balance = new Float64Array(buf.capacity), category2 = new Uint8Array(buf.capacity), reasons = new Array(buf.capacity);
       for (let i = 0; i < n; i++) {
         let idx = order2[i];
-        ts[i] = buf.ts[idx], delta[i] = buf.delta[idx], balance[i] = buf.balance[idx], category[i] = buf.category[idx], reasons[i] = buf.reasons[idx];
+        ts[i] = buf.ts[idx], delta[i] = buf.delta[idx], balance[i] = buf.balance[idx], category2[i] = buf.category[idx], reasons[i] = buf.reasons[idx];
       }
-      buf.ts = ts, buf.delta = delta, buf.balance = balance, buf.category = category, buf.reasons = reasons;
+      buf.ts = ts, buf.delta = delta, buf.balance = balance, buf.category = category2, buf.reasons = reasons;
     }
     return rebuildLedgerPrefixes(buf);
   }
@@ -8202,16 +8550,16 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     if (!root) return !1;
     let stack = [root];
     for (; stack.length > 0; ) {
-      let node = stack.pop();
-      if (!node) continue;
-      let nt = node.nodeType;
+      let node2 = stack.pop();
+      if (!node2) continue;
+      let nt = node2.nodeType;
       if (nt === 3) {
-        let val = node.nodeValue;
+        let val = node2.nodeValue;
         if (val && CHALLENGE_RE.test(val)) return !0;
         continue;
       }
-      if (nt === 1 && SKIP_TAG_SET.has(node.tagName)) continue;
-      let children = node.childNodes;
+      if (nt === 1 && SKIP_TAG_SET.has(node2.tagName)) continue;
+      let children = node2.childNodes;
       if (children && children.length)
         for (let i = children.length - 1; i >= 0; i--)
           stack.push(children[i]);
@@ -8747,8 +9095,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     };
   }
   function aggregateDailyBuckets(buf, startIdx = 0, endIdx = buf?.length ?? 0, { utc = !1 } = {}) {
-    let lo = Math.max(0, startIdx | 0), hi = Math.min(buf?.length ?? 0, endIdx | 0), count = hi - lo;
-    if (count <= 0)
+    let lo = Math.max(0, startIdx | 0), hi = Math.min(buf?.length ?? 0, endIdx | 0), count2 = hi - lo;
+    if (count2 <= 0)
       return {
         length: 0,
         dayTs: new Float64Array(0),
@@ -8761,7 +9109,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         outflow: new Float64Array(0),
         samples: new Uint32Array(0)
       };
-    let tzOffsetMs = utc ? 0 : new Date(buf.ts[lo]).getTimezoneOffset() * 6e4, dayFloor = (ts) => Math.floor((ts - tzOffsetMs) / DAY_MS) * DAY_MS + tzOffsetMs, spanDaysEst = Math.floor((buf.ts[hi - 1] - buf.ts[lo]) / DAY_MS) + 2, initCap = Math.max(16, Math.min(count, Math.max(16, spanDaysEst))), dayTs = new Float64Array(initCap), open = new Float64Array(initCap), high = new Float64Array(initCap), low = new Float64Array(initCap), close = new Float64Array(initCap), netDelta = new Float64Array(initCap), inflow = new Float64Array(initCap), outflow = new Float64Array(initCap), samples = new Uint32Array(initCap), cap = initCap, dLen = 0, curDay = -1 / 0, curIdx = -1, prevP = buf.points[lo];
+    let tzOffsetMs = utc ? 0 : new Date(buf.ts[lo]).getTimezoneOffset() * 6e4, dayFloor = (ts) => Math.floor((ts - tzOffsetMs) / DAY_MS) * DAY_MS + tzOffsetMs, spanDaysEst = Math.floor((buf.ts[hi - 1] - buf.ts[lo]) / DAY_MS) + 2, initCap = Math.max(16, Math.min(count2, Math.max(16, spanDaysEst))), dayTs = new Float64Array(initCap), open = new Float64Array(initCap), high = new Float64Array(initCap), low = new Float64Array(initCap), close = new Float64Array(initCap), netDelta = new Float64Array(initCap), inflow = new Float64Array(initCap), outflow = new Float64Array(initCap), samples = new Uint32Array(initCap), cap = initCap, dLen = 0, curDay = -1 / 0, curIdx = -1, prevP = buf.points[lo];
     for (let i = lo; i < hi; i++) {
       let t = buf.ts[i], p = buf.points[i], dKey = dayFloor(t), stepDelta = i === lo ? 0 : p - prevP;
       prevP = p, dKey !== curDay ? (dLen >= cap && (cap *= 2, dayTs = growTypedArray(dayTs, cap), open = growTypedArray(open, cap), high = growTypedArray(high, cap), low = growTypedArray(low, cap), close = growTypedArray(close, cap), netDelta = growTypedArray(netDelta, cap), inflow = growTypedArray(inflow, cap), outflow = growTypedArray(outflow, cap), samples = growTypedArray(samples, cap)), curIdx = dLen++, curDay = dKey, dayTs[curIdx] = dKey, open[curIdx] = p, high[curIdx] = p, low[curIdx] = p, close[curIdx] = p, inflow[curIdx] = stepDelta > 0 ? stepDelta : 0, outflow[curIdx] = stepDelta < 0 ? -stepDelta : 0, samples[curIdx] = 1) : (p > high[curIdx] && (high[curIdx] = p), p < low[curIdx] && (low[curIdx] = p), close[curIdx] = p, stepDelta > 0 ? inflow[curIdx] += stepDelta : stepDelta < 0 && (outflow[curIdx] += -stepDelta), samples[curIdx] += 1);
@@ -8908,17 +9256,17 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     /** Load or replace from legacy `[{ t, p }]` array. */
     loadLegacySeries(series) {
-      let arr = Array.isArray(series) ? series : [], clean = [];
+      let arr = Array.isArray(series) ? series : [], clean2 = [];
       for (let i = 0; i < arr.length; i++) {
         let row = arr[i], t = finiteNumber(row?.t), p = finiteNumber(row?.p);
-        t !== null && p !== null && clean.push({ t, p });
+        t !== null && p !== null && clean2.push({ t, p });
       }
-      clean.sort((a, b) => a.t - b.t);
+      clean2.sort((a, b) => a.t - b.t);
       let buf = this._buf;
-      this._head = 0, ensurePointsSeriesCapacity(buf, Math.max(16, clean.length));
-      for (let i = 0; i < clean.length; i++)
-        buf.ts[i] = clean[i].t, buf.points[i] = clean[i].p;
-      return buf.length = clean.length, this.rebuild();
+      this._head = 0, ensurePointsSeriesCapacity(buf, Math.max(16, clean2.length));
+      for (let i = 0; i < clean2.length; i++)
+        buf.ts[i] = clean2[i].t, buf.points[i] = clean2[i].p;
+      return buf.length = clean2.length, this.rebuild();
     }
     /**
      * Merge an external series (e.g. sibling `points-ledger:series`) into current buffer
@@ -9126,13 +9474,13 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         };
       let last = n - 1, lo = headIdx < baseHead ? baseHead : headIdx;
       lo > last && (lo = last);
-      let count = last - lo + 1, spanDays = (buf.ts[last] - buf.ts[lo]) / DAY_MS, netDelta = buf.points[last] - buf.points[lo], inflow = buf.prefixInflow[last] - buf.prefixInflow[lo], outflow = buf.prefixOutflow[last] - buf.prefixOutflow[lo], sum = this.prefixPoints[last] - (lo > 0 ? this.prefixPoints[lo - 1] : 0);
+      let count2 = last - lo + 1, spanDays = (buf.ts[last] - buf.ts[lo]) / DAY_MS, netDelta = buf.points[last] - buf.points[lo], inflow = buf.prefixInflow[last] - buf.prefixInflow[lo], outflow = buf.prefixOutflow[last] - buf.prefixOutflow[lo], sum = this.prefixPoints[last] - (lo > 0 ? this.prefixPoints[lo - 1] : 0);
       return {
-        count,
+        count: count2,
         netDelta,
         inflow,
         outflow,
-        mean: sum / count,
+        mean: sum / count2,
         earnRatePerDay: spanDays > 0 ? inflow / spanDays : 0,
         burnRatePerDay: spanDays > 0 ? outflow / spanDays : 0,
         netRatePerDay: spanDays > 0 ? netDelta / spanDays : 0
@@ -9235,8 +9583,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
      * Emits logical `startIdx` / `endIdx` relative to `this._head`.
      */
     _buildRangeSummary(pLo, pHiExcl, includeExtrema, extraTimeframe = null, extraDays = null, extraSinceTs = null, extraFellBack = !1) {
-      let buf = this._buf, head = this._head, logicalLo = pLo - head, logicalHi = pHiExcl - head, count = pHiExcl - pLo;
-      if (count <= 0)
+      let buf = this._buf, head = this._head, logicalLo = pLo - head, logicalHi = pHiExcl - head, count2 = pHiExcl - pLo;
+      if (count2 <= 0)
         return extraTimeframe !== null ? {
           timeframe: extraTimeframe,
           days: extraDays,
@@ -9302,11 +9650,11 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           currentDrawdown: 0,
           currentDrawdownPct: 0
         };
-      let pHi = pHiExcl - 1, startTs = buf.ts[pLo], endTs = buf.ts[pHi], spanMs = endTs > startTs ? endTs - startTs : 0, spanDays = spanMs / DAY_MS, startPoints = buf.points[pLo], endPoints = buf.points[pHi], netDelta = endPoints - startPoints, inflow = buf.prefixInflow[pHi] - buf.prefixInflow[pLo], outflow = buf.prefixOutflow[pHi] - buf.prefixOutflow[pLo], turnover = inflow + outflow, invSpanDays = spanDays > 0 ? 1 / spanDays : 0, sum = this.prefixPoints[pHi] - (pLo > 0 ? this.prefixPoints[pLo - 1] : 0), mean2 = sum / count, shiftedSum = sum - count * this._basePoint, rawVar = (this.prefixShiftedSq[pHi] - (pLo > 0 ? this.prefixShiftedSq[pLo - 1] : 0) - shiftedSum * shiftedSum / count) / count, variance = rawVar > 0 ? rawVar : 0, stdev = Math.sqrt(variance), gainCount = this.prefixPosCount[pHi] - this.prefixPosCount[pLo], lossCount = this.prefixNegCount[pHi] - this.prefixNegCount[pLo], min = null, max = null, maxDrawdown = 0, maxDrawdownPct = 0, currentDrawdown = 0, currentDrawdownPct = 0;
+      let pHi = pHiExcl - 1, startTs = buf.ts[pLo], endTs = buf.ts[pHi], spanMs = endTs > startTs ? endTs - startTs : 0, spanDays = spanMs / DAY_MS, startPoints = buf.points[pLo], endPoints = buf.points[pHi], netDelta = endPoints - startPoints, inflow = buf.prefixInflow[pHi] - buf.prefixInflow[pLo], outflow = buf.prefixOutflow[pHi] - buf.prefixOutflow[pLo], turnover = inflow + outflow, invSpanDays = spanDays > 0 ? 1 / spanDays : 0, sum = this.prefixPoints[pHi] - (pLo > 0 ? this.prefixPoints[pLo - 1] : 0), mean2 = sum / count2, shiftedSum = sum - count2 * this._basePoint, rawVar = (this.prefixShiftedSq[pHi] - (pLo > 0 ? this.prefixShiftedSq[pLo - 1] : 0) - shiftedSum * shiftedSum / count2) / count2, variance = rawVar > 0 ? rawVar : 0, stdev = Math.sqrt(variance), gainCount = this.prefixPosCount[pHi] - this.prefixPosCount[pLo], lossCount = this.prefixNegCount[pHi] - this.prefixNegCount[pLo], min = null, max = null, maxDrawdown = 0, maxDrawdownPct = 0, currentDrawdown = 0, currentDrawdownPct = 0;
       if (includeExtrema)
         if (pLo === 0)
           min = this.runningMin[pHi], max = buf.runningPeak[pHi], maxDrawdown = this.runningMaxDrawdown[pHi], maxDrawdownPct = this.runningMaxDrawdownPct[pHi], currentDrawdown = max > endPoints ? max - endPoints : 0, currentDrawdownPct = max > 0 ? currentDrawdown / max : 0;
-        else if (count <= 64 || !this._allNonNeg) {
+        else if (count2 <= 64 || !this._allNonNeg) {
           let dd = computeRangeDrawdown(buf.points, pLo, pHiExcl);
           min = dd.min, max = dd.max, maxDrawdown = dd.maxDrawdown, maxDrawdownPct = dd.maxDrawdownPct, currentDrawdown = dd.currentDrawdown, currentDrawdownPct = dd.currentDrawdownPct;
         } else
@@ -9319,7 +9667,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         fellBackToAll: extraFellBack,
         startIdx: logicalLo,
         endIdx: logicalHi,
-        count,
+        count: count2,
         startTs,
         endTs,
         spanMs,
@@ -9349,7 +9697,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       } : {
         startIdx: logicalLo,
         endIdx: logicalHi,
-        count,
+        count: count2,
         startTs,
         endTs,
         spanMs,
@@ -9396,8 +9744,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     /** Exact O(K) rolling SMA over logical `[startIdx, endIdx)` using prefixPoints. */
     rollingSMA(window2 = 7, startIdx = 0, endIdx = this.length, out = null) {
-      let head = this._head, liveLen = this._buf.length - head, lo = Math.max(0, startIdx | 0), hi = Math.min(liveLen, endIdx | 0), count = Math.max(0, hi - lo), w = Math.max(1, window2 | 0), dst = out && out.length >= count ? out : new Float64Array(count), pref = this.prefixPoints;
-      for (let k = 0; k < count; k++) {
+      let head = this._head, liveLen = this._buf.length - head, lo = Math.max(0, startIdx | 0), hi = Math.min(liveLen, endIdx | 0), count2 = Math.max(0, hi - lo), w = Math.max(1, window2 | 0), dst = out && out.length >= count2 ? out : new Float64Array(count2), pref = this.prefixPoints;
+      for (let k = 0; k < count2; k++) {
         let i = head + lo + k, winStart = i - w + 1, effStart = winStart > head ? winStart : head, denom = i - effStart + 1, sum = pref[i] - (effStart > 0 ? pref[effStart - 1] : 0);
         dst[k] = sum / denom;
       }
@@ -9405,14 +9753,14 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     /** Exact O(K) drawdown series over logical `[startIdx, endIdx)` into reusable Float64Arrays. */
     drawdownSeries(startIdx = 0, endIdx = this.length, outAbs = null, outPct = null) {
-      let head = this._head, liveLen = this._buf.length - head, lo = Math.max(0, startIdx | 0), hi = Math.min(liveLen, endIdx | 0), count = Math.max(0, hi - lo), absArr = outAbs && outAbs.length >= count ? outAbs : new Float64Array(count), pctArr = outPct && outPct.length >= count ? outPct : new Float64Array(count), pts = this._buf.points, peak = -1 / 0;
-      for (let k = 0; k < count; k++) {
+      let head = this._head, liveLen = this._buf.length - head, lo = Math.max(0, startIdx | 0), hi = Math.min(liveLen, endIdx | 0), count2 = Math.max(0, hi - lo), absArr = outAbs && outAbs.length >= count2 ? outAbs : new Float64Array(count2), pctArr = outPct && outPct.length >= count2 ? outPct : new Float64Array(count2), pts = this._buf.points, peak = -1 / 0;
+      for (let k = 0; k < count2; k++) {
         let p = pts[head + lo + k];
         p > peak && (peak = p);
         let dd = peak - p;
         absArr[k] = dd, pctArr[k] = peak > 0 ? dd / peak : 0;
       }
-      return { length: count, abs: absArr, pct: pctArr };
+      return { length: count2, abs: absArr, pct: pctArr };
     }
     dailyBuckets(timeframe = "all", opts = {}) {
       let bounds = this.sliceBounds(timeframe, opts), head = this._head;
@@ -9440,8 +9788,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         netDelta: 0,
         categories: []
       };
-    let lo = sinceTs != null && Number.isFinite(sinceTs) ? lowerBoundF64(ledgerBuf.ts, n, sinceTs) : 0, hiExcl = untilTs != null && Number.isFinite(untilTs) ? upperBoundF64(ledgerBuf.ts, n, untilTs) : n, count = hiExcl - lo;
-    if (count <= 0)
+    let lo = sinceTs != null && Number.isFinite(sinceTs) ? lowerBoundF64(ledgerBuf.ts, n, sinceTs) : 0, hiExcl = untilTs != null && Number.isFinite(untilTs) ? upperBoundF64(ledgerBuf.ts, n, untilTs) : n, count2 = hiExcl - lo;
+    if (count2 <= 0)
       return {
         count: 0,
         totalInflow: 0,
@@ -9465,7 +9813,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       });
     }
     return categories.sort((a, b) => b.inflow + b.outflow - (a.inflow + a.outflow)), {
-      count,
+      count: count2,
       totalInflow,
       totalOutflow,
       netDelta: totalInflow - totalOutflow,
@@ -10463,31 +10811,31 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         }
         continue;
       }
-      let node = { tag, attrs, className, nodes: null, hasEl: !1, _textCache: null };
-      top.nodes === null ? top.nodes = [node] : top.nodes.push(node), top.hasEl = !0, !selfClosing && !VOID_TAGS.has(tag) && (stack.push(node), top = node);
+      let node2 = { tag, attrs, className, nodes: null, hasEl: !1, _textCache: null };
+      top.nodes === null ? top.nodes = [node2] : top.nodes.push(node2), top.hasEl = !0, !selfClosing && !VOID_TAGS.has(tag) && (stack.push(node2), top = node2);
     }
     return root;
   }
-  function isLiteNode(node) {
-    return node != null && typeof node == "object" && typeof node.tag == "string" && !("nodeType" in node);
+  function isLiteNode(node2) {
+    return node2 != null && typeof node2 == "object" && typeof node2.tag == "string" && !("nodeType" in node2);
   }
-  function fastRawText(node) {
-    if (!node) return "";
-    if (node._textCache !== null) return node._textCache;
-    let list = node.nodes;
+  function fastRawText(node2) {
+    if (!node2) return "";
+    if (node2._textCache !== null) return node2._textCache;
+    let list = node2.nodes;
     if (list === null || list.length === 0)
-      return node._textCache = "", "";
+      return node2._textCache = "", "";
     let n = list.length;
     if (n === 1 && typeof list[0] == "string") {
       let s = list[0];
-      return node._textCache = s.indexOf("&") !== -1 ? decodeEntities2(s) : s, node._textCache;
+      return node2._textCache = s.indexOf("&") !== -1 ? decodeEntities2(s) : s, node2._textCache;
     }
     let out = "";
     for (let i = 0; i < n; i++) {
       let item = list[i];
       typeof item == "string" ? out += item.indexOf("&") !== -1 ? decodeEntities2(item) : item : out += fastRawText(item);
     }
-    return node._textCache = out, out;
+    return node2._textCache = out, out;
   }
   function getAttr(el, name) {
     if (!el) return null;
@@ -10598,10 +10946,10 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     if (!el) return { name: "", rarity: "" };
     if (isLiteNode(el) && !el.hasEl)
       return { name: "", rarity: classRarity(el) };
-    let badge = hasClass(el, "gacha-title-badge") ? el : null, badgeName = null, badgeRarity = null, anyName = null, anyRarity = null, scan = (node, inBadge) => {
-      if (isLiteNode(node)) {
-        if (!node.hasEl) return;
-        let list = node.nodes;
+    let badge = hasClass(el, "gacha-title-badge") ? el : null, badgeName = null, badgeRarity = null, anyName = null, anyRarity = null, scan = (node2, inBadge) => {
+      if (isLiteNode(node2)) {
+        if (!node2.hasEl) return;
+        let list = node2.nodes;
         for (let i = 0; i < list.length; i++) {
           let ch = list[i];
           if (typeof ch == "string") continue;
@@ -10611,7 +10959,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         }
         return;
       }
-      for (let ch = node.firstElementChild; ch; ch = ch.nextElementSibling) {
+      for (let ch = node2.firstElementChild; ch; ch = ch.nextElementSibling) {
         let nextInBadge = inBadge;
         if (badge === null && hasClass(ch, "gacha-title-badge") && (badge = ch, nextInBadge = !0), hasClass(ch, "gacha-title-name") && (anyName === null && (anyName = ch), nextInBadge && badgeName === null && (badgeName = ch)), hasClass(ch, "gacha-title-rarity") && (anyRarity === null && (anyRarity = ch), nextInBadge && badgeRarity === null && (badgeRarity = ch)), badgeName !== null && badgeRarity !== null) return;
         ch.firstElementChild && scan(ch, nextInBadge);
@@ -10624,8 +10972,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   function toRoot(input) {
     return typeof input == "string" ? parseHtmlFast(input) : input && typeof input == "object" && (isLiteNode(input) || input.querySelectorAll || input.firstElementChild !== void 0) ? input : typeof document < "u" ? document : parseHtmlFast("");
   }
-  function visibleTextOfDom(node) {
-    if (!node) return "";
+  function visibleTextOfDom(node2) {
+    if (!node2) return "";
     let out = "", walk = (n) => {
       for (let c = n.firstChild; c; c = c.nextSibling) {
         let nt = c.nodeType;
@@ -10638,7 +10986,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         }
       }
     };
-    return walk(node), out.trim();
+    return walk(node2), out.trim();
   }
   function classifyDocument(input) {
     if (!input) return null;
@@ -10720,15 +11068,15 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       }
       if (!targetRarity) return null;
       if (targetRarity !== "UR") continue;
-      let id = "", openTagStr = html.slice(openLt, openGt + 1), dridIdx = openTagStr.indexOf("data-recipe-id=");
+      let id2 = "", openTagStr = html.slice(openLt, openGt + 1), dridIdx = openTagStr.indexOf("data-recipe-id=");
       if (dridIdx !== -1) {
         let q = openTagStr.charCodeAt(dridIdx + 15);
         if (q === 34 || q === 39) {
           let endQ = openTagStr.indexOf(q === 34 ? '"' : "'", dridIdx + 16);
-          endQ !== -1 && (id = openTagStr.slice(dridIdx + 16, endQ).trim());
+          endQ !== -1 && (id2 = openTagStr.slice(dridIdx + 16, endQ).trim());
         }
       }
-      if (!id) {
+      if (!id2) {
         let formIdx = slice.indexOf("<form");
         if (formIdx !== -1) {
           let ridNameIdx = slice.indexOf('name="recipe_id"', formIdx), ridSearch = ridNameIdx !== -1 ? ridNameIdx : slice.indexOf("name='recipe_id'", formIdx);
@@ -10740,22 +11088,22 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
                 let q = slice.charCodeAt(valIdx + 6);
                 if (q === 34 || q === 39) {
                   let endQ = slice.indexOf(q === 34 ? '"' : "'", valIdx + 7);
-                  endQ !== -1 && endQ < inpClose && (id = slice.slice(valIdx + 7, endQ).trim());
+                  endQ !== -1 && endQ < inpClose && (id2 = slice.slice(valIdx + 7, endQ).trim());
                 }
               }
             }
           }
         }
       }
-      id || (id = `recipe-${recipes.length + issues.length + 1}`);
+      id2 || (id2 = `recipe-${recipes.length + issues.length + 1}`);
       let matIdx = slice.indexOf("gacha-recipe-materials");
       if (matIdx === -1) {
-        issues.push(issue("recipe", "recipe-incomplete", { id }));
+        issues.push(issue("recipe", "recipe-incomplete", { id: id2 }));
         continue;
       }
       let matGt = slice.indexOf(">", matIdx), matClose = matGt !== -1 ? slice.indexOf("</div>", matGt + 1) : -1;
       if (matClose === -1) return null;
-      let inputs = [], invalid = !1, sp = matGt + 1;
+      let inputs = [], invalid2 = !1, sp = matGt + 1;
       for (; sp < matClose; ) {
         let spOpen = slice.indexOf("<span", sp);
         if (spOpen === -1 || spOpen >= matClose) break;
@@ -10784,7 +11132,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           }
         }
         if (!qOk || !hasQDigit || qty <= 0) {
-          invalid = !0;
+          invalid2 = !0;
           break;
         }
         let oEnd = slashPos - 1;
@@ -10800,7 +11148,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         if (!hasODigit || oStart < 0 || rawMat.charCodeAt(oStart) > 32) return null;
         let namePart = rawMat.slice(0, oStart).trim();
         if (!namePart) {
-          invalid = !0;
+          invalid2 = !0;
           break;
         }
         let name = namePart, rarity = "";
@@ -10814,12 +11162,12 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         }
         inputs.push({ key: keyOf(name, rarity), name, rarity, qty });
       }
-      if (!targetName || !inputs.length || invalid) {
-        issues.push(issue("recipe", "recipe-incomplete", { id }));
+      if (!targetName || !inputs.length || invalid2) {
+        issues.push(issue("recipe", "recipe-incomplete", { id: id2 }));
         continue;
       }
       recipes.push({
-        id,
+        id: id2,
         target: { key: keyOf(targetName, targetRarity), name: targetName, rarity: targetRarity },
         inputs,
         fee: 0
@@ -10848,7 +11196,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         }
         actualCard && targetContainer === null && hasClass(child, "gacha-recipe-target") && (targetContainer = child), targetHeading === null && (hasAttr(child, "data-gacha-target") || hasClass(child, "gacha-recipe-target") || TARGET_HEADING_TAGS.has(tag)) && (targetHeading = child), actualCard ? materialsContainer === null && hasClass(child, "gacha-recipe-materials") && (materialsContainer = child) : hasAttr(child, "data-gacha-material") && dataMaterials.push(child);
       });
-      let id = (getAttr(el, "data-recipe-id") || "").trim() || (formRecipeId || "").trim() || `recipe-${recipes.length + issues.length + 1}`, targetBadge = actualCard && targetContainer ? hasClass(targetContainer, "gacha-title-badge") ? targetContainer : findFirst(targetContainer, (n) => hasClass(n, "gacha-title-badge")) : null, targetTitle = titleParts(targetBadge), targetName = targetTitle.name;
+      let id2 = (getAttr(el, "data-recipe-id") || "").trim() || (formRecipeId || "").trim() || `recipe-${recipes.length + issues.length + 1}`, targetBadge = actualCard && targetContainer ? hasClass(targetContainer, "gacha-title-badge") ? targetContainer : findFirst(targetContainer, (n) => hasClass(n, "gacha-title-badge")) : null, targetTitle = titleParts(targetBadge), targetName = targetTitle.name;
       if (targetName || (targetName = attrOrText(el, "data-target-name", RE_TARGET_LABEL)), !targetName && targetHeading) {
         let m = textOf(targetHeading).match(RE_LEADING_NAME_RARITY);
         m && (targetName = m[1].trim());
@@ -10861,7 +11209,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       if (targetRarity !== "UR") continue;
       let fee = numberAttrOrText(el, "data-fee", RE_FEE_TEXT);
       actualCard && fee == null && (fee = 0);
-      let materials = actualCard ? materialsContainer ? directChildren(materialsContainer, (n) => getTag(n) === "span") : [] : dataMaterials, inputs = [], invalid = !1;
+      let materials = actualCard ? materialsContainer ? directChildren(materialsContainer, (n) => getTag(n) === "span") : [] : dataMaterials, inputs = [], invalid2 = !1;
       for (let m = 0; m < materials.length; m++) {
         let material = materials[m], rawMaterial = textOf(material), parsedTitle = titleParts(material), slash = null;
         if (rawMaterial.indexOf("/") !== -1) {
@@ -10892,17 +11240,17 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           qm && (qty = parseNumberStr(qm[1].trim()));
         }
         if (qty === null && slash !== null && (qty = slash.qty), !name || !actualCard && !rarity || !Number.isFinite(qty) || qty <= 0) {
-          invalid = !0;
+          invalid2 = !0;
           break;
         }
         inputs.push({ key: keyOf(name, rarity), name, rarity, qty });
       }
-      if (!targetName || targetRarity !== "UR" || !inputs.length || !Number.isFinite(fee) || fee < 0 || invalid) {
-        issues.push(issue("recipe", "recipe-incomplete", { id }));
+      if (!targetName || targetRarity !== "UR" || !inputs.length || !Number.isFinite(fee) || fee < 0 || invalid2) {
+        issues.push(issue("recipe", "recipe-incomplete", { id: id2 }));
         continue;
       }
       recipes.push({
-        id,
+        id: id2,
         target: { key: keyOf(targetName, targetRarity), name: targetName, rarity: targetRarity },
         inputs,
         fee
@@ -10936,70 +11284,70 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     };
     if (!isLiteNode(root) && root.nodeType === 1 && hasAttr(root, "data-gacha-pool") ? structuredPools.push(root) : scan(root, !isLiteNode(root) && root.nodeType === 1 && hasClass(root, "gacha-pool-section")), structuredPools.length) {
       for (let i = 0; i < structuredPools.length; i++) {
-        let el = structuredPools[i], id2 = (getAttr(el, "data-pool-id") || "").trim() || `pool-${pools.length + issues.length + 1}`, labelEl = null, outcomeEls = [];
+        let el = structuredPools[i], id3 = (getAttr(el, "data-pool-id") || "").trim() || `pool-${pools.length + issues.length + 1}`, labelEl = null, outcomeEls = [];
         walkElements(el, (child) => {
           labelEl === null && hasAttr(child, "data-gacha-pool-label") && (labelEl = child), hasAttr(child, "data-gacha-outcome") && outcomeEls.push(child);
         });
-        let label = (getAttr(el, "data-pool-label") || "").trim() || textOf(labelEl) || id2, drawCost2 = numberAttrOrText(el, "data-draw-cost", RE_DRAW_COST), outcomes2 = [], invalid2 = !1, total2 = 0;
+        let label = (getAttr(el, "data-pool-label") || "").trim() || textOf(labelEl) || id3, drawCost2 = numberAttrOrText(el, "data-draw-cost", RE_DRAW_COST), outcomes2 = [], invalid3 = !1, total2 = 0;
         for (let j = 0; j < outcomeEls.length; j++) {
           let outcome = outcomeEls[j], name = attrOrText(outcome, "data-name", RE_LEADING_NAME_RARITY), rarity = attrOrText(outcome, "data-rarity", RE_RARITY_WORD).toUpperCase(), probability = numberAttrOrText(outcome, "data-probability", RE_PROB_NUM), probabilitySource = getAttr(outcome, "data-probability") || textOf(outcome), normalizedProbability = probability != null && probabilitySource.indexOf("%") !== -1 ? probability / 100 : probability;
           if (!name || !rarity || !Number.isFinite(normalizedProbability) || normalizedProbability < 0 || normalizedProbability > 1) {
-            invalid2 = !0;
+            invalid3 = !0;
             continue;
           }
           addTitle(name, rarity), total2 += normalizedProbability, outcomes2.push({ key: keyOf(name, rarity), name, rarity, probability: normalizedProbability });
         }
-        if (!Number.isFinite(drawCost2) || drawCost2 <= 0 || !outcomes2.length || invalid2) {
-          issues.push(issue("pool", "pool-incomplete", { id: id2 }));
+        if (!Number.isFinite(drawCost2) || drawCost2 <= 0 || !outcomes2.length || invalid3) {
+          issues.push(issue("pool", "pool-incomplete", { id: id3 }));
           continue;
         }
         let probabilityComplete2 = Math.abs(total2 - 1) <= PLANNER_CONSTANTS.PROB_EPSILON;
-        probabilityComplete2 || issues.push(issue("pool", "probability-incomplete", { id: id2, total: total2 })), pools.push({ id: id2, label, drawCost: drawCost2, outcomes: outcomes2, probabilityComplete: probabilityComplete2 });
+        probabilityComplete2 || issues.push(issue("pool", "probability-incomplete", { id: id3, total: total2 })), pools.push({ id: id3, label, drawCost: drawCost2, outcomes: outcomes2, probabilityComplete: probabilityComplete2 });
       }
       return { pools, titleCatalog, issues };
     }
     if (!rarityNodes.length && !allItems.length)
       return { pools, titleCatalog, issues: [issue("gacha", "pools-not-found")] };
     for (let i = 0; i < allItems.length; i++) {
-      let title = titleParts(allItems[i]);
-      addTitle(title.name, title.rarity);
+      let title2 = titleParts(allItems[i]);
+      addTitle(title2.name, title2.rarity);
     }
     if (!rarityNodes.length || !titleCatalog.length)
       return { pools, titleCatalog, issues: [issue("gacha", "pool-incomplete")] };
-    let rates = /* @__PURE__ */ new Map(), invalid = !1, total = 0;
+    let rates = /* @__PURE__ */ new Map(), invalid2 = !1, total = 0;
     for (let i = 0; i < rarityNodes.length; i++) {
       let el = rarityNodes[i], labelEl = null, countEl = null, rateEl = null;
       walkElements(el, (child) => {
         labelEl === null && hasClass(child, "gacha-pool-rarity-label") ? labelEl = child : countEl === null && hasClass(child, "gacha-pool-rarity-count") ? countEl = child : rateEl === null && hasClass(child, "gacha-pool-rarity-rate") && (rateEl = child);
       });
-      let rarity = (textOf(labelEl) || classRarity(el)).toUpperCase(), countMatch = textOf(countEl).match(RE_RARITY_COUNT), rateMatch = textOf(rateEl).match(RE_RARITY_RATE), count = countMatch ? parseNumberStr(countMatch[1]) : null, probability = rateMatch ? Number(rateMatch[1]) / 100 : null;
-      if (!rarity || !Number.isInteger(count) || count < 0 || !Number.isFinite(probability) || probability < 0 || probability > 1) {
-        invalid = !0;
+      let rarity = (textOf(labelEl) || classRarity(el)).toUpperCase(), countMatch = textOf(countEl).match(RE_RARITY_COUNT), rateMatch = textOf(rateEl).match(RE_RARITY_RATE), count2 = countMatch ? parseNumberStr(countMatch[1]) : null, probability = rateMatch ? Number(rateMatch[1]) / 100 : null;
+      if (!rarity || !Number.isInteger(count2) || count2 < 0 || !Number.isFinite(probability) || probability < 0 || probability > 1) {
+        invalid2 = !0;
         continue;
       }
-      rates.set(rarity, { count, probability });
+      rates.set(rarity, { count: count2, probability });
     }
     let rarityPresent = /* @__PURE__ */ new Set(), outcomes = [];
     for (let i = 0; i < titleCatalog.length; i++) {
-      let title = titleCatalog[i];
-      rarityPresent.add(title.rarity);
-      let rate = rates.get(title.rarity);
-      !rate || rate.count <= 0 || outcomes.push({ key: title.key, name: title.name, rarity: title.rarity, probability: rate.probability / rate.count });
+      let title2 = titleCatalog[i];
+      rarityPresent.add(title2.rarity);
+      let rate = rates.get(title2.rarity);
+      !rate || rate.count <= 0 || outcomes.push({ key: title2.key, name: title2.name, rarity: title2.rarity, probability: rate.probability / rate.count });
     }
     let positiveRatesMissingTitles = !1;
     for (let [rarity, rate] of rates)
       total += rate.probability, rate.probability > 0 && (rate.count <= 0 || !rarityPresent.has(rarity)) && (positiveRatesMissingTitles = !0);
-    let probabilityComplete = !invalid && !positiveRatesMissingTitles && Math.abs(total - 1) <= PLANNER_CONSTANTS.PROB_EPSILON, drawCost = 1 / 0;
+    let probabilityComplete = !invalid2 && !positiveRatesMissingTitles && Math.abs(total - 1) <= PLANNER_CONSTANTS.PROB_EPSILON, drawCost = 1 / 0;
     for (let i = 0; i < pullButtons.length; i++) {
-      let btn = pullButtons[i], cost = parseNumberStr(getAttr(btn, "data-cost")), count = countFromClass(btn);
-      if (cost !== null && cost > 0 && count !== null && count > 0) {
-        let unit = cost / count;
+      let btn = pullButtons[i], cost = parseNumberStr(getAttr(btn, "data-cost")), count2 = countFromClass(btn);
+      if (cost !== null && cost > 0 && count2 !== null && count2 > 0) {
+        let unit = cost / count2;
         unit < drawCost && (drawCost = unit);
       }
     }
-    let finalDrawCost = Number.isFinite(drawCost) ? drawCost : null, id = "standard";
-    return (!Number.isFinite(finalDrawCost) || finalDrawCost <= 0 || !outcomes.length || !probabilityComplete) && issues.push(issue("pool", probabilityComplete ? "pool-incomplete" : "probability-incomplete", { id, total })), Number.isFinite(finalDrawCost) && finalDrawCost > 0 && outcomes.length && pools.push({
-      id,
+    let finalDrawCost = Number.isFinite(drawCost) ? drawCost : null, id2 = "standard";
+    return (!Number.isFinite(finalDrawCost) || finalDrawCost <= 0 || !outcomes.length || !probabilityComplete) && issues.push(issue("pool", probabilityComplete ? "pool-incomplete" : "probability-incomplete", { id: id2, total })), Number.isFinite(finalDrawCost) && finalDrawCost > 0 && outcomes.length && pools.push({
+      id: id2,
       label: "标准抽取（按页面概率和同稀有度数量均分）",
       drawCost: finalDrawCost,
       outcomes,
@@ -11018,12 +11366,12 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       actualItem && walkElements(el, (child) => {
         profileBadge === null && hasClass(child, "gacha-profile-badge") && (profileBadge = child), statusTag === null && hasClass(child, "gacha-status-tag") && (statusTag = child);
       });
-      let title = titleParts(profileBadge || el), raw = textOf(el), name = attrOrText(el, "data-name", RE_LEADING_NAME_RARITY) || title.name;
+      let title2 = titleParts(profileBadge || el), raw = textOf(el), name = attrOrText(el, "data-name", RE_LEADING_NAME_RARITY) || title2.name;
       if (!name && actualItem) {
         let m = raw.match(RE_PROFILE_ITEM_NAME);
         m && (name = m[1].trim());
       }
-      let rarity = (title.rarity || attrOrText(el, "data-rarity", RE_RARITY_WORD)).toUpperCase(), qty = numberAttrOrText(actualItem && statusTag || el, "data-qty", RE_QTY_MULT);
+      let rarity = (title2.rarity || attrOrText(el, "data-rarity", RE_RARITY_WORD)).toUpperCase(), qty = numberAttrOrText(actualItem && statusTag || el, "data-qty", RE_QTY_MULT);
       if (!name || !rarity || !Number.isFinite(qty) || qty < 0) {
         issues.push(issue("inventory", "inventory-entry-incomplete"));
         continue;
@@ -11479,8 +11827,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     };
   }
   function buildOrderBookPrefixes(book) {
-    let count = book.count;
-    (!book.prefixQty || book.prefixQty.length < count) && (book.prefixQty = new Float64Array(Math.max(16, count)), book.prefixCost = new Float64Array(Math.max(16, count)));
+    let count2 = book.count;
+    (!book.prefixQty || book.prefixQty.length < count2) && (book.prefixQty = new Float64Array(Math.max(16, count2)), book.prefixCost = new Float64Array(Math.max(16, count2)));
     let { titleCount, titleOffsets, price, qty, prefixQty, prefixCost } = book;
     for (let tid = 0; tid < titleCount; tid++) {
       let start = titleOffsets[tid], end = titleOffsets[tid + 1], qAcc = 0, cAcc = 0;
@@ -11489,7 +11837,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         qAcc += q, cAcc += q * price[i], prefixQty[i] = qAcc, prefixCost[i] = cAcc;
       }
     }
-    return book._prefixBuiltCount = count, book._prefixBuiltFetchedAt = book.fetchedAt, book;
+    return book._prefixBuiltCount = count2, book._prefixBuiltFetchedAt = book.fetchedAt, book;
   }
   function compileOrderBook(market, interner = createTitleInterner(), reuseBook = null, { knownTitlesOnly = !1 } = {}) {
     if (market && market.titleOffsets instanceof Uint32Array && market.price instanceof Float64Array && market.qty instanceof Uint32Array && market.midPriceByTitle instanceof Float64Array)
@@ -12498,9 +12846,9 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
             ord[j + 1] = idx;
           }
           if (reqLen <= 7 && maxQ <= 15) {
-            let packed = reqLen;
-            for (let i = 0; i < reqLen; i++) packed = packed << 4 | intQtys[ord[i]];
-            memoKey = packed;
+            let packed2 = reqLen;
+            for (let i = 0; i < reqLen; i++) packed2 = packed2 << 4 | intQtys[ord[i]];
+            memoKey = packed2;
           } else {
             let s = "U:";
             for (let i = 0; i < reqLen; i++) s += (i ? "," : "") + intQtys[ord[i]];
@@ -13187,8 +13535,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       }
       return resetCachesForGraph(), graph;
     }
-    function setMarket(market) {
-      return book = compileOrderBook(market, interner), unitCache = null, dirtyNoInvMarket.fill(1), dirtyInvMarket.fill(1), dirtyNoInvMat.fill(1), dirtyInvMat.fill(1), noInvDirtyAny = !0, invDirtyAny = !0, resultDirty = !0, version++, book;
+    function setMarket(market, { knownTitlesOnly = !1 } = {}) {
+      return book = compileOrderBook(market, interner, null, { knownTitlesOnly }), unitCache = null, dirtyNoInvMarket.fill(1), dirtyInvMarket.fill(1), dirtyNoInvMat.fill(1), dirtyInvMat.fill(1), noInvDirtyAny = !0, invDirtyAny = !0, resultDirty = !0, version++, book;
     }
     function setGachaPools(gachaPools) {
       return compiledPools = compileGachaPools(gachaPools, interner), gachaMemo.clear(), dirtyNoInvGacha.fill(1), dirtyInvGacha.fill(1), dirtyNoInvMat.fill(1), dirtyInvMat.fill(1), noInvDirtyAny = !0, invDirtyAny = !0, resultDirty = !0, version++, compiledPools;
@@ -13478,11 +13826,11 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       return cached.meta;
     let parts = titleParts2(host), name = firstAttr(input, host, NAME_ATTRS) || textOf2(host?.querySelector?.("[data-gacha-forge-title-name], .gacha-title-name")) || parts.name;
     name || (name = hostText.replace(RE_RARITY_STRIP, "").replace(RE_SLASH_STRIP, "").replace(RE_MULT_STRIP, "").replace(RE_WS, " ").trim());
-    let rarity = (firstAttr(input, host, RARITY_ATTRS) || textOf2(host?.querySelector?.("[data-gacha-forge-title-rarity], .gacha-title-rarity")) || parts.rarity || hostText.match(RE_RARITY_WORD2)?.[1] || "").toUpperCase(), id = firstAttr(input, host, ID_ATTRS), fallbackName = name || id || input.value || "", meta = {
+    let rarity = (firstAttr(input, host, RARITY_ATTRS) || textOf2(host?.querySelector?.("[data-gacha-forge-title-rarity], .gacha-title-rarity")) || parts.rarity || hostText.match(RE_RARITY_WORD2)?.[1] || "").toUpperCase(), id2 = firstAttr(input, host, ID_ATTRS), fallbackName = name || id2 || input.value || "", meta = {
       key: fallbackName ? keyOf(fallbackName, rarity) : "",
       name: fallbackName,
       rarity,
-      id
+      id: id2
     };
     return META_CACHE.set(input, { host, hostText, val: input.value, meta }), meta;
   }
@@ -13524,7 +13872,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     typeof input.toggleAttribute == "function" ? input.toggleAttribute("data-lsb-forge-excluded", excluded) : excluded ? input.setAttribute?.("data-lsb-forge-excluded", "") : input.removeAttribute?.("data-lsb-forge-excluded");
     let rawDesc = input.getAttribute?.("aria-describedby") || "", descs = rawDesc ? rawDesc.split(RE_WS).filter(Boolean) : [];
     if (descs.includes(FORGE_EXCLUSION_HINT_ID) === excluded) return;
-    let next = excluded ? [...descs, FORGE_EXCLUSION_HINT_ID] : descs.filter((id) => id !== FORGE_EXCLUSION_HINT_ID);
+    let next = excluded ? [...descs, FORGE_EXCLUSION_HINT_ID] : descs.filter((id2) => id2 !== FORGE_EXCLUSION_HINT_ID);
     next.length ? input.setAttribute?.("aria-describedby", next.join(" ")) : input.removeAttribute?.("aria-describedby");
   }
   function applyForgeSelection(inputs = [], preferences = {}, { dispatch = !1, selectAll = !1 } = {}) {
@@ -13577,7 +13925,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       let mig = runtime?.legacyMigration?.()?.planner?.forgePreferences;
       return normalizeForgePreferences(mig && typeof mig == "object" ? mig : null);
     }
-    let prefs = loadInitialPrefs(), controls = null, mount = null, styleEl = null, started = !1, disposed = !1, fallbackTimer = null, cleanups = [];
+    let prefs = loadInitialPrefs(), controls = null, mount = null, styleEl = null, started = !1, disposed = !1, fallbackTimer = null, interactionsBound = !1, hasHighlights = !1, cleanups = [];
     function isForgePageActive() {
       return api?.page?.type === "gacha_forge" ? !0 : (doc?.location?.pathname || "") === "/gacha_forge_center";
     }
@@ -13590,7 +13938,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       return !0;
     }
     function canMountControls() {
-      return !isEnabled() || !isForgePageActive() ? !1 : coexistence && typeof coexistence.shouldMountForgeControls == "function" ? coexistence.shouldMountForgeControls(doc) : !0;
+      return !isForgePageActive() || !isEnabled() ? !1 : coexistence && typeof coexistence.shouldMountForgeControls == "function" ? coexistence.shouldMountForgeControls(doc) : !0;
     }
     function mountTargetFor(inputs) {
       return inputs[0]?.closest?.("form") || doc?.querySelector?.("[data-gacha-forge-page], .gacha-forge-page, .gacha-center-page") || inputs[0]?.parentElement || doc?.body || null;
@@ -13601,10 +13949,10 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     function updateSummary(inputs) {
       let el = controls?.querySelector?.("[data-lsb-forge-selection-count]");
       if (!el) return;
-      let count = 0;
+      let count2 = 0;
       for (let i = 0; i < (inputs || []).length; i++)
-        inputs[i].checked && !forgeMaterialLocked(inputs[i]) && count++;
-      el.textContent = `已选 ${count} 项`;
+        inputs[i].checked && !forgeMaterialLocked(inputs[i]) && count2++;
+      el.textContent = `已选 ${count2} 项`;
     }
     function collectExcluded(inputs) {
       let set = new Set(prefs.excludedTitles), changed = !1;
@@ -13615,7 +13963,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       changed && (prefs = normalizeForgePreferences({ ...prefs, excludedTitles: Array.from(set) }));
     }
     function removeControls() {
-      if (controls && doc?.querySelectorAll)
+      if (unbindInteractions(), controls && doc?.querySelectorAll)
         for (let el of doc.querySelectorAll("[data-lsb-forge-excluded]"))
           markForgeExcluded(el, !1);
       controls?.remove?.(), controls = null, mount = null;
@@ -13646,7 +13994,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     function sync() {
       if (fallbackTimer = null, disposed || !doc) return;
       if (!canMountControls()) {
-        removeControls();
+        removeControls(), isForgePageActive() || (clearHighlights(), styleEl?.remove?.(), styleEl = null);
         return;
       }
       let inputs = findForgeMaterialInputs(doc);
@@ -13656,55 +14004,71 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       }
       let target = mountTargetFor(inputs);
       if (!target) return;
-      (!controls || mount !== target || !controls.isConnected) && (removeControls(), mount = target, controls = createControls(target)), collectExcluded(inputs), applyForgeSelection(inputs, prefs, { dispatch: !0 }), save(inputs);
+      ensureStyle(), (!controls || mount !== target || !controls.isConnected) && (removeControls(), mount = target, controls = createControls(target)), bindInteractions(), collectExcluded(inputs), applyForgeSelection(inputs, prefs, { dispatch: !0 }), save(inputs);
       let exSsr = controls.querySelector("[data-lsb-forge-exclude-ssr]");
       exSsr && (exSsr.checked = prefs.excludeSsr);
       let exRogue = controls.querySelector("[data-lsb-forge-exclude-rogue-r]");
       exRogue && (exRogue.checked = prefs.excludeRogueR), updateSummary(inputs);
     }
     function scheduleSync() {
-      disposed || !isForgePageActive() && !controls || (scheduler ? scheduler.scheduleFrame("planner:forge-sync", sync) : fallbackTimer === null && (fallbackTimer = setTimeout(sync, 0), fallbackTimer?.unref?.()));
+      disposed || !started || !isForgePageActive() && !controls && !hasHighlights && !styleEl || (scheduler ? scheduler.scheduleFrame("planner:forge-sync", sync) : fallbackTimer === null && (fallbackTimer = setTimeout(sync, 0), fallbackTimer?.unref?.()));
+    }
+    function ensureStyle() {
+      doc.getElementById(FORGE_STYLE_ID) || (styleEl = doc.createElement("style"), styleEl.id = FORGE_STYLE_ID, styleEl.textContent = FORGE_STYLE_CSS, (doc.head || doc.documentElement)?.appendChild(styleEl));
+    }
+    let onClick = (e) => {
+      !controls || !isForgePageActive() || e.target?.matches?.("[data-lsb-forge-excluded]") && (e.preventDefault(), e.stopImmediatePropagation());
+    }, onChange = (e) => {
+      if (!controls || !isForgePageActive() || !isForgeMaterialInput(e.target)) return;
+      let inputs = findForgeMaterialInputs(doc);
+      save(inputs), updateSummary(inputs);
+    };
+    function bindInteractions() {
+      interactionsBound || (interactionsBound = !0, doc.addEventListener("click", onClick, !0), doc.addEventListener("change", onChange));
+    }
+    function unbindInteractions() {
+      interactionsBound && (interactionsBound = !1, doc.removeEventListener("click", onClick, !0), doc.removeEventListener("change", onChange));
     }
     function start() {
-      if (started || disposed || !doc) return;
-      started = !0, doc.getElementById(FORGE_STYLE_ID) || (styleEl = doc.createElement("style"), styleEl.id = FORGE_STYLE_ID, styleEl.textContent = FORGE_STYLE_CSS, (doc.head || doc.documentElement)?.appendChild(styleEl));
-      let onClick = (e) => {
-        !controls || !isForgePageActive() || e.target?.matches?.("[data-lsb-forge-excluded]") && (e.preventDefault(), e.stopImmediatePropagation());
-      }, onChange = (e) => {
-        if (!controls || !isForgePageActive() || !isForgeMaterialInput(e.target)) return;
-        let inputs = findForgeMaterialInputs(doc);
-        save(inputs), updateSummary(inputs);
-      };
-      if (doc.addEventListener("click", onClick, !0), doc.addEventListener("change", onChange), cleanups.push(() => doc.removeEventListener("click", onClick, !0)), cleanups.push(() => doc.removeEventListener("change", onChange)), typeof api?.on == "function") {
-        let offRoute = api.on("route:changed", scheduleSync), offDom = api.on("dom:changed", scheduleSync);
-        typeof offRoute == "function" && cleanups.push(offRoute), typeof offDom == "function" && cleanups.push(offDom);
+      if (!(started || disposed || !doc)) {
+        if (started = !0, typeof api?.on == "function") {
+          let offRoute = api.on("route:changed", scheduleSync), offDom = api.on("dom:changed", scheduleSync);
+          typeof offRoute == "function" && cleanups.push(offRoute), typeof offDom == "function" && cleanups.push(offDom);
+        }
+        typeof coexistence?.onChange == "function" && cleanups.push(coexistence.onChange(() => scheduleSync())), isForgePageActive() && sync();
       }
-      typeof coexistence?.onChange == "function" && cleanups.push(coexistence.onChange(() => scheduleSync())), sync();
     }
     function clearHighlights() {
-      if (doc?.querySelectorAll)
+      if (!(!hasHighlights && !isForgePageActive() || !doc?.querySelectorAll)) {
+        hasHighlights = !1;
         for (let el of doc.querySelectorAll("[data-lsb-extra-plan-highlight]"))
           el.removeAttribute("data-lsb-extra-plan-highlight");
+      }
+    }
+    function stop() {
+      started = !1, fallbackTimer !== null && (clearTimeout(fallbackTimer), fallbackTimer = null), scheduler?.cancelFrame?.("planner:forge-sync");
+      for (let i = 0; i < cleanups.length; i++)
+        try {
+          cleanups[i]();
+        } catch {
+        }
+      cleanups.length = 0, clearHighlights(), removeControls(), styleEl?.remove?.(), styleEl = null;
     }
     function dispose() {
-      if (!disposed) {
-        disposed = !0, fallbackTimer !== null && (clearTimeout(fallbackTimer), fallbackTimer = null), scheduler?.cancelFrame?.("planner:forge-sync");
-        for (let i = 0; i < cleanups.length; i++)
-          try {
-            cleanups[i]();
-          } catch {
-          }
-        cleanups.length = 0, clearHighlights(), removeControls(), styleEl?.remove?.(), styleEl = null;
-      }
+      disposed || (stop(), disposed = !0);
     }
     return {
       start,
+      stop,
       sync,
       scheduleSync,
       dispose,
       getPreferences: () => prefs,
       setPreferences: (next) => (prefs = normalizeForgePreferences(next), storage?.set?.(STORAGE_KEYS.FORGE_PREFS, prefs), scheduleSync(), prefs),
-      highlightMaterials: (keys) => highlightPlanMaterials(keys, doc),
+      highlightMaterials: (keys) => {
+        let count2 = highlightPlanMaterials(keys, doc);
+        return hasHighlights = count2 > 0, count2 && ensureStyle(), count2;
+      },
       selectMaterials: (keys, opts) => selectPlanMaterials(keys, doc, { preferences: prefs, ...opts }),
       clearHighlights,
       isMounted: () => !!(controls && controls.isConnected)
@@ -13781,7 +14145,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       sourceState[key] && (Object.assign(sourceState[key], patch), runtime?.emit?.(EVENTS.SOURCE_STATUS, { source: key, state: { ...sourceState[key] } }));
     }
     function syncSolverFromData({ recipes = !1, market = !1, gacha = !1, inventory = !1, points = !0 } = {}) {
-      recipes && solver.setRecipes(data.recipes), market && data.market && solver.setMarket(data.market), gacha && solver.setGachaPools(data.gachaPools), inventory && solver.setInventory(data.inventory), points && solver.setPoints(resolveCurrentPoints());
+      recipes && solver.setRecipes(data.recipes), market && data.market && data.market.source !== "server" && solver.setMarket(data.market), gacha && solver.setGachaPools(data.gachaPools), inventory && solver.setInventory(data.inventory), market && data.market?.source === "server" && solver.setMarket(data.market, { knownTitlesOnly: !0 }), points && solver.setPoints(resolveCurrentPoints());
     }
     function restoreCache() {
       let saved = storage?.get?.(STORAGE_KEYS.PLANNER_SNAPSHOT, null) || runtime?.legacyMigration?.()?.planner?.snapshot || null;
@@ -13836,10 +14200,15 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       }
       if (quotesEngine) {
         let ob = typeof quotesEngine.getOrderBook == "function" ? quotesEngine.getOrderBook() : quotesEngine.orderBook || null, md = typeof quotesEngine.getMarketData == "function" ? quotesEngine.getMarketData() : typeof quotesEngine.marketData == "function" ? quotesEngine.marketData() : null;
+        if (quotesEngine.status?.().source === "server") {
+          if (md?.source === "server") return md;
+          throw createSourceError("服务器行情数据不足");
+        }
         if (ob && ob.fetchedAt > 0)
           return md ? { ...md, _orderBook: ob } : ob;
         if (md && Array.isArray(md.listings) && md.titles && Number.isFinite(Number(md.fetchedAt)))
           return md;
+        if (quotesEngine.status?.().source === "server") throw createSourceError("服务器行情数据不足");
       }
       if (api && typeof api.request == "function") {
         let market = await api.request(RPC.QUOTES_MARKET_DATA);
@@ -13898,11 +14267,24 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         let res = results[i], key = entries[i][0];
         if (res.status === "fulfilled") {
           let loaded = res.value[1], parsed = loaded.value;
-          key === "recipes" ? (data.recipes = parsed.recipes, recipesChanged = !0) : key === "gacha" ? (data.gachaPools = parsed.pools, data.titleCatalog = parsed.titleCatalog || [], gachaChanged = !0) : key === "inventory" ? (data.inventory = parsed.inventory, data.inventoryAvailable = !0, invChanged = !0) : (data.market = parsed, marketChanged = !0), setSource(key, {
-            status: loaded.partial ? SOURCE_STATUS.PARTIAL : SOURCE_STATUS.OK,
-            fetchedAt: loaded.fetchedAt || Date.now(),
-            error: null,
-            stale: !1,
+          if (key === "recipes")
+            data.recipes = parsed.recipes, recipesChanged = !0;
+          else if (key === "gacha")
+            data.gachaPools = parsed.pools, data.titleCatalog = parsed.titleCatalog || [], gachaChanged = !0;
+          else if (key === "inventory")
+            data.inventory = parsed.inventory, data.inventoryAvailable = !0, invChanged = !0;
+          else {
+            let currentSource = quotesEngine?.status?.().source;
+            if (currentSource && (parsed.source || "local") !== currentSource) continue;
+            data.market = currentSource === "server" && quotesEngine.getMarketData() || parsed, marketChanged = !0;
+          }
+          let remoteStatus = key === "market" && data.market?.source === "server" ? quotesEngine?.status?.() : null;
+          setSource(key, {
+            status: remoteStatus?.stale ? SOURCE_STATUS.STALE : loaded.partial ? SOURCE_STATUS.PARTIAL : SOURCE_STATUS.OK,
+            fetchedAt: remoteStatus ? data.market.fetchedAt : loaded.fetchedAt || Date.now(),
+            error: remoteStatus?.lastErr || null,
+            stale: remoteStatus?.stale === !0,
+            ...remoteStatus ? { origin: "server" } : key === "market" ? { origin: null } : {},
             issues: parsed.issues || []
           });
         } else {
@@ -13919,9 +14301,9 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         ...Object.keys(data.market?.titles || {}),
         ...Object.keys(data.inventory || {})
       ], resolved = resolveRecipeRarities(data.recipes, data.titleCatalog, fallbackKeys);
-      data.recipes = resolved, (recipesChanged || gachaChanged || marketChanged || invChanged) && (recipesChanged = !0), marketChanged && data.market && solver.setMarket(data.market._orderBook || data.market), syncSolverFromData({
+      data.recipes = resolved, (recipesChanged || gachaChanged || marketChanged || invChanged) && (recipesChanged = !0), marketChanged && data.market && data.market.source !== "server" && solver.setMarket(data.market._orderBook || data.market), syncSolverFromData({
         recipes: recipesChanged,
-        market: !1,
+        market: data.market?.source === "server" && (marketChanged || recipesChanged || gachaChanged || invChanged),
         gacha: gachaChanged,
         inventory: invChanged,
         points: !0
@@ -13983,8 +14365,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       return sum && (sum.bestFeasible || sum.nearest) || null;
     }
     function getInventoryValuation() {
-      let book = solver.orderBook, inv = solver.inventoryVec, totalMid = 0, totalLo = 0, valuedCount = 0, totalQty = 0, count = Math.min(inv.length, interner.size);
-      for (let tid = 0; tid < count; tid++) {
+      let book = solver.orderBook, inv = solver.inventoryVec, totalMid = 0, totalLo = 0, valuedCount = 0, totalQty = 0, count2 = Math.min(inv.length, interner.size);
+      for (let tid = 0; tid < count2; tid++) {
         let q = inv[tid];
         if (!(q > 0)) continue;
         totalQty += q;
@@ -14000,8 +14382,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     function updateInventoryCount(keyOrTid, qty) {
       let key = typeof keyOrTid == "number" ? interner.keyOf(keyOrTid) : String(keyOrTid || ""), val = Number(qty);
       key && (Number.isFinite(val) && val > 0 ? data.inventory[key] = val : delete data.inventory[key], data.inventoryAvailable = !0);
-      let plans = solver.updateInventoryCount(keyOrTid, qty);
-      return calculatedAt = Date.now(), runtime?.emit?.(EVENTS.PLANNER_UPDATED, { sources: shallowCloneSources(sourceState), plans, calculatedAt, incremental: !0 }), plans;
+      let beforeKeys = interner.size, plans = solver.updateInventoryCount(keyOrTid, qty);
+      return data.market?.source === "server" && interner.size !== beforeKeys && (solver.setMarket(data.market, { knownTitlesOnly: !0 }), plans = solver.solve()), calculatedAt = Date.now(), runtime?.emit?.(EVENTS.PLANNER_UPDATED, { sources: shallowCloneSources(sourceState), plans, calculatedAt, incremental: !0 }), plans;
     }
     function updatePoints(nextPoints) {
       solver.setPoints(nextPoints);
@@ -14011,22 +14393,35 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     typeof runtime?.on == "function" && (cleanups.push(runtime.on(EVENTS.QUOTES_UPDATED, (payload) => {
       if (disposed) return;
       let ob = payload?.orderBook || (typeof quotesEngine?.getOrderBook == "function" ? quotesEngine.getOrderBook() : quotesEngine?.orderBook), md = payload?.market || (typeof quotesEngine?.getMarketData == "function" ? quotesEngine.getMarketData() : null);
-      if (ob)
+      if (payload?.sourceChanged && !md) {
+        data.market = null, solver.setMarket(null), setSource("market", { status: SOURCE_STATUS.IDLE, fetchedAt: null, error: null, stale: !1, origin: payload.source === "server" ? "server" : null, issues: [] }), calculatedAt = Date.now(), runtime.emit(EVENTS.PLANNER_UPDATED, { sources: shallowCloneSources(sourceState), calculatedAt, incremental: !0 });
+        return;
+      }
+      let remote = md?.source === "server", marketChanged = remote ? data.market !== md || payload?.sourceChanged : !0;
+      if (remote)
+        data.market = md, marketChanged && solver.setMarket(md, { knownTitlesOnly: !0 });
+      else if (ob)
         data.market = md ? { ...md, _orderBook: ob } : ob, solver.setMarket(ob);
       else if (md)
         data.market = md, solver.setMarket(md);
       else
         return;
+      let stale = quotesEngine?.status?.().stale === !0;
       if (setSource("market", {
-        status: SOURCE_STATUS.OK,
-        fetchedAt: finiteNumber(ob?.fetchedAt ?? md?.fetchedAt, Date.now()),
-        error: null,
-        stale: !1,
+        status: stale ? SOURCE_STATUS.STALE : SOURCE_STATUS.OK,
+        fetchedAt: finiteNumber(ob?.fetchedAt ?? md?.fetchedAt, null),
+        error: stale ? quotesEngine?.status?.().lastErr : null,
+        stale,
+        origin: quotesEngine?.status?.().source === "server" ? "server" : null,
         issues: []
-      }), data.recipes.length > 0) {
+      }), data.recipes.length > 0 && marketChanged) {
         let plans = solver.solve();
         calculatedAt = Date.now(), runtime.emit(EVENTS.PLANNER_UPDATED, { sources: shallowCloneSources(sourceState), plans, calculatedAt, incremental: !0 });
       }
+    })), cleanups.push(runtime.on(EVENTS.QUOTES_ERROR, () => {
+      if (disposed || quotesEngine?.status?.().source !== "server") return;
+      let status = quotesEngine.status();
+      setSource("market", { status: status.fetchedAt ? SOURCE_STATUS.STALE : SOURCE_STATUS.UNAVAILABLE, fetchedAt: status.fetchedAt, error: status.lastErr, stale: !!status.fetchedAt, origin: "server", issues: [] }), runtime.emit(EVENTS.PLANNER_UPDATED, { sources: shallowCloneSources(sourceState), calculatedAt, incremental: !0 });
     })), cleanups.push(runtime.on(EVENTS.POINTS_UPDATED, (payload) => {
       if (disposed) return;
       let pts = finiteNumber(payload?.points ?? payload?.currentPoints, resolveCurrentPoints());
@@ -14072,7 +14467,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     if (restoreCache(), quotesEngine) {
       let warmBook = typeof quotesEngine.getOrderBook == "function" ? quotesEngine.getOrderBook() : quotesEngine.orderBook;
-      warmBook && warmBook.fetchedAt > 0 && (data.market = warmBook, solver.setMarket(warmBook));
+      quotesEngine.status?.().source === "server" ? (data.market = quotesEngine.getMarketData() || null, solver.setMarket(data.market, { knownTitlesOnly: !0 })) : warmBook && warmBook.fetchedAt > 0 && (data.market = warmBook, solver.setMarket(warmBook));
     }
     autoStartSelector && selector.start();
     function dispose() {
@@ -14301,22 +14696,22 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   }
   function mean(nums) {
     if (!nums || !nums.length) return null;
-    let sum = 0, count = 0;
+    let sum = 0, count2 = 0;
     for (let i = 0; i < nums.length; i++) {
       let v = nums[i];
-      Number.isFinite(v) && (sum += v, count++);
+      Number.isFinite(v) && (sum += v, count2++);
     }
-    return count > 0 ? sum / count : null;
+    return count2 > 0 ? sum / count2 : null;
   }
   function stdevPop(values) {
     if (!values || !values.length) return null;
-    let sum = 0, count = 0;
+    let sum = 0, count2 = 0;
     for (let i = 0; i < values.length; i++) {
       let v = values[i];
-      Number.isFinite(v) && (sum += v, count++);
+      Number.isFinite(v) && (sum += v, count2++);
     }
-    if (count === 0) return null;
-    let m = sum / count, sq = 0;
+    if (count2 === 0) return null;
+    let m = sum / count2, sq = 0;
     for (let i = 0; i < values.length; i++) {
       let v = values[i];
       if (Number.isFinite(v)) {
@@ -14324,7 +14719,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         sq += d * d;
       }
     }
-    return Math.sqrt(sq / count);
+    return Math.sqrt(sq / count2);
   }
   function sma(values, n) {
     let arr = values || [], len = arr.length, out = new Array(len);
@@ -14377,16 +14772,16 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   }
   function computeVolatilityF64(closes, length, window2 = 20) {
     if (!closes || length < 2) return NaN;
-    let end = length, start = Math.max(1, end - Math.max(1, window2 | 0)), sum = 0, sumSq = 0, count = 0;
+    let end = length, start = Math.max(1, end - Math.max(1, window2 | 0)), sum = 0, sumSq = 0, count2 = 0;
     for (let i = start; i < end; i++) {
       let prev = closes[i - 1], cur = closes[i];
       if (Number.isFinite(prev) && prev > 0 && Number.isFinite(cur)) {
         let r = (cur - prev) / prev;
-        sum += r, sumSq += r * r, count++;
+        sum += r, sumSq += r * r, count2++;
       }
     }
-    if (count === 0) return NaN;
-    let m = sum / count, v = sumSq / count - m * m;
+    if (count2 === 0) return NaN;
+    let m = sum / count2, v = sumSq / count2 - m * m;
     return v < 0 && (v = 0), Math.sqrt(v);
   }
   function computeFloatMetrics(orderBook, tid, flow = null) {
@@ -14639,21 +15034,21 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     return lo >= all.length ? { latest: null, base: null, emptyWindow: !0 } : { latest: all[all.length - 1], base: all[lo], emptyWindow: !1 };
   }
   function boardPairIndices(seriesBuffer, { rangeDays = 7, now = Date.now(), mode = "short" } = {}) {
-    let count = seriesBuffer ? seriesBuffer.snapCount : 0;
-    if (count === 0)
+    let count2 = seriesBuffer ? seriesBuffer.snapCount : 0;
+    if (count2 === 0)
       return { latestIdx: -1, baseIdx: -1, emptyWindow: mode !== "short" };
     if (mode === "short")
       return {
-        latestIdx: count - 1,
-        baseIdx: count >= 2 ? count - 2 : -1,
+        latestIdx: count2 - 1,
+        baseIdx: count2 >= 2 ? count2 - 2 : -1,
         emptyWindow: !1
       };
-    let cutoff = rangeCutoff(rangeDays, now), ts = seriesBuffer.snapTs, lo = 0, hi = count;
+    let cutoff = rangeCutoff(rangeDays, now), ts = seriesBuffer.snapTs, lo = 0, hi = count2;
     for (; lo < hi; ) {
       let mid = lo + hi >>> 1;
       ts[mid] < cutoff ? lo = mid + 1 : hi = mid;
     }
-    return lo >= count ? { latestIdx: -1, baseIdx: -1, emptyWindow: !0 } : { latestIdx: count - 1, baseIdx: lo, emptyWindow: !1 };
+    return lo >= count2 ? { latestIdx: -1, baseIdx: -1, emptyWindow: !0 } : { latestIdx: count2 - 1, baseIdx: lo, emptyWindow: !1 };
   }
   function fmtPrice(v) {
     return Number.isFinite(v) ? Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10) : "";
@@ -14754,8 +15149,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       if (firstBucket >= end) return out;
       let barStart = lowerBoundF64(full.ts, fullLen, firstBucket), barEnd = lowerBoundF64(full.ts, fullLen, end);
       if (barStart >= barEnd) return out;
-      let count = barEnd - barStart;
-      if (ensureCandleCapacity(out, count), out.ts.set(full.ts.subarray(barStart, barEnd), 0), out.open.set(full.open.subarray(barStart, barEnd), 0), out.high.set(full.high.subarray(barStart, barEnd), 0), out.low.set(full.low.subarray(barStart, barEnd), 0), out.close.set(full.close.subarray(barStart, barEnd), 0), out.volume.set(full.volume.subarray(barStart, barEnd), 0), out.fills.set(full.fills.subarray(barStart, barEnd), 0), out.supply.set(full.supply.subarray(barStart, barEnd), 0), out.length = count, this.firstTs[barStart] < cutoff && tickStart > 0) {
+      let count2 = barEnd - barStart;
+      if (ensureCandleCapacity(out, count2), out.ts.set(full.ts.subarray(barStart, barEnd), 0), out.open.set(full.open.subarray(barStart, barEnd), 0), out.high.set(full.high.subarray(barStart, barEnd), 0), out.low.set(full.low.subarray(barStart, barEnd), 0), out.close.set(full.close.subarray(barStart, barEnd), 0), out.volume.set(full.volume.subarray(barStart, barEnd), 0), out.fills.set(full.fills.subarray(barStart, barEnd), 0), out.supply.set(full.supply.subarray(barStart, barEnd), 0), out.length = count2, this.firstTs[barStart] < cutoff && tickStart > 0) {
         let bucketEndTs = firstBucket + period, o = NaN, h = -1 / 0, l = 1 / 0, c = NaN, vol = 0, fl = 0, sup = 0;
         for (let i = tickStart; i < srcLen && srcTs[i] < bucketEndTs; i++) {
           let m = titleBuf.mid[i];
@@ -14764,7 +15159,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         out.open[0] = o, out.high[0] = h, out.low[0] = l, out.close[0] = c, out.volume[0] = vol, out.fills[0] = fl, out.supply[0] = sup;
       } else
         out.open[0] = this.firstMid[barStart], out.high[0] = this.rawHigh[barStart], out.low[0] = this.rawLow[barStart];
-      return withOverlays ? computeCandleOverlaysInPlace(out) : (out.sma5.fill(NaN, 0, count), out.sma20.fill(NaN, 0, count), out.bbUpper.fill(NaN, 0, count), out.bbLower.fill(NaN, 0, count)), out;
+      return withOverlays ? computeCandleOverlaysInPlace(out) : (out.sma5.fill(NaN, 0, count2), out.sma20.fill(NaN, 0, count2), out.bbUpper.fill(NaN, 0, count2), out.bbLower.fill(NaN, 0, count2)), out;
     }
   };
   function foldIndexCandlesColumnar(seriesBuffer, rarity = null, { rangeDays = 7, now = Date.now(), barMin, withOverlays = !0, outBuf = null } = {}) {
@@ -15292,7 +15687,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         pos = afterClose;
         continue;
       }
-      let rarity = extractClassText(html, cardStart, cardEnd, "gacha-title-rarity"), metaQty = extractMetaQty(html, cardStart, cardEnd), id = "", maxQty = NaN, lidPos = cardStart;
+      let rarity = extractClassText(html, cardStart, cardEnd, "gacha-title-rarity"), metaQty = extractMetaQty(html, cardStart, cardEnd), id2 = "", maxQty = NaN, lidPos = cardStart;
       for (; (lidPos = html.indexOf("listing_id", lidPos)) !== -1 && lidPos < cardEnd; ) {
         let iStart = findEnclosingTagStart(html, lidPos, cardStart);
         if (iStart !== -1 && eqLower(html, iStart + 1, "input") && isSpaceCode(html.charCodeAt(iStart + 6))) {
@@ -15304,14 +15699,14 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
               if (valPos !== -1 && valPos < iClose && isSpaceCode(html.charCodeAt(valPos - 1))) {
                 let rawVal = readAttrValueAfter(html, valPos + 5, iClose);
                 if (rawVal !== null) {
-                  id = rawVal.trim();
+                  id2 = rawVal.trim();
                   break;
                 }
               }
             }
             let inp = scanInputTag(html, iStart, iClose);
             if (inp.name === "listing_id" && inp.value !== null) {
-              id = inp.value.trim();
+              id2 = inp.value.trim();
               break;
             }
           }
@@ -15337,7 +15732,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       }
       let qtyRaw = Number.isFinite(metaQty) ? metaQty : maxQty > 0 ? maxQty : 1, qty = qtyRaw > 0 ? qtyRaw : 1;
       out.push({
-        id: id || `${name}@${rarity}@${price}@${out.length}`,
+        id: id2 || `${name}@${rarity}@${price}@${out.length}`,
         name,
         rarity,
         price,
@@ -15408,9 +15803,9 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     walk(cardEl);
     let name = (nameEl?.textContent || "").trim(), rarity = (rarityEl?.textContent || "").trim(), price = Number(priceEl?.getAttribute("data-gacha-market-price"));
     if (!name || !Number.isFinite(price)) return null;
-    let id = String(listingIdEl?.value ?? listingIdEl?.getAttribute?.("value") ?? "").trim(), meta = metaEl?.textContent || "", qtyMatch = meta ? RE_META_QTY.exec(meta) : null, maxQty = qtyInputEl ? Number(qtyInputEl.getAttribute("max")) : NaN, qtyRaw = qtyMatch ? Number(qtyMatch[1]) : maxQty > 0 ? maxQty : 1;
+    let id2 = String(listingIdEl?.value ?? listingIdEl?.getAttribute?.("value") ?? "").trim(), meta = metaEl?.textContent || "", qtyMatch = meta ? RE_META_QTY.exec(meta) : null, maxQty = qtyInputEl ? Number(qtyInputEl.getAttribute("max")) : NaN, qtyRaw = qtyMatch ? Number(qtyMatch[1]) : maxQty > 0 ? maxQty : 1;
     return {
-      id: id || `${name}@${rarity}@${price}@${outIndex}`,
+      id: id2 || `${name}@${rarity}@${price}@${outIndex}`,
       name,
       rarity,
       price,
@@ -15443,16 +15838,16 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     if (!root) return !1;
     let stack = [root];
     for (; stack.length; ) {
-      let node = stack.pop();
-      if (!node) continue;
-      let nt = node.nodeType;
+      let node2 = stack.pop();
+      if (!node2) continue;
+      let nt = node2.nodeType;
       if (nt === 3) {
-        let val = node.nodeValue;
+        let val = node2.nodeValue;
         if (val && RE_CHALLENGE2.test(val)) return !0;
         continue;
       }
-      if (!(nt === 1 && SKIP_DOM_TAGS.has(node.tagName)))
-        for (let child = node.firstChild; child; child = child.nextSibling)
+      if (!(nt === 1 && SKIP_DOM_TAGS.has(node2.tagName)))
+        for (let child = node2.firstChild; child; child = child.nextSibling)
           stack.push(child);
     }
     return !1;
@@ -15668,6 +16063,166 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     return titles;
   }
 
+  // extra/src/quotes/server-source.js
+  var SERVER_MARKET_URL = "https://linuxsb-wiki.ccwu.cc/api/v1/market/snapshot", SERVER_POLL_MS = 3e5, SERVER_STALE_MS = 10 * 6e4, SERVER_CACHE_KEY = "quotes-server-snapshot:v1", MAX_ROWS = 2e4, MAX_BODY = 8 * 1024 * 1024, UINT32_MAX = 4294967295, trustedSnapshots = /* @__PURE__ */ new WeakSet(), trustedCaches = /* @__PURE__ */ new WeakSet(), RARITIES = /* @__PURE__ */ new Set(["N", "R", "SR", "SSR", "UR"]), int2 = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max, validText = (v, max) => typeof v == "string" && v === v.trim() && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v), invalid = () => new Error("服务器行情快照无效或不完整"), marketSource = (cfg) => cfg?.marketSource === "server" ? "server" : "local", serverStale = (fetchedAt, at = Date.now()) => !Number.isFinite(fetchedAt) || at - fetchedAt > SERVER_STALE_MS;
+  function validateServerSnapshot(payload, at = Date.now()) {
+    if (payload && trustedSnapshots.has(payload) && int2(payload.fetchedAt, 1, at + 3e5)) return payload;
+    let p = payload, c = p?.coverage, list = p?.listings;
+    if (!p || p.schemaVersion !== 1 || p.priceBasis !== "asking_price" || !validText(p.snapshotId, 100) || !int2(p.fetchedAt, 1, at + 3e5) || !c || c.complete !== !0 || !int2(c.expectedPages, 1, MAX_ROWS) || c.expectedPages !== c.fetchedPages || c.failedPages !== 0 || c.challengePages !== 0 || !Array.isArray(list) || list.length > MAX_ROWS || c.observedListings !== list.length || c.declaredTotal !== list.length) throw invalid();
+    let ids = /* @__PURE__ */ new Set(), listings = [], totalQty = 0;
+    for (let row of list) {
+      if (!row || typeof row.id != "string" || !/^\d{1,32}$/.test(row.id) || ids.has(row.id) || !validText(row.name, 120) || !RARITIES.has(row.rarity) || !Number.isFinite(row.price) || row.price <= 0 || row.price > Number.MAX_SAFE_INTEGER || !int2(row.qty, 1, UINT32_MAX) || row.serial !== void 0 && (row.rarity !== "UR" || !validText(row.serial, 64)) || (totalQty += row.qty, totalQty > UINT32_MAX)) throw invalid();
+      ids.add(row.id), listings.push(Object.freeze({ id: row.id, name: row.name, rarity: row.rarity, price: row.price, qty: row.qty, ...row.serial === void 0 ? {} : { serial: row.serial } }));
+    }
+    let snapshot2 = Object.freeze({
+      schemaVersion: 1,
+      snapshotId: p.snapshotId,
+      fetchedAt: p.fetchedAt,
+      priceBasis: p.priceBasis,
+      coverage: Object.freeze({ expectedPages: c.expectedPages, fetchedPages: c.fetchedPages, failedPages: 0, challengePages: 0, declaredTotal: list.length, observedListings: list.length, complete: !0 }),
+      listings: Object.freeze(listings)
+    });
+    return trustedSnapshots.add(snapshot2), snapshot2;
+  }
+  function validEtag(etag) {
+    return typeof etag == "string" && /^(?:W\/)?"[\x21\x23-\x7e]{0,256}"$/.test(etag) ? etag : null;
+  }
+  function makeCache(snapshot2, etag) {
+    let cache = Object.freeze({ snapshot: snapshot2, etag: validEtag(etag) });
+    return trustedCaches.add(cache), cache;
+  }
+  function sameServerSnapshot(a, b) {
+    if (a === b) return !0;
+    if (!a || !b || a.snapshotId !== b.snapshotId || a.fetchedAt !== b.fetchedAt || a.coverage.expectedPages !== b.coverage.expectedPages || a.listings.length !== b.listings.length) return !1;
+    let l = a.listings, r = b.listings;
+    for (let i = 0; i < l.length; i++) {
+      let x = l[i], y = r[i];
+      if (x.id !== y.id || x.name !== y.name || x.rarity !== y.rarity || x.price !== y.price || x.qty !== y.qty || x.serial !== y.serial) return !1;
+    }
+    return !0;
+  }
+  function parseRetryAfter(value, at = Date.now()) {
+    if (typeof value != "string") return 0;
+    let ms = /^\d+$/.test(value.trim()) ? Number(value) * 1e3 : Date.parse(value) - at;
+    return Number.isFinite(ms) ? Math.max(0, ms) : 0;
+  }
+  async function boundedJson(res, signal) {
+    if (Number(res.headers?.get("Content-Length") || 0) > MAX_BODY) throw invalid();
+    let reader = res.body?.getReader?.();
+    if (!reader) {
+      let text2 = await res.text();
+      if (text2.length > MAX_BODY) throw invalid();
+      return JSON.parse(text2);
+    }
+    let decoder = new TextDecoder(), chunks = [], size = 0;
+    try {
+      for (; ; ) {
+        throwIfAborted2(signal);
+        let { done, value } = await reader.read();
+        if (done) break;
+        if (size += value.byteLength, size > MAX_BODY) throw invalid();
+        chunks.push(decoder.decode(value, { stream: !0 }));
+      }
+      return chunks.push(decoder.decode()), JSON.parse(chunks.join(""));
+    } finally {
+      try {
+        await reader.cancel();
+      } catch {
+      }
+    }
+  }
+  async function requestServerSnapshot({ cached = null, signal = null, now = () => Date.now(), fetcher = globalThis.fetch?.bind(globalThis), timeoutMs = 12e3 } = {}) {
+    if (throwIfAborted2(signal), typeof fetcher != "function") throw new Error("服务器行情网络不可用");
+    let ctrl = new AbortController(), relay = () => ctrl.abort();
+    signal?.addEventListener("abort", relay, { once: !0 });
+    let timedOut = !1, timeoutAbort = new Promise((_, reject) => ctrl.signal.addEventListener("abort", () => reject(createAbortError()), { once: !0 })), timer = setTimeout(() => {
+      timedOut = !0, ctrl.abort();
+    }, timeoutMs);
+    cached = validateServerCache(cached, now());
+    let headers = { Accept: "application/json" }, etag = cached?.etag;
+    etag && (headers["If-None-Match"] = etag);
+    try {
+      let res = await Promise.race([timeoutAbort, fetcher(SERVER_MARKET_URL, { method: "GET", mode: "cors", credentials: "omit", referrerPolicy: "no-referrer", referrer: "", redirect: "error", cache: "no-store", headers, signal: ctrl.signal })]);
+      if (throwIfAborted2(ctrl.signal), res.url && res.url !== SERVER_MARKET_URL) throw invalid();
+      if (res.status === 304 && cached?.snapshot && etag) return { unchanged: !0, cache: cached };
+      if (res.status !== 200) {
+        let err = new Error(res.status === 503 ? "服务器行情尚未就绪 (503)" : `服务器行情 HTTP ${res.status}`);
+        throw err.retryAfterMs = res.status === 429 ? parseRetryAfter(res.headers?.get("Retry-After"), now()) : 0, err;
+      }
+      if (!/^application\/json\b/i.test(res.headers?.get("Content-Type") || "")) throw invalid();
+      let snapshot2 = validateServerSnapshot(await Promise.race([timeoutAbort, boundedJson(res, ctrl.signal)]), now());
+      throwIfAborted2(ctrl.signal);
+      let previous = cached?.snapshot;
+      if (previous && (snapshot2.fetchedAt < previous.fetchedAt || snapshot2.fetchedAt === previous.fetchedAt && snapshot2.snapshotId !== previous.snapshotId) || previous && snapshot2.snapshotId === previous.snapshotId && snapshot2.fetchedAt !== previous.fetchedAt) throw invalid();
+      let nextEtag = validEtag(res.headers?.get("ETag"));
+      if (previous && snapshot2.snapshotId === previous.snapshotId) {
+        if (!sameServerSnapshot(previous, snapshot2)) throw invalid();
+        return { unchanged: !0, cache: nextEtag === cached.etag ? cached : makeCache(previous, nextEtag) };
+      }
+      return { unchanged: !1, cache: makeCache(snapshot2, nextEtag) };
+    } catch (error) {
+      throw signal?.aborted ? createAbortError() : timedOut ? new Error("服务器行情读取超时") : error;
+    } finally {
+      clearTimeout(timer), signal?.removeEventListener("abort", relay);
+    }
+  }
+  function validateServerCache(cache, at = Date.now()) {
+    if (!cache?.snapshot) return null;
+    if (trustedCaches.has(cache) && int2(cache.snapshot.fetchedAt, 1, at + 3e5)) return cache;
+    try {
+      return makeCache(validateServerSnapshot(cache.snapshot, at), cache.etag);
+    } catch {
+      return null;
+    }
+  }
+  function serverHistoryQuery(title2, rarity, rangeDays = 7, barMin = 5, selectedInterval = null) {
+    if (!validText(title2, 120) || !RARITIES.has(rarity)) return null;
+    let interval = ["5m", "15m", "1h", "4h", "1d"].includes(selectedInterval) ? selectedInterval : rangeDays === 0 ? barMin <= 5 ? "5m" : barMin <= 30 ? "15m" : "1h" : rangeDays <= 7 ? "4h" : "1d", intervalMs = { "5m": 3e5, "15m": 9e5, "1h": 36e5, "4h": 144e5, "1d": 864e5 }[interval], limit = Math.min(500, Math.ceil((rangeDays || 1) * 864e5 / intervalMs));
+    return { title: title2, rarity, interval, intervalMs, limit };
+  }
+  async function requestServerHistory(query, { signal, fetcher = globalThis.fetch?.bind(globalThis), now = () => Date.now() } = {}) {
+    if (throwIfAborted2(signal), !query || typeof fetcher != "function") throw invalid();
+    let url = new URL("https://linuxsb-wiki.ccwu.cc/api/v1/market/history"), { title: title2, rarity, interval, intervalMs, limit } = query;
+    if (!validText(title2, 120) || !RARITIES.has(rarity) || { "5m": 3e5, "15m": 9e5, "1h": 36e5, "4h": 144e5, "1d": 864e5 }[interval] !== intervalMs || !int2(limit, 1, 500)) throw invalid();
+    url.search = new URLSearchParams({ title: title2, rarity, interval, limit: String(limit) }).toString();
+    let ctrl = new AbortController(), relay = () => ctrl.abort();
+    signal?.addEventListener("abort", relay, { once: !0 });
+    let aborted = new Promise((_, reject) => ctrl.signal.addEventListener("abort", () => reject(createAbortError()), { once: !0 })), timer = setTimeout(relay, 12e3);
+    try {
+      let res = await Promise.race([aborted, fetcher(url.href, { method: "GET", mode: "cors", credentials: "omit", referrerPolicy: "no-referrer", referrer: "", redirect: "error", cache: "no-store", headers: { Accept: "application/json" }, signal: ctrl.signal })]);
+      if (res.url && res.url !== url.href) throw invalid();
+      if (res.status === 404) return null;
+      if (res.status !== 200) {
+        let err = new Error("History HTTP " + res.status);
+        throw err.retryAfterMs = res.status === 429 ? parseRetryAfter(res.headers?.get("Retry-After"), now()) : 0, err;
+      }
+      if (!/^application\/json\b/i.test(res.headers?.get("Content-Type") || "")) throw invalid();
+      let p = await Promise.race([aborted, boundedJson(res, ctrl.signal)]);
+      if (throwIfAborted2(ctrl.signal), p?.schemaVersion !== 1 || p.title !== title2 || p.rarity !== rarity || p.interval !== interval || p.intervalMs !== intervalMs || p.priceBasis !== "asking_floor_price" || !int2(p.fetchedAt, 1, now() + 3e5) || !Array.isArray(p.candles) || p.candles.length > limit) throw invalid();
+      let prev = -1;
+      return { candles: p.candles.map((b) => {
+        if (!b || !int2(b.ts, 0, p.fetchedAt) || b.ts <= prev || b.ts % intervalMs !== 0 || ![b.open, b.high, b.low, b.close].every((v) => Number.isFinite(v) && v > 0 && v <= Number.MAX_SAFE_INTEGER) || b.low > Math.min(b.open, b.close) || b.high < Math.max(b.open, b.close) || (prev = b.ts, b.totalQty !== void 0 && !int2(b.totalQty, 0, UINT32_MAX))) throw invalid();
+        return { ts: b.ts, open: b.open, high: b.high, low: b.low, close: b.close, totalQty: b.totalQty ?? null };
+      }).filter((b) => b.ts >= p.fetchedAt - intervalMs * limit), intervalMs, fetchedAt: p.fetchedAt };
+    } finally {
+      clearTimeout(timer), signal?.removeEventListener("abort", relay);
+    }
+  }
+  function historyLineSeries(entries) {
+    let valid = entries.filter((e) => e.data?.candles.length);
+    if (!valid.length) return [];
+    let step = valid[0].data.intervalMs, end = Math.max(...valid.map((e) => e.data.candles.at(-1).ts)), start = Math.max(end - step * 499, Math.min(...valid.map((e) => e.data.candles[0].ts))), ts = Float64Array.from({ length: Math.round((end - start) / step) + 1 }, (_, i) => start + i * step);
+    return valid.map((e) => {
+      let values = new Float64Array(ts.length);
+      values.fill(NaN);
+      for (let b of e.data.candles) {
+        let i = (b.ts - start) / step;
+        i >= 0 && i < values.length && (values[i] = b.close);
+      }
+      return { ...e.series, ts, values, length: values.length };
+    });
+  }
+
   // extra/src/quotes/collector.js
   var {
     FORCE_DEBOUNCE_MS,
@@ -15689,7 +16244,11 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   function createMarketCollector({
     runtime = null,
     store,
+    getStore = () => store,
+    server = null,
+    onSourceChange = null,
     onIngest = null,
+    onMarketAccepted = null,
     onError = null,
     now = () => Date.now(),
     tabId = Math.random().toString(36).slice(2, 10),
@@ -15697,7 +16256,27 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     enableElection = !0,
     enableAutoStart = !1
   } = {}) {
-    let api = runtime?.api || null, storage = runtime?.storage || null, scheduler = runtime?.scheduler || null, win = runtime?.win || (typeof globalThis.window < "u" ? globalThis.window : null), doc = runtime?.doc || (typeof globalThis.document < "u" ? globalThis.document : null), inflight = null, lastErr = null, lastAt = null, toasted = !1, armedMs = null, pollTimer = null, forceTimer = null, beatTimer = null, watchActive = !1, election = null, started = !1, disposed = !1, cleanups = [];
+    let api = runtime?.api || null, storage = runtime?.storage || null, scheduler = runtime?.scheduler || null, win = runtime?.win || (typeof globalThis.window < "u" ? globalThis.window : null), doc = runtime?.doc || (typeof globalThis.document < "u" ? globalThis.document : null), inflight = null, lastErr = null, lastAt = null, toasted = !1, armedMs = null, pollTimer = null, forceTimer = null, beatTimer = null, watchActive = !1, election = null, started = !1, disposed = !1, cleanups = [], source = marketSource(readCfg()), jobController = null, remoteNextAt = 0, remoteFailures = 0, offRemoteCache = null;
+    function syncRemoteListener() {
+      if (!started || disposed || source !== "server") {
+        offRemoteCache?.(), offRemoteCache = null;
+        return;
+      }
+      if (!(offRemoteCache || !api?.tabs?.on))
+        try {
+          offRemoteCache = api.tabs.on("server-market-cache", onRemoteCache) || null;
+        } catch {
+        }
+    }
+    function onRemoteCache(payload) {
+      if (syncSource(), source !== "server" || disposed || (lastErr = payload?.ok === !1 ? server?.getError?.() || "服务器行情本轮采集失败" : null, server?.adoptShared?.(!0))) return;
+      let active = getStore("server");
+      payload?.ok === !1 ? runtime?.emit?.(EVENTS.QUOTES_ERROR, { error: lastErr, at: now() }) : runtime?.emit?.(EVENTS.QUOTES_UPDATED, { market: active.marketData, fetchedAt: active.marketData?.fetchedAt || null, appended: !1, source: "server" });
+    }
+    function syncSource() {
+      let next = marketSource(readCfg());
+      return next === source ? !1 : (source = next, jobController?.abort(), inflight = null, lastAt = null, lastErr = null, toasted = !1, clearForceTimer(), source === "server" && server?.adoptShared?.(!1), syncRemoteListener(), onSourceChange?.(source), !0);
+    }
     function readCfg() {
       return typeof getConfig == "function" ? getConfig() || {} : typeof runtime?.config == "function" ? runtime.config() || {} : { intervalSec: 30, keepDays: 90, concurrency: 4 };
     }
@@ -15716,6 +16295,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       return Math.max(250, (Number.isFinite(n) && n > 0 ? n : 30) * 1e3);
     }
     function pollMs() {
+      if (marketSource(readCfg()) === "server") return Math.max(SERVER_POLL_MS, remoteNextAt - now());
       let ms = configMs();
       return watching() ? Math.min(WATCH_MS, ms) : ms;
     }
@@ -15732,7 +16312,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       return election ? election.isLeader : !0;
     }
     function scheduleNext() {
-      disposed || (clearPollTimer(), armedMs = pollMs(), pollTimer = setTimeout(() => {
+      disposed || (clearPollTimer(), armedMs = Math.min(2147483647, pollMs()), pollTimer = setTimeout(() => {
         pollTimer = null, disposed || cycle(!1);
       }, armedMs), pollTimer?.unref?.());
     }
@@ -15740,7 +16320,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       disposed || isLeader() && pollMs() !== armedMs && (started || pollTimer !== null) && scheduleNext();
     }
     function scheduleForceSnap() {
-      disposed || (clearForceTimer(), forceTimer = setTimeout(() => {
+      disposed || marketSource(readCfg()) === "server" || (clearForceTimer(), forceTimer = setTimeout(() => {
         forceTimer = null, disposed || cycle(!0);
       }, FORCE_DEBOUNCE_MS), forceTimer?.unref?.());
     }
@@ -15798,13 +16378,47 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     async function cycle(force = !1, { signal = null } = {}) {
       if (disposed) return null;
+      syncSource();
+      let mode = source;
       if (inflight) return inflight;
-      if (election && election.role === "follower" && !force) return null;
-      let scope = scheduler ? scheduler.createScope(signal) : null, effSignal = scope ? scope.signal : signal, job = (async () => {
+      if (election && (mode === "server" ? !election.isLeader : election.role === "follower" && !force)) {
+        mode === "server" && server?.adoptShared?.(!0);
+        let current = getStore(mode);
+        return mode === "server" && current.marketData ? { n: current.orderBook.count, market: current.marketData, orderBook: current.orderBook } : null;
+      }
+      let controller = new AbortController();
+      jobController = controller;
+      let relayAbort = () => controller.abort();
+      signal?.addEventListener("abort", relayAbort, { once: !0 }), signal?.aborted && controller.abort();
+      let scope = scheduler ? scheduler.createScope(controller.signal) : null, effSignal = scope ? scope.signal : controller.signal, stillCurrent = () => !disposed && !effSignal.aborted && marketSource(readCfg()) === mode && jobController === controller && (mode !== "server" || !election || election.isLeader), activeStore = getStore(mode), job = (async () => {
+        await Promise.resolve();
         let coverage = { expectedPages: 1, fetchedPages: 0, failedPages: 0, challengePages: 0 };
         try {
           throwIfAborted2(effSignal);
-          let cfg = readCfg(), concurrency = Math.max(1, Math.min(8, Number(cfg.concurrency) || 4)), first = await fetchAndParsePage(`${SITE_URLS.GACHA_MARKET}?p=1`, coverage, effSignal), pages = Math.min(MAX_PAGES2, Math.max(1, first.pageCount || 1));
+          let cfg = readCfg();
+          if (mode === "server") {
+            if (!server) throw new Error("服务器行情未配置");
+            if (server.adoptShared?.(!1), remoteNextAt = Math.max(remoteNextAt, server.getNextAt?.() || 0), now() < remoteNextAt) {
+              let active2 = getStore(mode), cached = active2.marketData;
+              return cached ? { n: active2.orderBook.count, market: cached, orderBook: active2.orderBook } : null;
+            }
+            remoteNextAt = now() + SERVER_POLL_MS, server.reserve?.(remoteNextAt);
+            let result = await requestServerSnapshot({ cached: server.cache(), signal: effSignal, now, fetcher: server.fetcher });
+            if (!stillCurrent()) return null;
+            server.adoptShared?.(!1), remoteFailures = 0, remoteNextAt = now() + SERVER_POLL_MS, server.setState?.({ nextAt: remoteNextAt, lastError: null, failedAt: null });
+            let ingested2 = server.accept(result.cache, !0), active = getStore(mode), ts2 = ingested2?.market?.fetchedAt ?? active.marketData?.fetchedAt;
+            if (lastErr = null, lastAt = ts2, toasted = !1, ingested2 && isLeader())
+              try {
+                onMarketAccepted?.(ingested2.market, mode);
+              } catch {
+              }
+            try {
+              api?.tabs?.post?.("server-market-cache", { snapshotId: result.cache.snapshot.snapshotId, ok: !0 });
+            } catch {
+            }
+            return runtime?.emit?.(EVENTS.QUOTES_UPDATED, { fetchedAt: ts2, appended: ingested2?.appended === !0, listingCount: active.orderBook.count, market: active.marketData, source: "server" }), { n: active.orderBook.count, market: active.marketData, orderBook: active.orderBook };
+          }
+          let concurrency = Math.max(1, Math.min(8, Number(cfg.concurrency) || 4)), first = await fetchAndParsePage(`${SITE_URLS.GACHA_MARKET}?p=1`, coverage, effSignal), pages = Math.min(MAX_PAGES2, Math.max(1, first.pageCount || 1));
           coverage.expectedPages = pages;
           let lists = [first.listings];
           if (pages > 1) {
@@ -15821,8 +16435,14 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           isMarketPage(win) && doc && lists.push(parseCards(doc));
           let listings = mergeListings(lists);
           if (!listings.length) throw new Error("市场页面格式无法识别");
-          let ts = now(), keepDays = Number(cfg.keepDays) > 0 ? Number(cfg.keepDays) : 90, ingested = store.ingestListings(listings, ts, coverage, { keepDays });
-          if (lastErr = null, lastAt = ts, toasted = !1, typeof onIngest == "function")
+          if (!stillCurrent()) return null;
+          let ts = now(), keepDays = Number(cfg.keepDays) > 0 ? Number(cfg.keepDays) : 90, ingested = activeStore.ingestListings(listings, ts, coverage, { keepDays });
+          if (lastErr = null, lastAt = ts, toasted = !1, isLeader())
+            try {
+              onMarketAccepted?.(ingested.market, mode);
+            } catch {
+            }
+          if (typeof onIngest == "function")
             try {
               onIngest(ingested);
             } catch {
@@ -15834,7 +16454,14 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
             market: ingested.market
           }), { n: listings.length, market: ingested.market, orderBook: ingested.orderBook };
         } catch (e) {
-          if (isAbortError(e) || disposed) return null;
+          if (isAbortError(e) || !stillCurrent()) return null;
+          if (mode === "server") {
+            remoteFailures += 1, remoteNextAt = now() + Math.max(Number(e?.retryAfterMs) || 0, Math.min(15 * 6e4, SERVER_POLL_MS * 2 ** Math.min(remoteFailures - 1, 5))), server?.setState?.({ nextAt: remoteNextAt, lastError: String(e?.message || "服务器行情读取失败").slice(0, 200), failedAt: now() });
+            try {
+              api?.tabs?.post?.("server-market-cache", { ok: !1 });
+            } catch {
+            }
+          }
           lastErr = String(e && e.message || e);
           try {
             api?.log?.("采集失败", lastErr);
@@ -15855,7 +16482,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           runtime?.emit?.(EVENTS.QUOTES_ERROR, { error: lastErr, at: now() });
           return;
         } finally {
-          scope?.release?.(), inflight = null, !disposed && started && isLeader() && scheduleNext();
+          scope?.release?.(), signal?.removeEventListener("abort", relayAbort), jobController === controller && (jobController = null, inflight = null, !disposed && started && isLeader() && scheduleNext());
         }
       })();
       return inflight = job, job;
@@ -15871,10 +16498,14 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     };
     function start() {
       if (!(disposed || started)) {
-        if (started = !0, doc && typeof doc.addEventListener == "function" && (doc.addEventListener("visibilitychange", onVisChange), cleanups.push(() => doc.removeEventListener("visibilitychange", onVisChange))), api?.tabs?.on)
+        if (started = !0, syncRemoteListener(), doc && typeof doc.addEventListener == "function" && (doc.addEventListener("visibilitychange", onVisChange), cleanups.push(() => doc.removeEventListener("visibilitychange", onVisChange))), api?.tabs?.on)
           try {
             let off = api.tabs.on("watch", () => maybeReschedule());
             typeof off == "function" && cleanups.push(off);
+            let offSource = api.tabs.on("market-source", () => {
+              syncSource() && isLeader() && cycle(!1);
+            });
+            typeof offSource == "function" && cleanups.push(offSource);
           } catch {
           }
         if (api?.on) {
@@ -15887,7 +16518,13 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           }
           try {
             let offCfg = api.on(`config:changed:${runtime?.pluginId || "points-title-workbench-extra"}`, () => {
-              isLeader() && scheduleNext();
+              if (syncSource()) {
+                try {
+                  api?.tabs?.post?.("market-source", { source });
+                } catch {
+                }
+                isLeader() && cycle(!1);
+              } else isLeader() && scheduleNext();
             });
             typeof offCfg == "function" && cleanups.push(offCfg);
           } catch {
@@ -15897,13 +16534,15 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           onPromote: () => {
             disposed || cycle(!1);
           },
-          onDemote: () => clearPollTimer(),
+          onDemote: () => {
+            clearPollTimer(), source === "server" && jobController?.abort();
+          },
           jitter: 800
         }) : enableAutoStart && scheduleNext(), isMarketPage(win) && scheduleForceSnap();
       }
     }
     function stop() {
-      started = !1, clearPollTimer(), clearForceTimer(), stopBeatTimer();
+      started = !1, syncRemoteListener(), jobController?.abort(), clearPollTimer(), clearForceTimer(), stopBeatTimer();
       for (let i = 0; i < cleanups.length; i++)
         try {
           cleanups[i]();
@@ -15924,6 +16563,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     return {
       start,
       stop,
+      syncSource,
+      source: () => marketSource(readCfg()),
       dispose,
       cycle,
       refreshMarket,
@@ -15941,12 +16582,50 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       armed: () => pollTimer !== null,
       isLeader,
       electionState: () => election?.state?.() || null,
-      lastErr: () => lastErr,
+      lastErr: () => marketSource(readCfg()) === "server" && server?.getError ? server.getError() : lastErr,
       lastAt: () => lastAt,
       resetError: () => {
         lastErr = null, toasted = !1;
       }
     };
+  }
+
+  // extra/src/quotes/watches.js
+  var WATCH_KEY = "quotes-watchlist:v1", WATCH_STATE_KEY = "quotes-watch-alert-state:v1", validPrice = (v) => typeof v == "number" && Number.isFinite(v) && v > 0 && v <= Number.MAX_SAFE_INTEGER, validKey = (k) => typeof k == "string" && k.length <= 160 && k.lastIndexOf("@") > 0 && !/[\x00-\x1f]/.test(k);
+  function normalizeWatches(raw) {
+    if (!Array.isArray(raw)) return [];
+    let seen = /* @__PURE__ */ new Set(), result = [];
+    for (let r of raw) {
+      if (!validKey(r?.key) || seen.has(r.key)) continue;
+      seen.add(r.key);
+      let below = validPrice(r.below) ? r.below : null, above = validPrice(r.above) ? r.above : null;
+      if (result.push({ key: r.key, below, above: below != null && above != null && above <= below ? null : above, enabled: r.enabled === !0 }), result.length >= 100) break;
+    }
+    return result;
+  }
+  function evaluateWatchAlerts(watches, previous, market, mode, now = Date.now()) {
+    if (!market?.coverage?.complete || !Number.isFinite(market.fetchedAt) || market.fetchedAt > now + 3e5 || now - market.fetchedAt > 6e5) return null;
+    let at = market.fetchedAt;
+    if (previous?.at >= at) return null;
+    let prior = new Map(Array.isArray(previous?.rules) ? previous.rules.map((r) => [r.key, r]) : []), rules = [], hits = [];
+    for (let r of normalizeWatches(watches)) {
+      if (!r.enabled || r.below == null && r.above == null) continue;
+      let old = prior.get(r.key), same = old?.below === r.below && old?.above === r.above, price = market.titles?.[r.key]?.lo;
+      if (!validPrice(price)) {
+        same && rules.push(old);
+        continue;
+      }
+      let low = r.below != null && price <= r.below, high = r.above != null && price >= r.above;
+      low && (!same || !old.low) && hits.push({ key: r.key, direction: "below", price, threshold: r.below, mode, at }), high && (!same || !old.high) && hits.push({ key: r.key, direction: "above", price, threshold: r.above, mode, at }), rules.push({ key: r.key, below: r.below, above: r.above, low, high });
+    }
+    return { at, rules, hits };
+  }
+  function describeListingDistribution(market, key, maxLevels = 8) {
+    let grouped = /* @__PURE__ */ new Map();
+    for (let row of market?.listings || [])
+      row.key !== key || !validPrice(row.price) || !Number.isFinite(row.qty) || row.qty <= 0 || grouped.set(row.price, (grouped.get(row.price) || 0) + row.qty);
+    let levels = [...grouped].sort((a, b) => a[0] - b[0]);
+    return { total: levels.reduce((n, r) => n + r[1], 0), levelCount: levels.length, levels: levels.slice(0, maxLevels) };
   }
 
   // extra/src/quotes/timeseries.js
@@ -15967,9 +16646,9 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       let entry = out[key];
       entry || (entry = { sold: 0, fills: 0 }, out[key] = entry), entry.sold += sold, entry.fills += fills;
     };
-    for (let id in prev) {
-      if (!Object.prototype.hasOwnProperty.call(prev, id)) continue;
-      let row = prev[id], now = curr[id];
+    for (let id2 in prev) {
+      if (!Object.prototype.hasOwnProperty.call(prev, id2)) continue;
+      let row = prev[id2], now = curr[id2];
       if (!now) {
         let q = Number(row.qty);
         add(row.key, q > 0 ? q : 0, 1);
@@ -16059,13 +16738,13 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       let pk = keys[pId], pr = tieRank[pId], i = lo, j = hi;
       for (; i <= j; ) {
         for (; ; ) {
-          let id = ids[i], k = keys[id];
-          if (k < pk || k === pk && tieRank[id] < pr) i++;
+          let id2 = ids[i], k = keys[id2];
+          if (k < pk || k === pk && tieRank[id2] < pr) i++;
           else break;
         }
         for (; ; ) {
-          let id = ids[j], k = keys[id];
-          if (k > pk || k === pk && tieRank[id] > pr) j--;
+          let id2 = ids[j], k = keys[id2];
+          if (k > pk || k === pk && tieRank[id2] > pr) j--;
           else break;
         }
         if (i <= j) {
@@ -16076,19 +16755,19 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       j - lo < hi - i ? (lo < j && sortIdsByKey(ids, keys, tieRank, lo, j), lo = i) : (i < hi && sortIdsByKey(ids, keys, tieRank, i, hi), hi = j);
     }
     for (let i = lo + 1; i <= hi; i++) {
-      let id = ids[i], k = keys[id], r = tieRank[id], j = i - 1;
+      let id2 = ids[i], k = keys[id2], r = tieRank[id2], j = i - 1;
       for (; j >= lo; ) {
         let jd = ids[j], jk = keys[jd];
         if (jk > k || jk === k && tieRank[jd] > r)
           ids[j + 1] = jd, j--;
         else break;
       }
-      ids[j + 1] = id;
+      ids[j + 1] = id2;
     }
   }
   var QuoteTimeSeries = class {
-    constructor({ interner = null, seriesBuffer = null, maxSnaps = 0 } = {}) {
-      this.interner = interner || createTitleInterner(128), this.seriesBuffer = seriesBuffer || createQuoteSeriesBuffer(128, 1024), this.maxSnaps = Math.max(0, maxSnaps | 0), this.titleSeries = [], this._candleBuilders = /* @__PURE__ */ new Map();
+    constructor({ interner = null, seriesBuffer = null, maxSnaps = 0, maxRows = 0, compactHistory = !1, candleCacheLimit = 0 } = {}) {
+      this.interner = interner || createTitleInterner(128), this.seriesBuffer = seriesBuffer || createQuoteSeriesBuffer(128, 1024), this.maxSnaps = Math.max(0, maxSnaps | 0), this.maxRows = Math.max(0, maxRows | 0), this.compactHistory = !!compactHistory, this.candleCacheLimit = Math.max(0, candleCacheLimit | 0), this.titleSeries = [], this._candleBuilders = /* @__PURE__ */ new Map();
       let sCap = this.seriesBuffer.snapCap;
       this.anchorHi = new Float64Array(sCap), this.anchorMidHi = new Float64Array(sCap), this.anchorMidLo = new Float64Array(sCap), this.anchorLo = new Float64Array(sCap), this.anchorHi.fill(NaN), this.anchorMidHi.fill(NaN), this.anchorMidLo.fill(NaN), this.anchorLo.fill(NaN), this.latestAnchors = [], this._titleCap = Math.max(128, this.interner.size || 128), this.latestLo = new Float64Array(this._titleCap).fill(NaN), this.latestHi = new Float64Array(this._titleCap).fill(NaN), this.latestMid = new Float64Array(this._titleCap).fill(NaN), this.latestVwap = new Float64Array(this._titleCap).fill(NaN), this.latestSupply = new Uint32Array(this._titleCap), this.latestListed = new Uint8Array(this._titleCap), this.prevMid = new Float64Array(this._titleCap).fill(NaN), this.latestChangePct = new Float64Array(this._titleCap).fill(NaN), this.latestSpread = new Float64Array(this._titleCap).fill(NaN), this.latestSpreadPct = new Float64Array(this._titleCap).fill(NaN), this.titleSeen = new Uint8Array(this._titleCap), this._rankSize = -1, this.keyRank = new Int32Array(this._titleCap), this.nameRank = new Int32Array(this._titleCap), this._lowerNames = [], this.orderBook = createOrderBookBuffer(64, this._titleCap), this.marketData = null, this.prevBook = null, this._lastSigLo = 0, this._lastSigHi = 0, this._lastSigCount = -1, this._lastAnchorSig = 0, this._boardIdsScratch = new Int32Array(this._titleCap), this._boardSortKeyScratch = new Float64Array(this._titleCap), this.seriesBuffer.snapCount > 0 && this._rebuildDerivedFromBuffer();
     }
@@ -16131,7 +16810,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     _appendTitleRow(tid, ts, lo, hi, mid, qty, sold, fills) {
       let tb = this.titleSeries[tid];
-      tb || (tb = createTitleSeriesBuffer(32), this.titleSeries[tid] = tb);
+      tb || (tb = this.compactHistory ? createTitleSeriesBuffer(1, 1) : createTitleSeriesBuffer(32), this.titleSeries[tid] = tb);
       let idx = tb.length;
       ensureTitleSeriesCapacity(tb, idx + 1), tb.ts[idx] = ts, tb.lo[idx] = lo, tb.hi[idx] = hi, tb.mid[idx] = mid, tb.qty[idx] = qty, tb.sold[idx] = sold, tb.fills[idx] = fills;
       let prevSold = idx > 0 ? tb.prefixSold[idx - 1] : 0, prevFills = idx > 0 ? tb.prefixFills[idx - 1] : 0;
@@ -16174,19 +16853,19 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       this._refreshLatestVectorsFromSnapshots(), this._recomputeLastSignature();
     }
     _refreshLatestVectorsFromSnapshots() {
-      let buf = this.seriesBuffer, count = buf.snapCount;
-      if (this.latestListed.fill(0), this.latestLo.fill(NaN), this.latestHi.fill(NaN), this.latestMid.fill(NaN), this.latestSupply.fill(0), this.prevMid.fill(NaN), this.latestChangePct.fill(NaN), this.latestSpread.fill(NaN), this.latestSpreadPct.fill(NaN), count === 0) {
+      let buf = this.seriesBuffer, count2 = buf.snapCount;
+      if (this.latestListed.fill(0), this.latestLo.fill(NaN), this.latestHi.fill(NaN), this.latestMid.fill(NaN), this.latestSupply.fill(0), this.prevMid.fill(NaN), this.latestChangePct.fill(NaN), this.latestSpread.fill(NaN), this.latestSpreadPct.fill(NaN), count2 === 0) {
         this.latestAnchors = [];
         return;
       }
-      if (count >= 2) {
-        let pStart = buf.snapOffsets[count - 2], pEnd = buf.snapOffsets[count - 2 + 1];
+      if (count2 >= 2) {
+        let pStart = buf.snapOffsets[count2 - 2], pEnd = buf.snapOffsets[count2 - 2 + 1];
         for (let r = pStart; r < pEnd; r++) {
           let m = buf.mid[r];
           Number.isFinite(m) && (this.prevMid[buf.titleId[r]] = m);
         }
       }
-      let lStart = buf.snapOffsets[count - 1], lEnd = buf.snapOffsets[count];
+      let lStart = buf.snapOffsets[count2 - 1], lEnd = buf.snapOffsets[count2];
       for (let r = lStart; r < lEnd; r++) {
         let m = buf.mid[r];
         if (!Number.isFinite(m)) continue;
@@ -16205,12 +16884,12 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         this._lastSigLo = 0, this._lastSigHi = 0, this._lastSigCount = -1;
         return;
       }
-      let last = buf.snapCount - 1, start = buf.snapOffsets[last], end = buf.snapOffsets[last + 1], sigLo = 0, sigHi = 0, count = 0;
+      let last = buf.snapCount - 1, start = buf.snapOffsets[last], end = buf.snapOffsets[last + 1], sigLo = 0, sigHi = 0, count2 = 0;
       for (let r = start; r < end; r++) {
         let m = buf.mid[r];
-        Number.isFinite(m) && (sigLo = sigLo + hashTitleRow(buf.titleId[r], buf.lo[r], buf.hi[r], m, buf.qty[r]) >>> 0, sigHi = (sigHi ^ hashTitleRowHi(buf.titleId[r], buf.lo[r], buf.hi[r], m, buf.qty[r])) >>> 0, count++);
+        Number.isFinite(m) && (sigLo = sigLo + hashTitleRow(buf.titleId[r], buf.lo[r], buf.hi[r], m, buf.qty[r]) >>> 0, sigHi = (sigHi ^ hashTitleRowHi(buf.titleId[r], buf.lo[r], buf.hi[r], m, buf.qty[r])) >>> 0, count2++);
       }
-      this._lastSigLo = sigLo, this._lastSigHi = sigHi, this._lastSigCount = count, this._lastAnchorSig = hashAnchors(this.latestAnchors);
+      this._lastSigLo = sigLo, this._lastSigHi = sigHi, this._lastSigCount = count2, this._lastAnchorSig = hashAnchors(this.latestAnchors);
     }
     /**
      * Load an existing `(interner, seriesBuffer)` (e.g. decoded from `storage.loadQuotesSeries()`).
@@ -16228,18 +16907,18 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
      * Prune snapshots older than `deadline` (and enforce optional `maxSnaps`) in O(log S + R_kept)
      * using native TypedArray `.copyWithin`. Returns number of removed snapshots.
      */
-    prune(deadline, maxSnaps = this.maxSnaps) {
-      let buf = this.seriesBuffer, count = buf.snapCount;
-      if (count === 0) return 0;
-      let cut2 = Number.isFinite(deadline) ? lowerBoundF64(buf.snapTs, count, deadline) : 0;
-      if (maxSnaps > 0 && count - cut2 > maxSnaps && (cut2 = count - maxSnaps), cut2 <= 0) return 0;
-      if (cut2 >= count)
-        return buf.snapCount = 0, buf.rowCount = 0, buf.snapOffsets[0] = 0, this.titleSeries.length = 0, this._candleBuilders.clear(), this._refreshLatestVectorsFromSnapshots(), this._recomputeLastSignature(), count;
-      let keepSnaps = count - cut2, rowShift = buf.snapOffsets[cut2], keepRows = buf.rowCount - rowShift;
-      buf.snapTs.copyWithin(0, cut2, count), buf.snapOverallMid.copyWithin(0, cut2, count), buf.snapRaritySum.copyWithin(0, cut2 * RARITY_COUNT, count * RARITY_COUNT), buf.snapRarityCount.copyWithin(0, cut2 * RARITY_COUNT, count * RARITY_COUNT);
+    prune(deadline, maxSnaps = this.maxSnaps, minCut = 0) {
+      let buf = this.seriesBuffer, count2 = buf.snapCount;
+      if (count2 === 0) return 0;
+      let cut2 = Math.max(Math.min(count2, minCut), Number.isFinite(deadline) ? lowerBoundF64(buf.snapTs, count2, deadline) : 0);
+      if (maxSnaps > 0 && count2 - cut2 > maxSnaps && (cut2 = count2 - maxSnaps), cut2 <= 0) return 0;
+      if (cut2 >= count2)
+        return buf.snapCount = 0, buf.rowCount = 0, buf.snapOffsets[0] = 0, this.titleSeries.length = 0, this._candleBuilders.clear(), this._refreshLatestVectorsFromSnapshots(), this._recomputeLastSignature(), count2;
+      let keepSnaps = count2 - cut2, rowShift = buf.snapOffsets[cut2], keepRows = buf.rowCount - rowShift;
+      buf.snapTs.copyWithin(0, cut2, count2), buf.snapOverallMid.copyWithin(0, cut2, count2), buf.snapRaritySum.copyWithin(0, cut2 * RARITY_COUNT, count2 * RARITY_COUNT), buf.snapRarityCount.copyWithin(0, cut2 * RARITY_COUNT, count2 * RARITY_COUNT);
       for (let i = 0; i <= keepSnaps; i++)
         buf.snapOffsets[i] = buf.snapOffsets[i + cut2] - rowShift;
-      buf.titleId.copyWithin(0, rowShift, buf.rowCount), buf.lo.copyWithin(0, rowShift, buf.rowCount), buf.hi.copyWithin(0, rowShift, buf.rowCount), buf.mid.copyWithin(0, rowShift, buf.rowCount), buf.qty.copyWithin(0, rowShift, buf.rowCount), buf.sold.copyWithin(0, rowShift, buf.rowCount), buf.fills.copyWithin(0, rowShift, buf.rowCount), buf.snapCount = keepSnaps, buf.rowCount = keepRows, this.anchorHi.copyWithin(0, cut2, count), this.anchorMidHi.copyWithin(0, cut2, count), this.anchorMidLo.copyWithin(0, cut2, count), this.anchorLo.copyWithin(0, cut2, count);
+      buf.titleId.copyWithin(0, rowShift, buf.rowCount), buf.lo.copyWithin(0, rowShift, buf.rowCount), buf.hi.copyWithin(0, rowShift, buf.rowCount), buf.mid.copyWithin(0, rowShift, buf.rowCount), buf.qty.copyWithin(0, rowShift, buf.rowCount), buf.sold.copyWithin(0, rowShift, buf.rowCount), buf.fills.copyWithin(0, rowShift, buf.rowCount), buf.snapCount = keepSnaps, buf.rowCount = keepRows, this.anchorHi.copyWithin(0, cut2, count2), this.anchorMidHi.copyWithin(0, cut2, count2), this.anchorMidLo.copyWithin(0, cut2, count2), this.anchorLo.copyWithin(0, cut2, count2);
       let minTs = buf.snapTs[0];
       for (let tid = 0; tid < this.titleSeries.length; tid++) {
         let tb = this.titleSeries[tid];
@@ -16247,14 +16926,19 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         let tCut = lowerBoundF64(tb.ts, tb.length, minTs);
         if (tCut <= 0) continue;
         if (tCut >= tb.length) {
-          tb.length = 0, this.titleSeen[tid] = 0;
+          this.compactHistory ? this.titleSeries[tid] = void 0 : tb.length = 0, this.titleSeen[tid] = 0;
           continue;
         }
         let keep = tb.length - tCut, soldBase = tb.prefixSold[tCut - 1], fillsBase = tb.prefixFills[tCut - 1];
         tb.ts.copyWithin(0, tCut, tb.length), tb.lo.copyWithin(0, tCut, tb.length), tb.hi.copyWithin(0, tCut, tb.length), tb.mid.copyWithin(0, tCut, tb.length), tb.qty.copyWithin(0, tCut, tb.length), tb.sold.copyWithin(0, tCut, tb.length), tb.fills.copyWithin(0, tCut, tb.length);
         for (let j = 0; j < keep; j++)
           tb.prefixSold[j] = tb.prefixSold[j + tCut] - soldBase, tb.prefixFills[j] = tb.prefixFills[j + tCut] - fillsBase;
-        tb.length = keep;
+        if (tb.length = keep, this.compactHistory && tb.capacity > keep * 4) {
+          let compact = createTitleSeriesBuffer(keep * 2, 1);
+          compact.length = keep;
+          for (let key of ["ts", "lo", "hi", "mid", "qty", "sold", "fills", "prefixSold", "prefixFills"]) compact[key].set(tb[key].subarray(0, keep));
+          this.titleSeries[tid] = compact;
+        }
       }
       return this._candleBuilders.clear(), cut2;
     }
@@ -16312,10 +16996,18 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           if (this._candleBuilders.size > 0)
             for (let builder of this._candleBuilders.values()) builder.dirty = !0;
         }
-        return anchors && anchors.length && (this._setAnchorSlot(last, anchors), this.latestAnchors = anchors), !1;
+        return anchors && anchors.length && (this._setAnchorSlot(last, anchors), this.latestAnchors = anchors), this.maxRows > 0 && keepDays > 0 && this.prune(now - keepDays * 864e5), !1;
+      }
+      if (this.maxRows > 0) {
+        if (rowLen > this.maxRows) throw new RangeError("Remote snapshot exceeds history row budget");
+        let cut2 = Math.max(0, this.maxSnaps > 0 ? prevCount + 1 - this.maxSnaps : 0);
+        keepDays > 0 && Number.isFinite(keepDays) && (cut2 = Math.max(cut2, lowerBoundF64(buf.snapTs, prevCount, now - keepDays * 864e5)));
+        let excess = buf.rowCount + rowLen - this.maxRows;
+        for (; cut2 < prevCount && buf.snapOffsets[cut2] < excess; ) cut2++;
+        cut2 > 0 && this.prune(-1 / 0, this.maxSnaps, cut2), prevCount = buf.snapCount;
       }
       let isOutOfOrder = prevCount > 0 && now < buf.snapTs[prevCount - 1], sIdx = prevCount;
-      ensureQuoteSnapCapacity(buf, sIdx + 1), ensureQuoteRowCapacity(buf, buf.rowCount + rowLen);
+      ensureQuoteSnapCapacity(buf, sIdx + 1, this.maxRows > 0 && this.maxSnaps > 0 ? this.maxSnaps : 1 / 0), ensureQuoteRowCapacity(buf, buf.rowCount + rowLen, this.maxRows || 1 / 0);
       let rowStart = buf.rowCount;
       buf.snapTs[sIdx] = now, buf.snapOffsets[sIdx] = rowStart;
       let rBase = sIdx * RARITY_COUNT;
@@ -16349,30 +17041,30 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       return this.maxSnaps > 0 && buf.snapCount > this.maxSnaps && this.prune(-1 / 0, this.maxSnaps), !0;
     }
     _sortSnapshotsChronologically() {
-      let buf = this.seriesBuffer, count = buf.snapCount;
-      if (count <= 1) return;
-      let order2 = new Int32Array(count);
-      for (let i = 0; i < count; i++) order2[i] = i;
+      let buf = this.seriesBuffer, count2 = buf.snapCount;
+      if (count2 <= 1) return;
+      let order2 = new Int32Array(count2);
+      for (let i = 0; i < count2; i++) order2[i] = i;
       order2.sort((a, b) => buf.snapTs[a] - buf.snapTs[b] || a - b);
       let next = createQuoteSeriesBuffer(buf.snapCap, buf.rowCap);
-      ensureQuoteSnapCapacity(next, count), ensureQuoteRowCapacity(next, buf.rowCount);
+      ensureQuoteSnapCapacity(next, count2), ensureQuoteRowCapacity(next, buf.rowCount);
       let curRow = 0;
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < count2; i++) {
         let src = order2[i], rStart = buf.snapOffsets[src], rEnd = buf.snapOffsets[src + 1], rLen = rEnd - rStart;
         next.snapTs[i] = buf.snapTs[src], next.snapOffsets[i] = curRow, next.snapOverallMid[i] = buf.snapOverallMid[src];
         for (let rc = 0; rc < RARITY_COUNT; rc++)
           next.snapRaritySum[i * RARITY_COUNT + rc] = buf.snapRaritySum[src * RARITY_COUNT + rc], next.snapRarityCount[i * RARITY_COUNT + rc] = buf.snapRarityCount[src * RARITY_COUNT + rc];
         rLen > 0 && (next.titleId.set(buf.titleId.subarray(rStart, rEnd), curRow), next.lo.set(buf.lo.subarray(rStart, rEnd), curRow), next.hi.set(buf.hi.subarray(rStart, rEnd), curRow), next.mid.set(buf.mid.subarray(rStart, rEnd), curRow), next.qty.set(buf.qty.subarray(rStart, rEnd), curRow), next.sold.set(buf.sold.subarray(rStart, rEnd), curRow), next.fills.set(buf.fills.subarray(rStart, rEnd), curRow), curRow += rLen);
       }
-      next.snapOffsets[count] = curRow, next.snapCount = count, next.rowCount = curRow, this.seriesBuffer = next, this._rebuildDerivedFromBuffer();
+      next.snapOffsets[count2] = curRow, next.snapCount = count2, next.rowCount = curRow, this.seriesBuffer = next, this._rebuildDerivedFromBuffer();
     }
     /**
      * High-speed columnar ingestion of freshly parsed market listings.
      * Updates `orderBook`, `prevBook`, `latestVwap`, `marketData`, and appends snapshot to `seriesBuffer`.
      * Returns `{ appended, market, book, flow, orderBook }`.
      */
-    ingestListings(listings, now = Date.now(), coverage = {}, { keepDays = 90 } = {}) {
-      let arr = listings || [], flow = estimateFlow(this.prevBook, arr, now), nextBook = { t: now, rows: bookFromListings(arr) };
+    ingestListings(listings, now = Date.now(), coverage = {}, { keepDays = 90, estimateTrades = !0 } = {}) {
+      let arr = listings || [], flow = estimateTrades ? estimateFlow(this.prevBook, arr, now) : {}, nextBook = estimateTrades ? { t: now, rows: bookFromListings(arr) } : null;
       this.prevBook = nextBook;
       let orderBook = buildOrderBook(arr, this.interner, now);
       this.orderBook = orderBook;
@@ -16473,7 +17165,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         return empty.periodMs = period, empty.length = 0, empty;
       }
       let tb = this.titleSeries[tid], cutoff = rangeCutoff(rangeDays, now), buf = this.seriesBuffer, hasAnyInRangeSnap = buf.snapCount > 0 && buf.snapTs[buf.snapCount - 1] >= cutoff, cacheKey = `${tid}:${period}`, builder = this._candleBuilders.get(cacheKey);
-      return builder || (builder = new IncrementalCandleBuilder(period, Math.min(256, Math.max(32, tb.length))), this._candleBuilders.set(cacheKey, builder)), builder.sliceWindow(tb, { rangeDays, now, hasAnyInRangeSnap, withOverlays, outBuf });
+      return builder ? this.candleCacheLimit > 0 && (this._candleBuilders.delete(cacheKey), this._candleBuilders.set(cacheKey, builder)) : (builder = new IncrementalCandleBuilder(period, Math.min(256, Math.max(32, tb.length))), this.candleCacheLimit > 0 && this._candleBuilders.size >= this.candleCacheLimit && this._candleBuilders.delete(this._candleBuilders.keys().next().value), this._candleBuilders.set(cacheKey, builder)), builder.sliceWindow(tb, { rangeDays, now, hasAnyInRangeSnap, withOverlays, outBuf });
     }
     /** Direct O(log S + K) equal-weight index candles (overall or per-rarity). */
     getIndexCandles(rarity = null, { rangeDays = 7, barMin, now = Date.now(), withOverlays = !0, outBuf = null } = {}) {
@@ -16515,8 +17207,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     /** Zero-copy anchor line series slice for market overview chart. */
     getAnchorLineSeries({ rangeDays = 7, now = Date.now() } = {}) {
-      let buf = this.seriesBuffer, count = buf.snapCount;
-      if (count === 0)
+      let buf = this.seriesBuffer, count2 = buf.snapCount;
+      if (count2 === 0)
         return {
           length: 0,
           ts: new Float64Array(0),
@@ -16525,27 +17217,27 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
           midLo: new Float64Array(0),
           lo: new Float64Array(0)
         };
-      let cutoff = rangeCutoff(rangeDays, now), start = lowerBoundF64(buf.snapTs, count, cutoff);
-      return count - start < 2 && rangeDays !== 0 && (start = 0), {
-        length: count - start,
-        ts: buf.snapTs.subarray(start, count),
-        hi: this.anchorHi.subarray(start, count),
-        midHi: this.anchorMidHi.subarray(start, count),
-        midLo: this.anchorMidLo.subarray(start, count),
-        lo: this.anchorLo.subarray(start, count)
+      let cutoff = rangeCutoff(rangeDays, now), start = lowerBoundF64(buf.snapTs, count2, cutoff);
+      return count2 - start < 2 && rangeDays !== 0 && (start = 0), {
+        length: count2 - start,
+        ts: buf.snapTs.subarray(start, count2),
+        hi: this.anchorHi.subarray(start, count2),
+        midHi: this.anchorMidHi.subarray(start, count2),
+        midLo: this.anchorMidLo.subarray(start, count2),
+        lo: this.anchorLo.subarray(start, count2)
       };
     }
     /** Active rarities present in the requested window, sorted by latest title count DESC then zh-CN. */
     getAvailableRarities({ rangeDays = 7, now = Date.now() } = {}) {
-      let buf = this.seriesBuffer, count = buf.snapCount;
-      if (count === 0) return [];
-      let cutoff = rangeCutoff(rangeDays, now), start = lowerBoundF64(buf.snapTs, count, cutoff), seen = new Uint8Array(RARITY_COUNT), rCnt = buf.snapRarityCount;
-      for (let s = start; s < count; s++) {
+      let buf = this.seriesBuffer, count2 = buf.snapCount;
+      if (count2 === 0) return [];
+      let cutoff = rangeCutoff(rangeDays, now), start = lowerBoundF64(buf.snapTs, count2, cutoff), seen = new Uint8Array(RARITY_COUNT), rCnt = buf.snapRarityCount;
+      for (let s = start; s < count2; s++) {
         let base = s * RARITY_COUNT;
         for (let rc = 0; rc < RARITY_COUNT; rc++)
           rCnt[base + rc] > 0 && (seen[rc] = 1);
       }
-      let latestBase = (count - 1) * RARITY_COUNT, out = [];
+      let latestBase = (count2 - 1) * RARITY_COUNT, out = [];
       for (let rc = 0; rc < RARITY_COUNT; rc++) {
         if (!seen[rc]) continue;
         let n = rCnt[latestBase + rc], meanVal = n > 0 ? buf.snapRaritySum[latestBase + rc] / n : null;
@@ -16710,10 +17402,10 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     /** Reconstruct legacy `series` JS array (`[{ t, anchors, titles, flow }]`) on demand for debug/RPC compat. */
     toLegacySeries() {
-      let buf = this.seriesBuffer, count = buf.snapCount, out = new Array(count);
+      let buf = this.seriesBuffer, count2 = buf.snapCount, out = new Array(count2);
       this._ensureRanks();
       let interner = this.interner;
-      for (let s = 0; s < count; s++) {
+      for (let s = 0; s < count2; s++) {
         let start = buf.snapOffsets[s], end = buf.snapOffsets[s + 1], titles = {}, flow = {};
         for (let r = start; r < end; r++) {
           let tid = buf.titleId[r], key = interner.keyOf(tid), mid = buf.mid[r], sold = buf.sold[r], fills = buf.fills[r];
@@ -16727,7 +17419,7 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
             fills
           }), (sold > 0 || fills > 0) && (flow[key] = { sold, fills });
         }
-        let anchors = s === count - 1 && this.latestAnchors.length ? this.latestAnchors.map(({ role, name, rarity, price }) => ({ role, name, rarity, price })) : pickAnchorsFromSnapshot(buf, s, interner, this.nameRank).map(({ role, name, rarity, price }) => ({ role, name, rarity, price }));
+        let anchors = s === count2 - 1 && this.latestAnchors.length ? this.latestAnchors.map(({ role, name, rarity, price }) => ({ role, name, rarity, price })) : pickAnchorsFromSnapshot(buf, s, interner, this.nameRank).map(({ role, name, rarity, price }) => ({ role, name, rarity, price }));
         out[s] = { t: buf.snapTs[s], anchors, titles, flow };
       }
       return out;
@@ -16735,6 +17427,37 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   };
   function createQuoteTimeSeries(opts = {}) {
     return new QuoteTimeSeries(opts);
+  }
+
+  // extra/src/quotes/remote-history.js
+  var REMOTE_HISTORY_DAYS = 1, REMOTE_HISTORY_SNAPSHOTS = 288, REMOTE_HISTORY_ROWS = 6e4, REMOTE_HISTORY_KEYS = 8e4, REMOTE_CANDLE_CACHES = 16;
+  function createRemoteQuoteStore(seriesBuffer = null, interner = createTitleInterner()) {
+    return createQuoteTimeSeries({
+      interner,
+      seriesBuffer: seriesBuffer || createQuoteSeriesBuffer(16, 64),
+      maxSnaps: REMOTE_HISTORY_SNAPSHOTS,
+      maxRows: REMOTE_HISTORY_ROWS,
+      compactHistory: !0,
+      candleCacheLimit: REMOTE_CANDLE_CACHES
+    });
+  }
+  function compactRemoteTitles(store, listings) {
+    if (store.interner.size + listings.length <= REMOTE_HISTORY_KEYS) return store;
+    let novel = /* @__PURE__ */ new Set();
+    for (let row of listings) {
+      let key = titleKey(row.name, row.rarity);
+      store.interner.has(key) || novel.add(key);
+    }
+    if (store.interner.size + novel.size <= REMOTE_HISTORY_KEYS) return store;
+    let previous = store.seriesBuffer, next = createQuoteSeriesBuffer(Math.max(16, previous.snapCount), Math.max(64, previous.rowCount)), interner = createTitleInterner();
+    next.snapCount = previous.snapCount, next.rowCount = previous.rowCount, next.snapTs.set(previous.snapTs.subarray(0, previous.snapCount)), next.snapOffsets.set(previous.snapOffsets.subarray(0, previous.snapCount + 1)), next.snapOverallMid.set(previous.snapOverallMid.subarray(0, previous.snapCount));
+    let rarityLength = previous.snapRaritySum.length / previous.snapCap * previous.snapCount;
+    next.snapRaritySum.set(previous.snapRaritySum.subarray(0, rarityLength)), next.snapRarityCount.set(previous.snapRarityCount.subarray(0, rarityLength));
+    for (let r = 0; r < previous.rowCount; r++) next.titleId[r] = interner.intern(store.interner.keyOf(previous.titleId[r]));
+    for (let key of ["lo", "hi", "mid", "qty", "sold", "fills"]) next[key].set(previous[key].subarray(0, previous.rowCount));
+    let compact = createRemoteQuoteStore(next, interner);
+    for (let key of ["anchorHi", "anchorMidHi", "anchorMidLo", "anchorLo"]) compact[key].set(store[key].subarray(0, previous.snapCount));
+    return compact.latestAnchors = store.latestAnchors, compact._lastAnchorSig = store._lastAnchorSig, compact;
   }
 
   // extra/src/quotes/index.js
@@ -16760,33 +17483,78 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
   function createQuotesEngine(runtime = null, options = {}) {
     let storage = runtime?.storage || null, interner = options.interner || runtime?.interner || createTitleInterner(128), nowFn = typeof options.now == "function" ? options.now : () => Date.now(), initialSeriesBuffer = null;
     storage && typeof storage.loadQuotesSeries == "function" && (initialSeriesBuffer = storage.loadQuotesSeries(interner).seriesBuffer);
-    let store = createQuoteTimeSeries({
+    let localStore = createQuoteTimeSeries({
       interner,
       seriesBuffer: initialSeriesBuffer,
       maxSnaps: options.maxSnaps || 0
     }), legacyMig = typeof runtime?.legacyMigration == "function" ? runtime.legacyMigration().quotes : null, savedBook = storage?.get(STORAGE_KEYS.QUOTES_BOOK, null) || legacyMig?.book || null;
-    savedBook && savedBook.rows && Number.isFinite(Number(savedBook.t)) && (store.prevBook = savedBook);
+    savedBook && savedBook.rows && Number.isFinite(Number(savedBook.t)) && (localStore.prevBook = savedBook);
     let savedMarket = storage?.get(STORAGE_KEYS.QUOTES_MARKET, null) || legacyMig?.market || null;
     if (savedMarket && Array.isArray(savedMarket.listings)) {
-      store.marketData = savedMarket, store.orderBook = buildOrderBook(savedMarket.listings, interner, Number(savedMarket.fetchedAt) || 0);
-      let ob = store.orderBook;
-      store._ensureTitleCapacity(Math.max(16, interner.size));
+      localStore.marketData = savedMarket, localStore.orderBook = buildOrderBook(savedMarket.listings, interner, Number(savedMarket.fetchedAt) || 0);
+      let ob = localStore.orderBook;
+      localStore._ensureTitleCapacity(Math.max(16, interner.size));
       for (let tid = 0; tid < ob.titleCount; tid++) {
         let s = ob.titleOffsets[tid], e = ob.titleOffsets[tid + 1];
-        s < e && (store.latestVwap[tid] = computeVwap(ob.price, ob.qty, s, e));
+        s < e && (localStore.latestVwap[tid] = computeVwap(ob.price, ob.qty, s, e));
       }
     }
+    let remoteStore = null, remoteCache = null, ensureRemoteStore = () => remoteStore || (remoteStore = createRemoteQuoteStore()), source = () => marketSource(typeof options.getConfig == "function" ? options.getConfig() : runtime?.config?.()), getStore = (mode = source()) => mode === "server" ? ensureRemoteStore() : localStore, sharedGet = (key) => runtime?.api?.store?.get ? runtime.api.store.get(key, null) : storage?.get(key, null), sharedSet = (key, value) => runtime?.api?.store?.set ? runtime.api.store.set(key, value) : storage?.set(key, value, { immediate: !0 }), getWatches = () => normalizeWatches(sharedGet(WATCH_KEY));
+    function setWatch(key, value) {
+      let list = getWatches().filter((r) => r.key !== key);
+      value && list.unshift({ key, ...value });
+      let next = normalizeWatches(list);
+      return sharedSet(WATCH_KEY, next), next;
+    }
+    function checkWatches(market, mode) {
+      let watches = getWatches();
+      if (!watches.some((r) => r.enabled)) return;
+      let key = WATCH_STATE_KEY + ":" + mode, result = evaluateWatchAlerts(watches, sharedGet(key), market, mode, nowFn());
+      if (result) {
+        sharedSet(key, { at: result.at, rules: result.rules });
+        for (let hit of result.hits)
+          try {
+            runtime?.api?.ui?.toast?.(hit.key + " | " + (hit.direction === "below" ? "低于或等于" : "高于或等于") + " " + hit.threshold + " | 最低挂单 " + hit.price, { type: "info" });
+          } catch {
+          }
+      }
+    }
+    let readSharedCache = () => sharedGet(SERVER_CACHE_KEY), SERVER_STATE_KEY = "quotes-server-poll-state:v1", readServerState = () => sharedGet(SERVER_STATE_KEY) || {};
+    function acceptServerCache(cache, persist = !1) {
+      if (!cache?.snapshot) return null;
+      let snap = cache.snapshot;
+      if (remoteCache && (snap.fetchedAt < remoteCache.snapshot.fetchedAt || snap.fetchedAt === remoteCache.snapshot.fetchedAt && snap.snapshotId !== remoteCache.snapshot.snapshotId)) return null;
+      let same = remoteCache?.snapshot.snapshotId === snap.snapshotId;
+      if (same && !sameServerSnapshot(remoteCache.snapshot, snap)) return null;
+      let result = null;
+      if (!same) {
+        let active = ensureRemoteStore();
+        remoteStore = compactRemoteTitles(active, snap.listings), result = remoteStore.ingestListings(snap.listings, snap.fetchedAt, snap.coverage, { keepDays: REMOTE_HISTORY_DAYS, estimateTrades: !1 }), result.market.coverage = snap.coverage, Object.assign(result.market, { source: "server", snapshotId: snap.snapshotId, priceBasis: "asking_price", estimatedTrades: !1 });
+      }
+      return same ? remoteCache.etag !== cache.etag && (remoteCache = validateServerCache({ snapshot: remoteCache.snapshot, etag: cache.etag }, nowFn())) : remoteCache = cache, persist && readSharedCache() !== remoteCache && sharedSet(SERVER_CACHE_KEY, remoteCache), result;
+    }
+    function adoptShared(emit = !1) {
+      let raw = readSharedCache();
+      if (raw === remoteCache && remoteCache) return !1;
+      let candidate = validateServerCache(raw, nowFn());
+      if (!candidate || remoteCache && (candidate.snapshot.fetchedAt < remoteCache.snapshot.fetchedAt || candidate.snapshot.fetchedAt === remoteCache.snapshot.fetchedAt && candidate.snapshot.snapshotId !== remoteCache.snapshot.snapshotId) || remoteCache && candidate.snapshot.snapshotId === remoteCache.snapshot.snapshotId && (!sameServerSnapshot(remoteCache.snapshot, candidate.snapshot) || candidate.etag === remoteCache.etag))
+        return !1;
+      let result = acceptServerCache(candidate);
+      return result && emit && source() === "server" && runtime?.emit?.(EVENTS.QUOTES_UPDATED, { fetchedAt: candidate.snapshot.fetchedAt, appended: result.appended, market: result.market, orderBook: result.orderBook, source: "server" }), !!result;
+    }
+    source() === "server" && adoptShared();
     let savedPrefs = storage?.get(STORAGE_KEYS.QUOTES_PREFS, null), prefs = {
       chartKind: (savedPrefs?.chartKind ?? legacyMig?.chartKind) === "line" ? "line" : "candle",
       barMin: clampBarMin(savedPrefs?.barMin ?? legacyMig?.barMin ?? DEFAULT_BAR_MIN),
       chartH: clampChartH(savedPrefs?.chartH ?? legacyMig?.chartH ?? DEFAULT_CHART_H),
-      rangeDays: clampRangeDays(savedPrefs?.rangeDays ?? 7)
+      rangeDays: clampRangeDays(savedPrefs?.rangeDays ?? 7),
+      historyInterval: ["5m", "15m", "1h", "4h", "1d"].includes(savedPrefs?.historyInterval) ? savedPrefs.historyInterval : null
     };
     function persistPrefs(immediate = !1) {
       storage && storage.set(STORAGE_KEYS.QUOTES_PREFS, { ...prefs }, { immediate });
     }
     function persistSeriesAndMarket({ full = !1, immediate = !1, market = null, book = null } = {}) {
-      storage && (book !== null && storage.set(STORAGE_KEYS.QUOTES_BOOK, book, { immediate }), market !== null && storage.set(STORAGE_KEYS.QUOTES_MARKET, market, { immediate }), storage.saveQuotesSeries(store.seriesBuffer, interner, { full, immediate }));
+      storage && (book !== null && storage.set(STORAGE_KEYS.QUOTES_BOOK, book, { immediate }), market !== null && storage.set(STORAGE_KEYS.QUOTES_MARKET, market, { immediate }), storage.saveQuotesSeries(localStore.seriesBuffer, interner, { full, immediate }));
     }
     function getKeepDays() {
       let cfg = typeof runtime?.config == "function" ? runtime.config() : null, k = Number(cfg?.keepDays);
@@ -16794,12 +17562,29 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     }
     let collector = createMarketCollector({
       runtime,
-      store,
+      store: localStore,
+      getStore,
+      server: {
+        cache: () => remoteCache,
+        accept: acceptServerCache,
+        adoptShared,
+        fetcher: options.serverFetcher,
+        getNextAt: () => Math.max(0, Number(readServerState().nextAt) || 0),
+        setState: (state) => sharedSet(SERVER_STATE_KEY, state),
+        reserve: (nextAt) => sharedSet(SERVER_STATE_KEY, { ...readServerState(), nextAt }),
+        getError: () => typeof readServerState().lastError == "string" ? readServerState().lastError : null
+      },
+      onSourceChange: (mode) => {
+        mode === "local" && (remoteStore = null, remoteCache = null);
+        let active = getStore(mode);
+        runtime?.emit?.(EVENTS.QUOTES_UPDATED, { market: active.marketData, orderBook: active.orderBook, fetchedAt: active.marketData?.fetchedAt || null, source: mode, sourceChanged: !0 });
+      },
       now: nowFn,
       tabId: options.tabId,
       getConfig: options.getConfig,
       enableElection: options.enableElection !== !1,
       enableAutoStart: options.enableAutoStart === !0,
+      onMarketAccepted: checkWatches,
       onIngest: (ingested) => {
         persistSeriesAndMarket({
           full: !ingested.appended,
@@ -16809,7 +17594,8 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       }
     });
     function ingestListings(listings, now = nowFn(), coverage = {}) {
-      let res = store.ingestListings(listings, now, coverage, { keepDays: getKeepDays() });
+      if (source() === "server") return !1;
+      let res = localStore.ingestListings(listings, now, coverage, { keepDays: getKeepDays() });
       return persistSeriesAndMarket({
         full: !res.appended,
         market: res.market,
@@ -16822,21 +17608,32 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       }), res.appended;
     }
     function pushSnap(snap, now = nowFn()) {
-      let appended = store.pushSnap(snap, now, { keepDays: getKeepDays() });
+      if (source() === "server") return !1;
+      let appended = localStore.pushSnap(snap, now, { keepDays: getKeepDays() });
       return persistSeriesAndMarket({ full: !appended }), appended;
     }
     function reset() {
-      store.reset(), collector.resetError(), storage && (storage.set(STORAGE_KEYS.QUOTES_BOOK, null), storage.set(STORAGE_KEYS.QUOTES_MARKET, null), storage.saveQuotesSeries(store.seriesBuffer, interner, { full: !0 }));
+      if (source() === "server") {
+        remoteStore = null, remoteCache = null, collector.resetError(), runtime?.api?.store?.set ? runtime.api.store.set(SERVER_CACHE_KEY, null) : storage?.set(SERVER_CACHE_KEY, null, { immediate: !0 });
+        return;
+      }
+      localStore.reset(), collector.resetError(), storage && (storage.set(STORAGE_KEYS.QUOTES_BOOK, null), storage.set(STORAGE_KEYS.QUOTES_MARKET, null), storage.saveQuotesSeries(localStore.seriesBuffer, interner, { full: !0 }));
     }
     function getPriceByKey(keyOrTid) {
-      let tid = store.resolveTid(keyOrTid);
-      if (tid < 0) return null;
+      let store = getStore(), activeInterner = store.interner, tid = store.resolveTid(keyOrTid);
+      if (tid < 0) {
+        if (store !== localStore && typeof keyOrTid == "string" && interner.has(keyOrTid)) {
+          let localTid = interner.idOf(keyOrTid);
+          return { titleId: -1, key: keyOrTid, name: interner.nameOf(localTid), rarity: interner.rarityOf(localTid), listed: !1, lo: null, hi: null, mid: null, vwap: null, supply: 0, changePct: null };
+        }
+        return null;
+      }
       let listed = store.latestListed[tid] === 1;
       return {
         titleId: tid,
-        key: interner.keyOf(tid),
-        name: interner.nameOf(tid),
-        rarity: interner.rarityOf(tid),
+        key: activeInterner.keyOf(tid),
+        name: activeInterner.nameOf(tid),
+        rarity: activeInterner.rarityOf(tid),
         listed,
         lo: listed ? store.latestLo[tid] : null,
         hi: listed ? store.latestHi[tid] : null,
@@ -16847,12 +17644,17 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       };
     }
     function status() {
+      let store = getStore(), remote = source() === "server", lastError = collector.lastErr();
       return {
-        lastAt: collector.lastAt(),
-        lastErr: collector.lastErr(),
+        source: remote ? "server" : "local",
+        stale: remote && !!store.marketData && (serverStale(store.marketData.fetchedAt, nowFn()) || !!lastError),
+        priceBasis: remote ? "asking_price" : null,
+        lastAt: collector.lastAt() ?? store.marketData?.fetchedAt ?? null,
+        lastErr: lastError,
         snapCount: store.seriesBuffer.snapCount,
         rowCount: store.seriesBuffer.rowCount,
-        titleCount: interner.size,
+        titleCount: store.interner.size,
+        remoteHistory: remote ? { days: REMOTE_HISTORY_DAYS, maxSnapshots: REMOTE_HISTORY_SNAPSHOTS, maxRows: REMOTE_HISTORY_ROWS } : null,
         listingCount: store.orderBook.count,
         coverage: store.marketData?.coverage || null,
         fetchedAt: store.marketData?.fetchedAt || null,
@@ -16900,11 +17702,11 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
         // Stateful engine actions
         pushSnap,
         ingestListings,
-        series: () => store.toLegacySeries(),
-        seriesBuffer: () => store.seriesBuffer,
-        orderBook: () => store.orderBook,
-        priceVectors: () => store.getPriceVectors(),
-        interner: () => interner,
+        series: () => getStore().toLegacySeries(),
+        seriesBuffer: () => getStore().seriesBuffer,
+        orderBook: () => getStore().orderBook,
+        priceVectors: () => getStore().getPriceVectors(),
+        interner: () => getStore().interner,
         reset,
         snap: () => collector.cycle(!0),
         refresh: (opts) => collector.refreshMarket(opts),
@@ -16942,44 +17744,51 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
     function registerRpcs(uiHooks = {}) {
       if (!runtime || typeof runtime.safeHandle != "function") return [];
       let disposers = [];
-      return disposers.push(runtime.safeHandle(RPC.QUOTES_MARKET_DATA, () => store.marketData)), disposers.push(runtime.safeHandle(RPC.QUOTES_REFRESH, () => collector.refreshMarket())), disposers.push(runtime.safeHandle(RPC.QUOTES_DEBUG, () => debugApi(uiHooks))), typeof uiHooks.openFloat == "function" && disposers.push(runtime.safeHandle(RPC.QUOTES_OPEN_FLOAT, () => uiHooks.openFloat())), disposers;
+      return disposers.push(runtime.safeHandle(RPC.QUOTES_MARKET_DATA, () => getStore().marketData)), disposers.push(runtime.safeHandle(RPC.QUOTES_REFRESH, () => collector.refreshMarket())), disposers.push(runtime.safeHandle(RPC.QUOTES_DEBUG, () => debugApi(uiHooks))), typeof uiHooks.openFloat == "function" && disposers.push(runtime.safeHandle(RPC.QUOTES_OPEN_FLOAT, () => uiHooks.openFloat())), disposers;
     }
     function dispose() {
-      collector.dispose();
+      collector.dispose(), remoteStore = null, remoteCache = null;
     }
     return {
-      interner,
-      store,
+      get interner() {
+        return getStore().interner;
+      },
+      get store() {
+        return getStore();
+      },
       collector,
       get seriesBuffer() {
-        return store.seriesBuffer;
+        return getStore().seriesBuffer;
       },
       get orderBook() {
-        return store.orderBook;
+        return getStore().orderBook;
       },
       // Data & Price RPCs
-      getOrderBook: () => store.orderBook,
-      getPriceVectors: () => store.getPriceVectors(),
+      getOrderBook: () => getStore().orderBook,
+      getPriceVectors: () => getStore().getPriceVectors(),
       getPriceByKey,
-      getMarketData: () => store.marketData,
-      getSeriesLegacy: () => store.toLegacySeries(),
+      getMarketData: () => getStore().marketData,
+      getWatches,
+      setWatch,
+      getSeriesLegacy: () => getStore().toLegacySeries(),
       // Columnar Chart & Board Queries
-      getTitleCandles: (keyOrTid, opts) => store.getTitleCandles(keyOrTid, opts),
-      getIndexCandles: (rarity, opts) => store.getIndexCandles(rarity, opts),
-      getTitleLineSeries: (keyOrTid, opts) => store.getTitleLineSeries(keyOrTid, opts),
-      getAnchorLineSeries: (opts) => store.getAnchorLineSeries(opts),
-      getLatestAnchors: () => store.latestAnchors,
-      getAvailableRarities: (opts) => store.getAvailableRarities(opts),
-      getMovers: (opts) => store.getMovers(opts),
-      queryMarketBoard: (opts) => store.queryMarketBoard(opts),
-      getBoardRow: (tid, opts) => store.getBoardRow(tid, opts),
-      sumFlow: (keyOrTid, opts) => store.sumFlowByKey(keyOrTid, opts),
-      getFloatMetrics: (keyOrTid, opts) => store.getFloatMetrics(keyOrTid, opts),
+      getTitleCandles: (keyOrTid, opts) => getStore().getTitleCandles(keyOrTid, opts),
+      getIndexCandles: (rarity, opts) => getStore().getIndexCandles(rarity, opts),
+      getTitleLineSeries: (keyOrTid, opts) => getStore().getTitleLineSeries(keyOrTid, opts),
+      getAnchorLineSeries: (opts) => getStore().getAnchorLineSeries(opts),
+      getLatestAnchors: () => getStore().latestAnchors,
+      getAvailableRarities: (opts) => getStore().getAvailableRarities(opts),
+      getMovers: (opts) => getStore().getMovers(opts),
+      queryMarketBoard: (opts) => getStore().queryMarketBoard(opts),
+      getBoardRow: (tid, opts) => getStore().getBoardRow(tid, opts),
+      sumFlow: (keyOrTid, opts) => getStore().sumFlowByKey(keyOrTid, opts),
+      getFloatMetrics: (keyOrTid, opts) => getStore().getFloatMetrics(keyOrTid, opts),
       // Preferences
       getPrefs: () => ({ ...prefs }),
       setChartKind: (k) => (prefs.chartKind = k === "line" ? "line" : "candle", persistPrefs(), prefs.chartKind),
       setBarMin: (m) => (prefs.barMin = clampBarMin(m), persistPrefs(), prefs.barMin),
       setChartHeight: (h) => (prefs.chartH = clampChartH(h), persistPrefs(), prefs.chartH),
+      setHistoryInterval: (v) => (prefs.historyInterval = ["5m", "15m", "1h", "4h", "1d"].includes(v) ? v : null, persistPrefs(), prefs.historyInterval),
       setRangeDays: (d) => (prefs.rangeDays = clampRangeDays(d), persistPrefs(), prefs.rangeDays),
       // Collection, Ingestion & Lifecycle
       ingestListings,
@@ -17002,6 +17811,234 @@ html.lsb-canvas-boot{background-image:url(${JSON.stringify(url)});background-siz
       debugApi,
       dispose
     };
+  }
+
+  // extra/src/ui/command-palette.js
+  var sequence = 0, STYLE = `
+.lsb-extra-command-dialog{position:fixed;inset:0;margin:auto;width:min(560px,calc(100vw - 24px));max-height:min(80vh,680px);max-height:min(80dvh,680px);padding:0;border:1px solid var(--line,#bbb);border-radius:16px;background:var(--panel,#fff);color:var(--text,#222);box-shadow:0 12px 48px var(--shadow-medium,rgba(0,0,0,.24));z-index:100010;overflow:hidden;box-sizing:border-box}
+.lsb-extra-command-dialog:not([open]){display:none!important}
+.lsb-extra-command-dialog::backdrop{background:var(--backdrop,rgba(0,0,0,.45));touch-action:none}
+.lsb-extra-command-overlay{position:fixed;inset:0;background:var(--backdrop,rgba(0,0,0,.45));z-index:100009;touch-action:none;overscroll-behavior:contain}
+.lsb-extra-command-inner{display:flex;flex-direction:column;max-height:min(80vh,680px);max-height:min(80dvh,680px);min-height:0}
+.lsb-extra-command-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
+.lsb-extra-command-header h2{font-size:18px;margin:0;color:inherit}
+.lsb-extra-command-close{flex:none;min-height:44px;padding:6px 12px;border:1px solid var(--line,#bbb);border-radius:8px;background:var(--panel,#fff);color:inherit;font:inherit}
+.lsb-extra-command-search{display:block;margin:0 16px 8px;padding:10px 12px;border:1px solid var(--line,#bbb);border-radius:8px;min-height:44px;width:calc(100% - 32px);box-sizing:border-box;background:var(--panel,#fff);color:inherit;font:inherit;font-size:16px}
+.lsb-extra-command-results{overflow:auto;overscroll-behavior:contain;min-height:0;padding:0 8px 8px}
+.lsb-extra-command-option{display:block;width:100%;box-sizing:border-box;text-align:start;padding:10px 12px;min-height:44px;border:1px solid transparent;border-radius:8px;background:transparent;color:inherit;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.lsb-extra-command-option[aria-selected=true]{border-color:var(--brand,#38867c);background:var(--brand-soft,#e6f3ee)}
+.lsb-extra-command-option[aria-selected=true] .lsb-extra-command-sub{opacity:.9}
+.lsb-extra-command-title{display:block;font-weight:600}
+.lsb-extra-command-sub{display:block;font-size:12px;opacity:.75;margin-top:3px}
+.lsb-extra-command-status{padding:6px 16px 10px;margin:0;font-size:12px;opacity:.8}
+.lsb-extra-command-dialog :focus-visible{outline:2px solid var(--brand,#38867c);outline-offset:-2px}
+@media(max-width:600px){.lsb-extra-command-dialog{inset:auto 0 0;margin:0 auto;width:100%;max-width:none;max-height:88vh;max-height:88dvh;border-radius:16px 16px 0 0}.lsb-extra-command-inner{max-height:88vh;max-height:88dvh;padding-bottom:env(safe-area-inset-bottom,0px)}}
+@media(prefers-reduced-motion:reduce){.lsb-extra-command-dialog *{animation:none!important;transition:none!important}}
+`, normalize = (value) => String(value ?? "").toLowerCase().trim(), labelOf = (value) => String(value ?? "").trim();
+  function node(doc, tag, className, text2) {
+    let el = doc.createElement(tag);
+    return className && (el.className = className), text2 !== void 0 && (el.textContent = text2), el;
+  }
+  function createCommandPalette({ doc, win = doc?.defaultView, getCommands, onClose, onError } = {}) {
+    let dialog = null, overlay = null, style = null, input = null, list = null, closeButton = null, status = null, previousFocus = null, lockedOverflow = [], commands = [], filtered = [], selected2 = -1, disposed = !1, uid2 = "lsb-extra-command-" + ++sequence, isOpen = () => !!dialog;
+    function restoreFocus(target) {
+      if (target?.isConnected && typeof target.focus == "function")
+        try {
+          target.focus({ preventScroll: !0 });
+        } catch {
+          target.focus();
+        }
+    }
+    function report(error) {
+      if (typeof onError == "function")
+        try {
+          onError(error);
+        } catch {
+        }
+      else win?.console?.warn?.("[LSB Extra] command failed", error);
+    }
+    function close() {
+      if (!dialog) return !1;
+      let old = dialog, prior = previousFocus;
+      dialog = null, previousFocus = null;
+      try {
+        old.open && typeof old.close == "function" && old.close();
+      } catch {
+      }
+      old.remove(), overlay?.remove(), style?.remove();
+      for (let { target, value, priority } of lockedOverflow)
+        target.style.getPropertyValue("overflow") === "hidden" && target.style.getPropertyPriority("overflow") === "important" && (value ? target.style.setProperty("overflow", value, priority) : target.style.removeProperty("overflow"));
+      lockedOverflow = [], overlay = style = input = list = status = closeButton = null, commands = [], filtered = [], selected2 = -1, restoreFocus(prior);
+      try {
+        onClose?.();
+      } catch (error) {
+        report(error);
+      }
+      return !0;
+    }
+    function execute(index) {
+      let command = filtered[index];
+      if (command) {
+        close();
+        try {
+          Promise.resolve(command.run()).catch(report);
+        } catch (error) {
+          report(error);
+        }
+      }
+    }
+    function choose(index, scroll = !1) {
+      selected2 = filtered.length ? Math.max(0, Math.min(filtered.length - 1, index)) : -1;
+      let rows = [...list.children];
+      for (let i = 0; i < rows.length; i++) rows[i].setAttribute("aria-selected", String(i === selected2));
+      selected2 < 0 ? input.removeAttribute("aria-activedescendant") : (input.setAttribute("aria-activedescendant", rows[selected2].id), scroll && rows[selected2].scrollIntoView?.({ block: "nearest" }));
+    }
+    function paint() {
+      let terms = normalize(input.value).split(/\s+/).filter(Boolean);
+      filtered = terms.length ? commands.filter((c) => terms.every((term) => c.search.includes(term))) : commands, list.replaceChildren();
+      for (let [index, c] of filtered.entries()) {
+        let option = node(doc, "div", "lsb-extra-command-option");
+        option.id = uid2 + "-option-" + index, option.setAttribute("role", "option"), option.dataset.commandIndex = String(index), option.dataset.commandId = c.id, option.append(node(doc, "span", "lsb-extra-command-title", c.title));
+        let sub = [c.group, c.description].filter(Boolean).join(" · ");
+        sub && option.append(node(doc, "span", "lsb-extra-command-sub", sub)), list.append(option);
+      }
+      status.textContent = filtered.length ? filtered.length + " 项操作" : "没有匹配的操作", choose(0);
+    }
+    function keydown(e) {
+      if (!(e.isComposing || e.keyCode === 229)) {
+        if (e.key === "Escape") {
+          e.preventDefault(), e.stopPropagation(), close();
+          return;
+        }
+        if (e.key === "Tab") {
+          e.preventDefault(), e.stopPropagation(), (doc.activeElement === closeButton ? input : closeButton).focus();
+          return;
+        }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault(), e.stopPropagation(), filtered.length && choose((selected2 + (e.key === "ArrowDown" ? 1 : -1) + filtered.length) % filtered.length, !0), input.focus();
+          return;
+        }
+        e.key === "Enter" && doc.activeElement === input && (e.preventDefault(), e.stopPropagation(), execute(selected2));
+      }
+    }
+    function open(options = {}) {
+      if (disposed || !doc?.body) return !1;
+      if (dialog)
+        return input.focus(), !0;
+      try {
+        let seen = /* @__PURE__ */ new Set();
+        commands = (getCommands?.() || []).flatMap((command) => {
+          if (!command || typeof command.run != "function") return [];
+          let id2 = labelOf(command.id), title2 = labelOf(command.title);
+          if (!id2 || !title2 || seen.has(id2)) return [];
+          seen.add(id2);
+          let group = labelOf(command.group), description = labelOf(command.description), keywords = Array.isArray(command.keywords) ? command.keywords.join(" ") : command.keywords;
+          return [{ id: id2, title: title2, group, description, search: normalize([id2, title2, group, description, keywords].join(" ")), run: command.run }];
+        });
+      } catch (error) {
+        report(error), commands = [];
+      }
+      previousFocus = options?.trigger || doc.activeElement, style = node(doc, "style"), style.dataset.extraCommandStyle = "", style.textContent = STYLE, (doc.head || doc.body).append(style), dialog = node(doc, "dialog", "lsb-extra-root lsb-extra-command-dialog"), dialog.dataset.extraCommandPalette = "", dialog.setAttribute("aria-modal", "true"), dialog.setAttribute("role", "dialog"), dialog.setAttribute("aria-labelledby", uid2 + "-heading");
+      let inner = node(doc, "div", "lsb-extra-command-inner"), header = node(doc, "div", "lsb-extra-command-header"), heading = node(doc, "h2", "", "命令面板");
+      heading.id = uid2 + "-heading", closeButton = node(doc, "button", "lsb-extra-command-close", "关闭"), closeButton.type = "button", header.append(heading, closeButton), inner.append(header), input = node(doc, "input", "lsb-extra-command-search"), input.type = "search", input.placeholder = "搜索操作", input.autocomplete = "off", input.setAttribute("aria-label", "搜索操作"), input.setAttribute("role", "combobox"), input.setAttribute("aria-autocomplete", "list"), input.setAttribute("aria-expanded", "true"), input.setAttribute("aria-controls", uid2 + "-list"), inner.append(input), list = node(doc, "div", "lsb-extra-command-results"), list.id = uid2 + "-list", list.setAttribute("role", "listbox"), list.setAttribute("aria-label", "可用操作"), inner.append(list), status = node(doc, "p", "lsb-extra-command-status"), status.setAttribute("role", "status"), inner.append(status), dialog.append(inner), doc.body.append(dialog), closeButton.addEventListener("click", close), input.addEventListener("input", paint), list.addEventListener("click", (event) => {
+        let row = event.target.closest?.("[data-command-index]");
+        row && execute(Number(row.dataset.commandIndex));
+      }), dialog.addEventListener("keydown", keydown), dialog.addEventListener("cancel", (event) => {
+        event.preventDefault(), event.stopPropagation(), close();
+      });
+      let mounted = dialog;
+      dialog.addEventListener("close", () => {
+        dialog === mounted && close();
+      }), dialog.addEventListener("click", (event) => {
+        event.target === dialog && close();
+      });
+      try {
+        if (typeof dialog.showModal != "function") throw new Error("dialog unsupported");
+        dialog.showModal();
+      } catch {
+        overlay = node(doc, "div", "lsb-extra-command-overlay"), overlay.addEventListener("click", close), doc.body.insertBefore(overlay, dialog);
+        for (let target of [doc.documentElement, doc.body])
+          lockedOverflow.push({ target, value: target.style.getPropertyValue("overflow"), priority: target.style.getPropertyPriority("overflow") }), target.style.setProperty("overflow", "hidden", "important");
+        dialog.setAttribute("open", "");
+      }
+      return paint(), input.focus(), !0;
+    }
+    function dispose() {
+      disposed || (disposed = !0, close());
+    }
+    return { open, close, dispose, isOpen };
+  }
+
+  // extra/src/ui/command-catalog.js
+  function createCommandCatalog({ api, workbench } = {}) {
+    let ui = api?.ui, readList = (fn) => {
+      try {
+        let result = fn();
+        return Array.isArray(result) ? result : [];
+      } catch {
+        return [];
+      }
+    }, hasHandler = (name) => {
+      try {
+        return typeof api?.request == "function" && api.hasHandler?.(name) === !0;
+      } catch {
+        return !1;
+      }
+    };
+    function entries() {
+      if (api?.signal?.aborted) return [];
+      let panels = new Set(readList(() => ui.panels()).map((item) => item?.id)), settings = readList(() => ui.settingsPlugins()), configured = new Map(settings.map((item) => [item?.id, item])), ownerActive = (owner) => !configured.has(owner) || configured.get(owner).state === "active", panelIsActive = (panel, owner) => typeof ui?.openPanel == "function" && panels.has(panel) && ownerActive(owner), rpcFallback = (owner, rpc) => typeof ui?.panels != "function" && ownerActive(owner) && hasHandler(rpc), result = [];
+      if ((panelIsActive("reading-center", "reading-center") || rpcFallback("reading-center", "reading-center:open")) && result.push({
+        id: "reading-center",
+        title: "阅读中心",
+        description: "最近阅读、稍后阅读与继续阅读",
+        keywords: ["阅读", "read", "history", "later"],
+        group: "阅读",
+        action: () => panelIsActive("reading-center", "reading-center") ? ui.openPanel("reading-center") : api.request("reading-center:open")
+      }), (panelIsActive("social-notes", "social-tools") || rpcFallback("social-tools", "social-tools:notes-open")) && result.push({
+        id: "social-notes",
+        title: "私有备注",
+        description: "打开当前账号的本地私有备注",
+        keywords: ["饼友", "备注", "note", "tag"],
+        group: "阅读",
+        action: () => panelIsActive("social-notes", "social-tools") ? ui.openPanel("social-notes") : api.request("social-tools:notes-open")
+      }), typeof workbench?.openWindow == "function" && result.push({
+        id: "market",
+        title: "称号行情",
+        description: "查看已加载的行情，不自动刷新",
+        keywords: ["市场", "挂单", "market", "quotes"],
+        group: "Extra",
+        action: () => workbench.openWindow({ tab: "market", autoRefresh: !1 })
+      }, {
+        id: "workbench",
+        title: "积分与称号工作台",
+        description: "打开工作台，不自动刷新",
+        keywords: ["积分", "工作台", "extra", "points"],
+        group: "Extra",
+        action: () => workbench.openWindow({ tab: "overview", autoRefresh: !1 })
+      }), typeof ui?.openPluginSettings == "function") {
+        let seen = /* @__PURE__ */ new Set();
+        for (let item of settings)
+          item?.state !== "active" || typeof item.id != "string" || !item.id || seen.has(item.id) || (seen.add(item.id), result.push({
+            id: "settings:" + item.id,
+            title: (item.name || item.id) + " · 设置",
+            description: "查看并手动调整插件设置",
+            keywords: [item.id, "settings", "配置"],
+            group: "设置",
+            action: () => ui.openPluginSettings(item.id)
+          }));
+      }
+      return result;
+    }
+    return entries().map(({ action, ...command }) => ({
+      ...command,
+      run: () => {
+        let current = entries().find((entry) => entry.id === command.id);
+        if (!current) return !1;
+        let outcome = current.action();
+        return outcome === void 0 ? !0 : outcome;
+      }
+    }));
   }
 
   // extra/src/ui/styles.js
@@ -17616,6 +18653,10 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     let style = doc.createElement("style");
     return style.id = EXTRA_STYLE_ID, style.textContent = EXTRA_UI_CSS, (doc.head || doc.documentElement)?.appendChild(style), style;
   }
+  function removeExtraStyles(doc = typeof globalThis.document < "u" ? globalThis.document : null) {
+    let el = doc?.getElementById?.(EXTRA_STYLE_ID);
+    el && el.remove();
+  }
 
   // extra/src/ui/chart-canvas.js
   var P2 = (n) => n < 10 ? `0${n}` : `${n}`;
@@ -17655,11 +18696,11 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     return sma5 != null && lines.push(`均5 ${fmtPrice2(sma5)}`), sma20 != null && lines.push(`均20 ${fmtPrice2(sma20)}`), bbU != null && lines.push(`上轨 ${fmtPrice2(bbU)}`), bbL != null && lines.push(`下轨 ${fmtPrice2(bbL)}`), lines.join(`
 `);
   }
-  function niceTicks2(min, max, count = 4) {
+  function niceTicks2(min, max, count2 = 4) {
     if (!Number.isFinite(min) || !Number.isFinite(max)) return [];
     if (max <= min) return [min];
-    let rawStep = (max - min) / Math.max(1, count), mag = Math.pow(10, Math.floor(Math.log10(rawStep))), norm = rawStep / mag, step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag, start = Math.ceil(min / step) * step, ticks = [];
-    for (let v = start; v <= max + step * 1e-6 && ticks.length < count + 4; v += step)
+    let rawStep = (max - min) / Math.max(1, count2), mag = Math.pow(10, Math.floor(Math.log10(rawStep))), norm = rawStep / mag, step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag, start = Math.ceil(min / step) * step, ticks = [];
+    for (let v = start; v <= max + step * 1e-6 && ticks.length < count2 + 4; v += step)
       ticks.push(Math.abs(v) < 1e-12 ? 0 : v);
     return ticks.length ? ticks : [min, max];
   }
@@ -17960,7 +19001,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       if (!this._data || idx < this._viewStart || idx >= this._viewEnd)
         return this.clearHover(), null;
       this._hoverIdx = idx;
-      let plotW = Math.max(1, this._width - this._padding.l - this._padding.r), count = Math.max(1, this._viewEnd - this._viewStart), localIdx = idx - this._viewStart, rx = this._padding.l + (localIdx + 0.5) / count * plotW, ry = this._padding.t + 24;
+      let plotW = Math.max(1, this._width - this._padding.l - this._padding.r), count2 = Math.max(1, this._viewEnd - this._viewStart), localIdx = idx - this._viewStart, rx = this._padding.l + (localIdx + 0.5) / count2 * plotW, ry = this._padding.t + 24;
       return this._hoverX = rx, this._hoverY = ry, this._updateTooltip(rx, ry, idx), this._scheduleDraw(), this.tip.textContent;
     }
     clearHover() {
@@ -17969,12 +19010,12 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     _indexFromX(rx) {
       let d = this._data;
       if (!d || d.length === 0) return -1;
-      let count = this._viewEnd - this._viewStart;
-      if (count <= 0) return -1;
+      let count2 = this._viewEnd - this._viewStart;
+      if (count2 <= 0) return -1;
       let plotL = this._padding.l, plotW = Math.max(1, this._width - plotL - this._padding.r);
       if (rx < plotL - 8 || rx > plotL + plotW + 8) return -1;
       let ratio = Math.max(0, Math.min(0.999999, (rx - plotL) / plotW));
-      return d.kind === "candles" ? this._viewStart + Math.floor(ratio * count) : count === 1 ? this._viewStart : this._viewStart + Math.round(ratio * (count - 1));
+      return d.kind === "candles" ? this._viewStart + Math.floor(ratio * count2) : count2 === 1 ? this._viewStart : this._viewStart + Math.round(ratio * (count2 - 1));
     }
     _tooltipTextForIndex(idx) {
       let d = this._data;
@@ -18114,26 +19155,26 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         let y = toY(ticks[i]);
         y < P.t - 2 || y > P.t + priceH + 2 || ctx.fillText(fmtPrice2(ticks[i]), P.l - 7, y);
       }
-      let count = end - start;
-      if (count > 0 && tsArr) {
-        let idxList = count === 1 ? [start] : count === 2 ? [start, end - 1] : [start, start + (count - 1 >> 1), end - 1];
+      let count2 = end - start;
+      if (count2 > 0 && tsArr) {
+        let idxList = count2 === 1 ? [start] : count2 === 2 ? [start, end - 1] : [start, start + (count2 - 1 >> 1), end - 1];
         ctx.textBaseline = "bottom";
         for (let i = 0; i < idxList.length; i++) {
-          let idx = idxList[i], ratio = count === 1 ? 0.5 : (idx - start) / (count - 1), x = P.l + ratio * plotW;
+          let idx = idxList[i], ratio = count2 === 1 ? 0.5 : (idx - start) / (count2 - 1), x = P.l + ratio * plotW;
           ctx.textAlign = i === 0 ? "left" : i === idxList.length - 1 ? "right" : "center", ctx.fillText(fmtAxisTime(tsArr[idx], rangeDays), x, H - 6);
         }
       }
       ctx.restore();
     }
     _drawCandles(ctx, W, H, palette, d) {
-      let start = Math.max(0, Math.min(this._viewStart, d.length)), end = Math.max(start, Math.min(this._viewEnd || d.length, d.length)), count = end - start, minP = 1 / 0, maxP = -1 / 0, maxVol = 0, hasOverlays = !1;
+      let start = Math.max(0, Math.min(this._viewStart, d.length)), end = Math.max(start, Math.min(this._viewEnd || d.length, d.length)), count2 = end - start, minP = 1 / 0, maxP = -1 / 0, maxVol = 0, hasOverlays = !1;
       for (let i = start; i < end; i++) {
         let lo = d.low[i], hi = d.high[i];
         lo < minP && (minP = lo), hi > maxP && (maxP = hi), d.volume && d.volume[i] > maxVol && (maxVol = d.volume[i]), d.sma5 && Number.isFinite(d.sma5[i]) && (hasOverlays = !0, d.sma5[i] < minP && (minP = d.sma5[i]), d.sma5[i] > maxP && (maxP = d.sma5[i])), d.sma20 && Number.isFinite(d.sma20[i]) && (hasOverlays = !0, d.sma20[i] < minP && (minP = d.sma20[i]), d.sma20[i] > maxP && (maxP = d.sma20[i])), d.bbUpper && Number.isFinite(d.bbUpper[i]) && (hasOverlays = !0, d.bbUpper[i] > maxP && (maxP = d.bbUpper[i])), d.bbLower && Number.isFinite(d.bbLower[i]) && (hasOverlays = !0, d.bbLower[i] < minP && (minP = d.bbLower[i]));
       }
       let lastIdx = end - 1, summary = {
         kind: "candles",
-        count,
+        count: count2,
         seriesCount: 1 + (hasOverlays ? 1 : 0),
         minPrice: Number.isFinite(minP) ? minP : NaN,
         maxPrice: Number.isFinite(maxP) ? maxP : NaN,
@@ -18144,8 +19185,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         hasVolume: maxVol > 0,
         hasOverlays
       };
-      if (!ctx || count <= 0 || !Number.isFinite(minP)) return summary;
-      let P = this._padding, plotW = Math.max(1, W - P.l - P.r), totalInnerH = Math.max(40, H - P.t - P.b), volH = maxVol > 0 ? Math.max(28, Math.round(totalInnerH * 0.22)) : 0, volGap = volH > 0 ? 8 : 0, priceH = Math.max(30, totalInnerH - volH - volGap), pad = (maxP - minP || Math.max(1, Math.abs(maxP) * 0.05)) * 0.1, yLo = minP - pad, yHi = maxP + pad, ySpan = yHi - yLo || 1, toY = (v) => P.t + (1 - (v - yLo) / ySpan) * priceH, slotW = plotW / count, bodyW = Math.max(2, Math.min(18, slotW * 0.64)), halfBody = bodyW * 0.5, ticks = niceTicks2(minP, maxP, 4);
+      if (!ctx || count2 <= 0 || !Number.isFinite(minP)) return summary;
+      let P = this._padding, plotW = Math.max(1, W - P.l - P.r), totalInnerH = Math.max(40, H - P.t - P.b), volH = maxVol > 0 ? Math.max(28, Math.round(totalInnerH * 0.22)) : 0, volGap = volH > 0 ? 8 : 0, priceH = Math.max(30, totalInnerH - volH - volGap), pad = (maxP - minP || Math.max(1, Math.abs(maxP) * 0.05)) * 0.1, yLo = minP - pad, yHi = maxP + pad, ySpan = yHi - yLo || 1, toY = (v) => P.t + (1 - (v - yLo) / ySpan) * priceH, slotW = plotW / count2, bodyW = Math.max(2, Math.min(18, slotW * 0.64)), halfBody = bodyW * 0.5, ticks = niceTicks2(minP, maxP, 4);
       if (this._drawGridAndAxes(ctx, W, H, P, priceH, yLo, yHi, ticks, d.ts, start, end, d.rangeDays, palette), volH > 0 && d.volume) {
         let volBase = P.t + priceH + volGap + volH;
         ctx.save();
@@ -18221,7 +19262,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       return summary;
     }
     _drawLines(ctx, W, H, palette, d) {
-      let start = Math.max(0, Math.min(this._viewStart, d.length)), end = Math.max(start, Math.min(this._viewEnd || d.length, d.length)), count = end - start, minP = 1 / 0, maxP = -1 / 0, lastClose = NaN, firstTs = null;
+      let start = Math.max(0, Math.min(this._viewStart, d.length)), end = Math.max(start, Math.min(this._viewEnd || d.length, d.length)), count2 = end - start, minP = 1 / 0, maxP = -1 / 0, lastClose = NaN, firstTs = null;
       for (let sIdx = 0; sIdx < d.series.length; sIdx++) {
         let s = d.series[sIdx];
         !firstTs && s.ts && (firstTs = s.ts);
@@ -18233,7 +19274,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       }
       let summary = {
         kind: "line",
-        count,
+        count: count2,
         seriesCount: d.series.length,
         minPrice: Number.isFinite(minP) ? minP : NaN,
         maxPrice: Number.isFinite(maxP) ? maxP : NaN,
@@ -18244,9 +19285,9 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         hasVolume: !1,
         hasOverlays: !1
       };
-      if (!ctx || count < 2 || !Number.isFinite(minP))
-        return ctx && count < 2 && this._drawEmpty(ctx, W, H, palette, d.emptyText), summary;
-      let P = this._padding, plotW = Math.max(1, W - P.l - P.r), priceH = Math.max(40, H - P.t - P.b), pad = (maxP - minP || Math.max(1, Math.abs(maxP) * 0.05)) * 0.12, yLo = minP - pad, yHi = maxP + pad, ySpan = yHi - yLo || 1, toX = (i) => P.l + (i - start) / Math.max(1, count - 1) * plotW, toY = (v) => P.t + (1 - (v - yLo) / ySpan) * priceH, ticks = niceTicks2(minP, maxP, 4);
+      if (!ctx || count2 < 2 || !Number.isFinite(minP))
+        return ctx && count2 < 2 && this._drawEmpty(ctx, W, H, palette, d.emptyText), summary;
+      let P = this._padding, plotW = Math.max(1, W - P.l - P.r), priceH = Math.max(40, H - P.t - P.b), pad = (maxP - minP || Math.max(1, Math.abs(maxP) * 0.05)) * 0.12, yLo = minP - pad, yHi = maxP + pad, ySpan = yHi - yLo || 1, toX = (i) => P.l + (i - start) / Math.max(1, count2 - 1) * plotW, toY = (v) => P.t + (1 - (v - yLo) / ySpan) * priceH, ticks = niceTicks2(minP, maxP, 4);
       this._drawGridAndAxes(ctx, W, H, P, priceH, yLo, yHi, ticks, firstTs, start, end, d.rangeDays, palette), ctx.save(), ctx.beginPath(), ctx.rect(P.l, P.t - 2, plotW, priceH + 4), ctx.clip();
       for (let sIdx = 0; sIdx < d.series.length; sIdx++) {
         let s = d.series[sIdx], lim = Math.min(end, s.length);
@@ -18281,14 +19322,14 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       return summary;
     }
     _drawArea(ctx, W, H, palette, d) {
-      let start = Math.max(0, Math.min(this._viewStart, d.length)), end = Math.max(start, Math.min(this._viewEnd || d.length, d.length)), count = end - start, minP = 1 / 0, maxP = -1 / 0, firstValid = NaN, lastValid = NaN, hasOverlays = !1;
+      let start = Math.max(0, Math.min(this._viewStart, d.length)), end = Math.max(start, Math.min(this._viewEnd || d.length, d.length)), count2 = end - start, minP = 1 / 0, maxP = -1 / 0, firstValid = NaN, lastValid = NaN, hasOverlays = !1;
       for (let i = start; i < end; i++) {
         let v = d.values[i];
         Number.isFinite(v) && (Number.isFinite(firstValid) || (firstValid = v), lastValid = v, v < minP && (minP = v), v > maxP && (maxP = v)), d.sma && Number.isFinite(d.sma[i]) && (hasOverlays = !0, d.sma[i] < minP && (minP = d.sma[i]), d.sma[i] > maxP && (maxP = d.sma[i]));
       }
       let summary = {
         kind: "area",
-        count,
+        count: count2,
         seriesCount: 1 + (hasOverlays ? 1 : 0),
         minPrice: Number.isFinite(minP) ? minP : NaN,
         maxPrice: Number.isFinite(maxP) ? maxP : NaN,
@@ -18299,9 +19340,9 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         hasVolume: !1,
         hasOverlays
       };
-      if (!ctx || count < 2 || !Number.isFinite(minP))
+      if (!ctx || count2 < 2 || !Number.isFinite(minP))
         return ctx && this._drawEmpty(ctx, W, H, palette, d.emptyText), summary;
-      let P = this._padding, plotW = Math.max(1, W - P.l - P.r), priceH = Math.max(40, H - P.t - P.b), pad = (maxP - minP || Math.max(1, Math.abs(maxP) * 0.05)) * 0.14, yLo = minP - pad, yHi = maxP + pad, ySpan = yHi - yLo || 1, toX = (i) => P.l + (i - start) / Math.max(1, count - 1) * plotW, toY = (v) => P.t + (1 - (v - yLo) / ySpan) * priceH, ticks = niceTicks2(minP, maxP, 4), strokeColor = d.color || palette.brand;
+      let P = this._padding, plotW = Math.max(1, W - P.l - P.r), priceH = Math.max(40, H - P.t - P.b), pad = (maxP - minP || Math.max(1, Math.abs(maxP) * 0.05)) * 0.14, yLo = minP - pad, yHi = maxP + pad, ySpan = yHi - yLo || 1, toX = (i) => P.l + (i - start) / Math.max(1, count2 - 1) * plotW, toY = (v) => P.t + (1 - (v - yLo) / ySpan) * priceH, ticks = niceTicks2(minP, maxP, 4), strokeColor = d.color || palette.brand;
       this._drawGridAndAxes(ctx, W, H, P, priceH, yLo, yHi, ticks, d.ts, start, end, d.rangeDays, palette), ctx.save(), ctx.beginPath(), ctx.rect(P.l, P.t - 2, plotW, priceH + 4), ctx.clip();
       let grad = ctx.createLinearGradient(0, P.t, 0, P.t + priceH);
       grad.addColorStop(0, palette.isDark ? "rgba(94,170,160,0.34)" : "rgba(94,170,160,0.28)"), grad.addColorStop(1, "rgba(94,170,160,0.02)"), ctx.beginPath();
@@ -18381,7 +19422,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
   ]), TITLE_LINE_KEYS = Object.freeze([
     { id: "hi", label: "最高挂单", color: "#d94c4c" },
     { id: "lo", label: "最低挂单", color: "#2a9a7c" }
-  ]), RARITY_RANK = Object.freeze({ UR: 5, SSR: 4, SR: 3, R: 2, N: 1, "": 0 }), ROW_HEIGHT = 38, OVERSCAN = 5, DEFAULT_VIEWPORT_H = 340;
+  ]), RARITY_RANK = Object.freeze({ UR: 5, SSR: 4, SR: 3, R: 2, N: 1, "": 0 }), ROW_HEIGHT = 38, OVERSCAN = 5, DEFAULT_VIEWPORT_H = 340, historyTimes = [];
   function escHtml(s) {
     return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
@@ -18405,7 +19446,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           rarities: rarList,
           lastAt: st.lastAt ?? st.fetchedAt ?? null,
           lastErr: st.lastErr || null,
-          statusText: ""
+          source: st.source,
+          statusText: st.source === "server" ? `服务器 · 公开挂单${st.stale ? " · 数据陈旧（保留上次完整快照）" : ""}${st.lastErr ? " · 本轮失败" : ""}${st.fetchedAt ? ` · 快照 ${new Date(st.fetchedAt).toLocaleString("zh-CN")}` : " · 尚无完整快照"} · 不估算成交` : ""
         };
       },
       queryBoard({ query, rarity, listedOnly, sortBy, sortDir, rangeDays }) {
@@ -18675,26 +19717,70 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
   }
   function createQuotesBoard(host, options = {}) {
     if (!host) throw new Error("createQuotesBoard requires a host element");
-    let doc = options.doc || host.ownerDocument || globalThis.document, win = options.win || doc?.defaultView || globalThis.window, scheduler = options.scheduler || null, storage = options.storage || null, compact = !!options.compact, showHeader = options.showHeader !== !1, onSelectTitle = typeof options.onSelectTitle == "function" ? options.onSelectTitle : null, onPrefsChange = typeof options.onPrefsChange == "function" ? options.onPrefsChange : null, adapter = buildFallbackAdapter(options.provider || options.quotesEngine), disposed = !1, savedPrefs = options.initialPrefs || storage?.get?.("quotes-prefs:v1", null) || {}, boardView = savedPrefs.boardView === "board" ? "board" : "quotes", chartKind = savedPrefs.chartKind === "line" ? "line" : "candle", rangeDays = [0, 7, 30, 90].includes(savedPrefs.rangeDays) ? savedPrefs.rangeDays : 7, barMin = QUOTES_CONSTANTS.VALID_BAR_MINS.includes(savedPrefs.barMin) ? savedPrefs.barMin : QUOTES_CONSTANTS.DEFAULT_BAR_MIN, chartH = Math.min(
+    let doc = options.doc || host.ownerDocument || globalThis.document, win = options.win || doc?.defaultView || globalThis.window, scheduler = options.scheduler || null, storage = options.storage || null, compact = !!options.compact, showHeader = options.showHeader !== !1, onSelectTitle = typeof options.onSelectTitle == "function" ? options.onSelectTitle : null, onPrefsChange = typeof options.onPrefsChange == "function" ? options.onPrefsChange : null, adapter = buildFallbackAdapter(options.provider || options.quotesEngine), disposed = !1, history = /* @__PURE__ */ new Map(), visibleHistory = /* @__PURE__ */ new Set(), historyReload = /* @__PURE__ */ new Set(), historyAbort = null, historyRetryAt = 0, historyAnchors = null, historyScope = null, historyInterval = null;
+    function clearHistory() {
+      historyAbort?.abort(), historyAbort = null, history.clear(), visibleHistory.clear(), historyReload.clear(), historyAnchors = null, historyScope = null;
+    }
+    function historyWaitUntil(now) {
+      for (; historyTimes.length && now - historyTimes[0] >= 6e4; ) historyTimes.shift();
+      return Math.max(historyRetryAt, historyTimes.length >= 20 ? historyTimes[0] + 6e4 : 0);
+    }
+    function historyFor(name, rarity) {
+      if (options.isHistoryVisible && !options.isHistoryVisible()) return { status: "pending", data: null };
+      let query = serverHistoryQuery(name, rarity, rangeDays, barMin, historyInterval);
+      if (!query) return { status: "empty", data: null };
+      let key = JSON.stringify(query), cached = history.get(key);
+      if (visibleHistory.add(key), cached && (cached.status === "pending" || !historyReload.has(key))) return cached;
+      let now = Date.now(), waiting = now < historyWaitUntil(now);
+      if (!waiting && [...history.values()].filter((x) => x.status === "pending").length >= 4) return cached || { status: "pending", data: null };
+      if (!cached && history.size >= 32) {
+        let retired = [...history].find(([k, x]) => x.status !== "pending" && !visibleHistory.has(k) && !historyReload.has(k));
+        if (!retired) return { status: waiting ? "error" : "pending", data: null };
+        history.delete(retired[0]);
+      }
+      if (historyReload.delete(key), waiting) {
+        let item2 = cached || { status: "error", data: null };
+        return cached || history.set(key, item2), item2;
+      }
+      historyAbort || (historyAbort = new AbortController());
+      let signal = historyAbort.signal, item = { status: "pending", data: cached?.data || null };
+      return history.set(key, item), historyTimes.push(now), requestServerHistory(query, { signal, fetcher: options.historyFetcher || win?.fetch?.bind(win) }).then((data) => {
+        signal.aborted || disposed || (item.data = data, item.status = data?.candles.length ? "ready" : "empty", lastState?.source === "server" && boardView === "quotes" && update());
+      }, (err) => {
+        signal.aborted || disposed || (item.status = "error", historyRetryAt = Math.max(historyRetryAt, Date.now() + (err?.retryAfterMs || 0)), lastState?.source === "server" && boardView === "quotes" && update());
+      }), item;
+    }
+    function reloadHistory() {
+      let now = Date.now();
+      if (lastState?.source !== "server" || boardView !== "quotes" || now < historyWaitUntil(now)) return;
+      let keys = [...visibleHistory], failed = keys.filter((k) => history.get(k)?.status === "error");
+      if (!(!failed.length && (historyReload.size || keys.some((k) => history.get(k)?.status === "pending")))) {
+        failed.length || (historyAnchors = null);
+        for (let key of failed.length ? failed : keys) historyReload.add(key);
+      }
+    }
+    let historyText = (items) => items.some((x) => x.status === "pending") ? "正在读取服务器历史行情…" : items.some((x) => x.status === "error") ? "部分或全部服务器历史读取失败，可点击刷新历史重试" : "所选窗口内历史样本不足", savedPrefs = options.initialPrefs || storage?.get?.("quotes-prefs:v1", null) || {};
+    historyInterval = ["5m", "15m", "1h", "4h", "1d"].includes(savedPrefs.historyInterval) ? savedPrefs.historyInterval : null;
+    let boardView = savedPrefs.boardView === "board" ? "board" : "quotes", chartKind = savedPrefs.chartKind === "line" ? "line" : "candle", rangeDays = [0, 7, 30, 90].includes(savedPrefs.rangeDays) ? savedPrefs.rangeDays : 7, barMin = QUOTES_CONSTANTS.VALID_BAR_MINS.includes(savedPrefs.barMin) ? savedPrefs.barMin : QUOTES_CONSTANTS.DEFAULT_BAR_MIN, chartH = Math.min(
       QUOTES_CONSTANTS.MAX_CHART_H,
       Math.max(QUOTES_CONSTANTS.MIN_CHART_H, finiteNumber(savedPrefs.chartH, compact ? 240 : 320))
-    ), boardRarity = null, boardMove = "short", searchQuery = "", rarityFilter = "ALL", hideOff = !1, sortCol = "lo", sortDir = 1, selectedKey = null, allRows = [], rowIndexByKey = /* @__PURE__ */ new Map(), filteredIdx = new Int32Array(0), filteredCount = 0, totalTrackedCount = 0, engineQuery = null, lastState = null, scrollTop = 0, poolRows = [], overviewChart = null, detailChart = null, indexChart = null;
+    ), boardRarity = null, boardMove = "short", searchQuery = "", rarityFilter = "ALL", hideOff = !1, sortCol = "lo", sortDir = 1, selectedKey = null, viewWatches = !1, allRows = [], rowIndexByKey = /* @__PURE__ */ new Map(), filteredIdx = new Int32Array(0), filteredCount = 0, totalTrackedCount = 0, engineQuery = null, lastState = null, scrollTop = 0, poolRows = [], overviewChart = null, detailChart = null, indexChart = null;
     function persistPrefs() {
-      let patch = { boardView, chartKind, rangeDays, barMin, chartH };
+      let patch = { boardView, chartKind, rangeDays, barMin, chartH, historyInterval };
       try {
         storage?.set?.("quotes-prefs:v1", patch);
       } catch {
       }
       if (adapter?.isEngine && adapter.engine)
         try {
-          adapter.engine.setChartKind?.(chartKind), adapter.engine.setBarMin?.(barMin), adapter.engine.setChartHeight?.(chartH), adapter.engine.setRangeDays?.(rangeDays);
+          adapter.engine.setChartKind?.(chartKind), adapter.engine.setBarMin?.(barMin), adapter.engine.setChartHeight?.(chartH), adapter.engine.setRangeDays?.(rangeDays), adapter.engine.setHistoryInterval?.(historyInterval);
         } catch {
         }
       onPrefsChange?.(patch);
     }
     host.classList.add("lsb-extra-root", "lsb-title-quotes");
     let root = doc.createElement("div");
-    root.className = "lsb-extra-quotes-board", root.innerHTML = '<div class="lsb-extra-toolbar" data-quotes-toolbar>' + (showHeader ? "<strong>称号行情</strong>" : "") + '<span class="lsb-row-desc" data-quotes-status></span><div class="lsb-extra-seg" role="tablist" aria-label="行情视图"><button type="button" data-board-view="quotes">行情</button><button type="button" data-board-view="board">大盘</button></div><div class="lsb-extra-toolbar-spacer"><div class="lsb-extra-seg" data-chart-group><button type="button" data-chart="candle">K线</button><button type="button" data-chart="line">折线</button></div><div class="lsb-extra-seg" data-range-group><button type="button" data-range="0">本日</button><button type="button" data-range="7">7天</button><button type="button" data-range="30">30天</button><button type="button" data-range="90">90天</button></div><div class="lsb-extra-seg" data-barmin-group hidden>' + QUOTES_CONSTANTS.VALID_BAR_MINS.map((m) => `<button type="button" data-bar-min="${m}">${m}分</button>`).join("") + '</div></div></div><div class="lsb-row-desc" style="margin-bottom:6px">成交为挂单剩余变化的估计，含下架/撤单，不是真成交</div><div data-quotes-pane="quotes"><div class="lsb-title-quotes-anchors" data-quotes-anchors></div><div class="lsb-extra-chart-legend" data-quotes-overview-legend></div><div class="lsb-title-quotes-host" data-quotes-overview-chart></div><div class="lsb-extra-toolbar" style="margin-top:10px"><input type="search" class="lsb-extra-input" data-quotes-search placeholder="搜索称号名称…" style="flex:1 1 160px;min-width:120px"><div class="lsb-title-quotes-chips" data-quotes-rarity-filter style="margin:0"><button type="button" class="lsb-title-quotes-chip is-primary" data-rarity-filter="ALL">全部</button>' + RARITY_ORDER.filter(Boolean).map((r) => `<button type="button" class="lsb-title-quotes-chip" data-rarity-filter="${r}">${r}</button>`).join("") + '</div><label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer"><input type="checkbox" data-quotes-hide-off> 仅在售</label><span class="lsb-row-desc lsb-extra-num" data-quotes-count></span></div><div class="lsb-extra-vlist-head" data-quotes-sort-head><button type="button" data-sort="name">称号</button><button type="button" data-sort="rarity">稀有度</button><button type="button" data-sort="lo" data-align="right" class="is-sorted">最低挂单 ↑</button><button type="button" data-sort="mid" data-align="right">中位价估算</button><button type="button" data-sort="hi" data-align="right" data-col-hide-sm>最高价</button><button type="button" data-sort="n" data-align="right">在售数</button><button type="button" data-sort="sold" data-align="right" data-col-hide-sm>估量</button></div><div class="lsb-extra-vlist-viewport" data-quotes-viewport><div class="lsb-extra-vlist-spacer" data-quotes-spacer><div class="lsb-extra-vlist-pool" data-quotes-pool></div></div></div><div class="lsb-extra-detail-drawer" data-quotes-detail hidden><div class="lsb-extra-detail-drawer-head"><strong data-detail-name></strong><span class="lsb-extra-pill" data-detail-rarity></span><span class="lsb-row-desc lsb-extra-num" data-detail-meta style="margin-right:auto"></span><button type="button" class="lsb-extra-btn is-sm" data-detail-close>收起图表</button></div><div class="lsb-title-quotes-host" data-quotes-detail-chart></div><div class="lsb-row-desc" data-detail-footnote></div></div></div><div data-quotes-pane="board" hidden><div class="lsb-title-quotes-chips" data-board-chips></div><div class="lsb-empty" data-board-empty hidden></div><div data-board-chart-wrap><div class="lsb-title-quotes-host" data-board-index-chart></div><div class="lsb-extra-chart-legend"><span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:var(--lsb-extra-up)"></i>K线</span><span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:var(--lsb-extra-sma5)"></i>SMA5</span><span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:var(--lsb-extra-sma20)"></i>SMA20</span><span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:var(--lsb-extra-bb)"></i>布林(20,2)</span><span class="lsb-row-desc">K · 5 · 20 · 布林 · 挂单中位 · 非成交</span></div></div><div class="lsb-extra-toolbar" style="margin-top:8px"><div class="lsb-extra-seg"><button type="button" data-board-move="short">短线</button><button type="button" data-board-move="range">区间</button></div></div><div data-board-movers-host></div></div>', host.replaceChildren(root);
+    root.className = "lsb-extra-quotes-board", root.innerHTML = '<div class="lsb-extra-toolbar" data-quotes-toolbar>' + (showHeader ? "<strong>称号行情</strong>" : "") + '<span class="lsb-row-desc" data-quotes-status></span><div class="lsb-extra-seg" role="tablist" aria-label="行情视图"><button type="button" data-board-view="quotes">行情</button><button type="button" data-board-view="board">大盘</button></div><div class="lsb-extra-toolbar-spacer"><div class="lsb-extra-seg" data-chart-group><button type="button" data-chart="candle">K线</button><button type="button" data-chart="line">折线</button></div><div class="lsb-extra-seg" data-range-group><button type="button" data-range="0">本日</button><button type="button" data-range="7">7天</button><button type="button" data-range="30">30天</button><button type="button" data-range="90">90天</button></div><div class="lsb-extra-seg" data-barmin-group hidden>' + QUOTES_CONSTANTS.VALID_BAR_MINS.map((m) => `<button type="button" data-bar-min="${m}">${m}分</button>`).join("") + `</div></div></div><div class="lsb-row-desc" data-quotes-price-note style="margin-bottom:6px">成交为挂单剩余变化的估计，含下架/撤单，不是真成交</div><div data-quotes-pane="quotes"><div class="lsb-extra-toolbar" data-history-toolbar hidden><label>历史频率 <select data-history-period><option value="">自动</option>${["5m", "15m", "1h", "4h", "1d"].map((x) => "<option>" + x + "</option>").join("")}</select></label><button type="button" class="lsb-extra-btn is-sm" data-history-reload>刷新历史</button><span class="lsb-row-desc" data-history-status aria-live="polite">最近500个时间桶</span></div><div class="lsb-title-quotes-anchors" data-quotes-anchors></div><div class="lsb-extra-toolbar"><button class="lsb-extra-btn is-sm" data-watch-view>自选行情</button><span data-watch-count></span></div><div data-watch-list hidden></div><div class="lsb-extra-chart-legend" data-quotes-overview-legend></div><div class="lsb-title-quotes-host" data-quotes-overview-chart></div><div class="lsb-extra-toolbar" style="margin-top:10px"><input type="search" class="lsb-extra-input" data-quotes-search placeholder="搜索称号名称…" style="flex:1 1 160px;min-width:120px"><div class="lsb-title-quotes-chips" data-quotes-rarity-filter style="margin:0"><button type="button" class="lsb-title-quotes-chip is-primary" data-rarity-filter="ALL">全部</button>` + RARITY_ORDER.filter(Boolean).map((r) => `<button type="button" class="lsb-title-quotes-chip" data-rarity-filter="${r}">${r}</button>`).join("") + '</div><label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer"><input type="checkbox" data-quotes-hide-off> 仅在售</label><span class="lsb-row-desc lsb-extra-num" data-quotes-count></span></div><div class="lsb-extra-vlist-head" data-quotes-sort-head><button type="button" data-sort="name">称号</button><button type="button" data-sort="rarity">稀有度</button><button type="button" data-sort="lo" data-align="right" class="is-sorted">最低挂单 ↑</button><button type="button" data-sort="mid" data-align="right">中位价估算</button><button type="button" data-sort="hi" data-align="right" data-col-hide-sm>最高价</button><button type="button" data-sort="n" data-align="right">在售数</button><button type="button" data-sort="sold" data-align="right" data-col-hide-sm>估量</button></div><div class="lsb-extra-vlist-viewport" data-quotes-viewport><div class="lsb-extra-vlist-spacer" data-quotes-spacer><div class="lsb-extra-vlist-pool" data-quotes-pool></div></div></div><div class="lsb-extra-detail-drawer" data-quotes-detail hidden><div class="lsb-extra-detail-drawer-head"><strong data-detail-name></strong><span class="lsb-extra-pill" data-detail-rarity></span><span class="lsb-row-desc lsb-extra-num" data-detail-meta style="margin-right:auto"></span><button type="button" class="lsb-extra-btn is-sm" data-detail-close>收起图表</button></div><div data-watch-controls hidden class="lsb-extra-toolbar"><button class="lsb-extra-btn is-sm" data-watch-toggle>加入自选</button><label>低价预警 <input type="number" min="1" data-alert-below style="width:85px"></label><label>高价预警 <input type="number" min="1" data-alert-above style="width:85px"></label><label><input type="checkbox" data-alert-enabled>启用</label><button class="lsb-extra-btn is-sm" data-alert-save>保存预警</button><span data-alert-message role="status"></span></div><div class="lsb-row-desc" data-price-analysis></div><div class="lsb-title-quotes-host" data-quotes-detail-chart></div><div class="lsb-row-desc" data-detail-footnote></div></div></div><div data-quotes-pane="board" hidden><div class="lsb-title-quotes-chips" data-board-chips></div><div class="lsb-empty" data-board-empty hidden></div><div data-board-chart-wrap><div class="lsb-title-quotes-host" data-board-index-chart></div><div class="lsb-extra-chart-legend"><span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:var(--lsb-extra-up)"></i>K线</span><span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:var(--lsb-extra-sma5)"></i>SMA5</span><span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:var(--lsb-extra-sma20)"></i>SMA20</span><span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:var(--lsb-extra-bb)"></i>布林(20,2)</span><span class="lsb-row-desc">K · 5 · 20 · 布林 · 挂单中位 · 非成交</span></div></div><div class="lsb-extra-toolbar" style="margin-top:8px"><div class="lsb-extra-seg"><button type="button" data-board-move="short">短线</button><button type="button" data-board-move="range">区间</button></div></div><div data-board-movers-host></div></div>', host.replaceChildren(root);
     let q = (sel) => root.querySelector(sel), els = {
       status: q("[data-quotes-status]"),
       chartGroup: q("[data-chart-group]"),
@@ -18802,13 +19888,13 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       engineQuery = null;
       let total = allRows.length;
       totalTrackedCount = total, filteredIdx.length < total && (filteredIdx = new Int32Array(Math.max(64, total)));
-      let qLower = searchQuery.trim().toLowerCase(), count = 0;
+      let qLower = searchQuery.trim().toLowerCase(), count2 = 0;
       for (let i = 0; i < total; i++) {
         let r = allRows[i];
-        hideOff && r.off || rarityFilter !== "ALL" && (r.rarity || "") !== rarityFilter || qLower && !r.name.toLowerCase().includes(qLower) && !(r.rarity || "").toLowerCase().includes(qLower) || (filteredIdx[count++] = i);
+        hideOff && r.off || rarityFilter !== "ALL" && (r.rarity || "") !== rarityFilter || qLower && !r.name.toLowerCase().includes(qLower) && !(r.rarity || "").toLowerCase().includes(qLower) || (filteredIdx[count2++] = i);
       }
-      filteredCount = count;
-      let activeSlice = filteredIdx.subarray(0, count), dir = sortDir, col = sortCol;
+      filteredCount = count2;
+      let activeSlice = filteredIdx.subarray(0, count2), dir = sortDir, col = sortCol;
       activeSlice.sort((ia, ib) => {
         let a = allRows[ia], b = allRows[ib];
         if (col !== "name" && col !== "sold" && a.off !== b.off) return a.off ? 1 : -1;
@@ -18844,7 +19930,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         }
         slot.row.hidden = !1, slot.row.setAttribute("data-key", rowData.key), slot.row.classList.toggle("is-off", !!rowData.off), slot.row.classList.toggle("is-selected", rowData.key === selectedKey), slot.nameEl.textContent = rowData.name, slot.nameEl.title = `${rowData.name} (${rowData.rarity || "未知"}) · 最低挂单 ${fmtPrice2(rowData.lo)} · 中位价估算 ${fmtPrice2(rowData.mid)}`;
         let rar = rowData.rarity || "未知";
-        slot.rarityEl.textContent = rar, slot.rarityEl.setAttribute("data-rarity", rowData.rarity || ""), slot.loEl.textContent = rowData.off ? "已下架" : fmtPrice2(rowData.lo), slot.midEl.textContent = rowData.off ? "--" : fmtPrice2(rowData.mid), slot.hiEl.textContent = rowData.off ? "--" : fmtPrice2(rowData.hi), slot.qtyEl.textContent = rowData.off ? "0" : String(rowData.n ?? 0), slot.flowEl.textContent = rowData.sold > 0 || rowData.fills > 0 ? `${rowData.fills}笔/${rowData.sold}件` : "0";
+        slot.rarityEl.textContent = rar, slot.rarityEl.setAttribute("data-rarity", rowData.rarity || ""), slot.loEl.textContent = rowData.off ? "已下架" : fmtPrice2(rowData.lo), slot.midEl.textContent = rowData.off ? "--" : fmtPrice2(rowData.mid), slot.hiEl.textContent = rowData.off ? "--" : fmtPrice2(rowData.hi), slot.qtyEl.textContent = rowData.off ? "0" : String(rowData.n ?? 0), slot.flowEl.textContent = lastState?.source === "server" ? "—" : rowData.sold > 0 || rowData.fills > 0 ? `${rowData.fills}笔/${rowData.sold}件` : "0";
       }
     }
     function syncToolbarState() {
@@ -18870,7 +19956,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         mid: "中位价估算",
         hi: "最高价",
         n: "在售数",
-        sold: "估量"
+        sold: lastState?.source === "server" ? "成交未知" : "估量"
       };
       els.sortHead.querySelectorAll("[data-sort]").forEach((btn) => {
         let col = btn.getAttribute("data-sort"), active = col === sortCol;
@@ -18903,19 +19989,56 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     }
     function resolveRowData(key) {
       if (!key) return null;
-      if (adapter?.isEngine && typeof adapter.getRowByKey == "function")
-        return adapter.getRowByKey(key, { rangeDays });
+      if (adapter?.isEngine && typeof adapter.getRowByKey == "function") {
+        let row = adapter.getRowByKey(key, { rangeDays });
+        return row || (adapter.engine?.getWatches?.().some((w) => w.key === key) ? { ...splitKey(key), key, off: !0, n: 0, fills: 0, sold: 0 } : null);
+      }
       let idx = rowIndexByKey.get(key);
       return idx != null ? allRows[idx] : null;
     }
+    function renderWatchList() {
+      let specs = adapter.engine?.getWatches?.() || [], host2 = root.querySelector("[data-watch-list]");
+      if (root.querySelector("[data-watch-count]").textContent = String(specs.length), root.querySelector("[data-watch-view]").classList.toggle("is-primary", viewWatches), host2.hidden = !viewWatches, !!viewWatches) {
+        host2.replaceChildren();
+        for (let w of specs) {
+          let row = resolveRowData(w.key), btn = doc.createElement("button");
+          btn.type = "button", btn.className = "lsb-extra-btn is-sm", btn.setAttribute("data-watch-key", w.key), btn.textContent = w.key + " | " + (row && !row.off ? fmtPrice2(row.lo) : "暂无挂单");
+          let del = doc.createElement("button");
+          del.type = "button", del.className = "lsb-extra-btn is-sm", del.textContent = "移除", del.setAttribute("data-watch-remove", w.key), host2.append(btn, del);
+        }
+      }
+    }
+    let alertEditorKey = null;
     function renderDetailDrawer(syncDraw = !1) {
       let rowData = resolveRowData(selectedKey);
       if (!selectedKey || !rowData) {
         els.detail.hidden = !0;
         return;
       }
-      els.detail.hidden = !1, els.detail.setAttribute("data-key", selectedKey), els.detailName.textContent = rowData.name, els.detailRarity.textContent = rowData.rarity || "未知", els.detailRarity.setAttribute("data-rarity", rowData.rarity || ""), els.detailMeta.textContent = rowData.off ? `已下架 · 估 ${rowData.fills} 笔 · ${rowData.sold} 件` : `最低挂单 ${fmtPrice2(rowData.lo)} · 中位价估算 ${fmtPrice2(rowData.mid)} · 最高 ${fmtPrice2(rowData.hi)} · 上架 ${rowData.n} 个 · 估 ${rowData.fills} 笔 ${rowData.sold} 件`;
+      els.detail.hidden = !1;
+      let controls = root.querySelector("[data-watch-controls]"), watch = adapter.engine?.getWatches?.().find((x) => x.key === selectedKey);
+      controls.hidden = !adapter.engine?.setWatch, controls.querySelector("[data-watch-toggle]").textContent = watch ? "移除自选" : "加入自选", alertEditorKey !== selectedKey && (alertEditorKey = selectedKey, controls.querySelector("[data-alert-below]").value = watch?.below ?? "", controls.querySelector("[data-alert-above]").value = watch?.above ?? "", controls.querySelector("[data-alert-enabled]").checked = !!watch?.enabled, controls.querySelector("[data-alert-message]").textContent = "");
+      let analysis = root.querySelector("[data-price-analysis]"), dist = describeListingDistribution(lastState?.market, selectedKey);
+      analysis.textContent = dist.levelCount ? "当前挂单价位分布 (" + dist.levelCount + "档) | " + dist.levels.map(([p, q2]) => fmtPrice2(p) + " × " + q2).join(" | ") + (dist.levelCount > dist.levels.length ? " …" : "") : "", els.detail.setAttribute("data-key", selectedKey), els.detailName.textContent = rowData.name, els.detailRarity.textContent = rowData.rarity || "未知", els.detailRarity.setAttribute("data-rarity", rowData.rarity || "");
+      let flowText = lastState?.source === "server" ? "成交未知" : `估 ${rowData.fills} 笔 ${rowData.sold} 件`;
+      els.detailMeta.textContent = rowData.off ? `已下架 · ${flowText}` : `最低挂单 ${fmtPrice2(rowData.lo)} · 中位价估算 ${fmtPrice2(rowData.mid)} · 最高 ${fmtPrice2(rowData.hi)} · 上架 ${rowData.n} 个 · ${flowText}`;
       let chart = ensureDetailChart();
+      if (lastState?.source === "server") {
+        let item = historyFor(rowData.name, rowData.rarity);
+        if (item.data?.candles.length >= 2) {
+          let first = item.data.candles[0], last = item.data.candles.at(-1);
+          analysis.textContent += " | 最低挂单收盘变化 " + fmtPct2((last.close - first.close) / first.close), first.totalQty != null && last.totalQty != null && (analysis.textContent += " | 在售数量变化 " + (last.totalQty - first.totalQty) + " (" + first.totalQty + " → " + last.totalQty + ")");
+        }
+        let label = "服务器最低挂单价历史", bars = item.data?.candles || [], footnote = label + " | 非成交价";
+        if (item.data && (footnote += " | 缺失时段不补价 | " + new Date(item.data.fetchedAt).toLocaleString("zh-CN") + " | " + item.data.intervalMs / 6e4 + " min"), chartKind === "line")
+          chart.setData({ kind: "line", series: historyLineSeries([{ data: item.data, series: { id: "floor", label, color: "#2a9a7c" } }]), rangeDays, emptyText: historyText([item]) }, { sync: syncDraw });
+        else if (chart.setData({ kind: "candles", bars, periodMs: item.data?.intervalMs, rangeDays, barMin, emptyText: historyText([item]) }, { sync: syncDraw }), bars.length > 1) {
+          let gaps = (bars.at(-1).ts - bars[0].ts) / item.data.intervalMs + 1 - bars.length;
+          gaps > 0 && (footnote += " | K线按有记录的周期排列，中间 " + gaps + " 个周期无记录");
+        }
+        item.status !== "ready" && (footnote += " | " + historyText([item])), els.detailFootnote.textContent = footnote;
+        return;
+      }
       if (chartKind === "line") {
         let lineData = adapter.getTitleLines(selectedKey, { rangeDays, barMin }) || {};
         chart.setData(
@@ -18991,7 +20114,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       }
       let nameBtn = (row) => `<button type="button" class="lsb-title-quotes-name" data-board-key="${escHtml(row.key)}">${escHtml(row.name)}</button>`, moverLine = (row, isUp) => {
         let sign = row.delta > 0 ? "+" : "", cls = isUp ? "is-up" : "is-down";
-        return `<div class="lsb-title-quotes-mover">${nameBtn(row)}<span class="lsb-extra-num lsb-extra-delta ${cls}">${sign}${escHtml(fmtPrice2(row.delta))} · ${escHtml(fmtPct2(row.pct))} · 估 ${row.fills || 0}笔 ${row.sold || 0}件</span></div>`;
+        return `<div class="lsb-title-quotes-mover">${nameBtn(row)}<span class="lsb-extra-num lsb-extra-delta ${cls}">${sign}${escHtml(fmtPrice2(row.delta))} · ${escHtml(fmtPct2(row.pct))} · ${state.source === "server" ? "成交未知" : `估 ${row.fills || 0}笔 ${row.sold || 0}件`}</span></div>`;
       }, summarySide = (label, items) => {
         if (!items?.length) return "";
         let shown = items.slice(0, 20), tail = items.length > 20 ? " 等" : "";
@@ -19003,24 +20126,51 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       if (disposed) return;
       nextProvider && (adapter = buildFallbackAdapter(nextProvider));
       let state = adapter.getBoardState({ rangeDays, barMin }) || {};
-      lastState = state, allRows = Array.isArray(state.rows) ? state.rows : [], rowIndexByKey.clear();
+      state.source !== "server" && lastState?.source === "server" && clearHistory(), visibleHistory.clear(), lastState = state;
+      let histToolbar = root.querySelector("[data-history-toolbar]");
+      histToolbar.hidden = state.source !== "server", histToolbar.querySelector("[data-history-period]").value = historyInterval || "", renderWatchList();
+      let note = root.querySelector("[data-quotes-price-note]");
+      note && (note.textContent = state.source === "server" ? "服务器公开挂单 | 总览与称号图表使用最低挂单价历史；大盘为当前会话指数，不推断成交" : "成交为挂单剩余变化的估计，含下架/撤单，不是真成交"), allRows = Array.isArray(state.rows) ? state.rows : [], rowIndexByKey.clear();
       for (let i = 0; i < allRows.length; i++) rowIndexByKey.set(allRows[i].key, i);
       if (syncToolbarState(), syncSortHeaders(), renderStatus(state), boardView === "quotes") {
-        renderAnchors(state.anchors);
-        let anchorData = adapter.getAnchorSeries({ rangeDays, barMin }) || {}, snapCnt = state.snapCount ?? state.series?.length ?? 0;
-        ensureOverviewChart().setData(
-          {
-            kind: "line",
-            series: anchorData.series,
-            points: anchorData.points,
-            keys: anchorData.keys || ANCHOR_ROLES,
-            rangeDays,
-            emptyText: snapCnt === 1 ? "再等一轮巡检后开始绘制折线。" : "还没采到行情。打开交易页或等下一轮巡检。"
-          },
-          { sync }
-        ), refilterAndSort(), renderDetailDrawer(sync);
+        if (renderAnchors(state.anchors), state.source === "server") {
+          let scope = rangeDays + "|" + barMin + "|" + historyInterval;
+          (historyScope !== scope || !historyAnchors?.length) && (historyScope = scope, historyAnchors = (state.anchors || []).slice(0, 4));
+          let entries = historyAnchors.map((a) => {
+            let role = ANCHOR_ROLES.find((r) => r.id === a.role);
+            return { ...historyFor(a.name, a.rarity), series: { id: a.role, label: a.name + " (" + a.rarity + ")", color: role?.color || "#2a9a7c" } };
+          }), series = historyLineSeries(entries);
+          els.overviewLegend.textContent = "服务器各锚点的最低挂单价历史，非成交价；缺失时段不补价";
+          let ready = entries.find((e) => e.data);
+          ready && (els.overviewLegend.textContent += " | " + ready.data.intervalMs / 6e4 + " min | " + new Date(ready.data.fetchedAt).toLocaleString("zh-CN")), entries.some((e) => e.status !== "ready") && (els.overviewLegend.textContent += " | " + historyText(entries));
+          for (let e of entries) {
+            let el = doc.createElement("span");
+            el.style.color = e.series.color, el.textContent = " | " + e.series.label, els.overviewLegend.appendChild(el);
+          }
+          ensureOverviewChart().setData({ kind: "line", series, rangeDays, emptyText: historyText(entries) }, { sync });
+        } else {
+          els.overviewLegend.innerHTML = ANCHOR_ROLES.map((r) => `<span class="lsb-extra-chart-legend-item"><i class="lsb-extra-chart-dot" style="background:${r.color}"></i>${escHtml(r.label)}</span>`).join("");
+          let anchorData = adapter.getAnchorSeries({ rangeDays, barMin }) || {}, snapCnt = state.snapCount ?? state.series?.length ?? 0;
+          ensureOverviewChart().setData(
+            {
+              kind: "line",
+              series: anchorData.series,
+              points: anchorData.points,
+              keys: anchorData.keys || ANCHOR_ROLES,
+              rangeDays,
+              emptyText: snapCnt === 1 ? "再等一轮巡检后开始绘制折线。" : "还没采到行情。打开交易页或等下一轮巡检。"
+            },
+            { sync }
+          );
+        }
+        refilterAndSort(), renderDetailDrawer(sync);
       } else
         renderBoardPane(state, sync);
+      for (let key of historyReload) visibleHistory.has(key) || historyReload.delete(key);
+      if (state.source === "server") {
+        let now = Date.now(), until = historyWaitUntil(now), status = histToolbar.querySelector("[data-history-status]"), text2 = "最近500个时间桶" + (until > now ? " | 请求暂缓，" + new Date(until).toLocaleTimeString("zh-CN") + " 后可刷新" : "");
+        status.textContent !== text2 && (status.textContent = text2);
+      }
     }
     function selectKey(key, { switchToQuotes = !0, sync = !0 } = {}) {
       selectedKey = key || null, switchToQuotes && boardView !== "quotes" && (boardView = "quotes", persistPrefs()), update(null, { sync }), selectedKey && onSelectTitle && onSelectTitle(resolveRowData(selectedKey) || { key: selectedKey });
@@ -19028,6 +20178,38 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     let onClick = (e) => {
       let target = e.target;
       if (!target) return;
+      if (target.closest?.("[data-history-reload]")) {
+        reloadHistory(), update(null, { sync: !0 });
+        return;
+      }
+      if (target.closest?.("[data-watch-view]")) {
+        viewWatches = !viewWatches, renderWatchList();
+        return;
+      }
+      let watchKey2 = target.closest?.("[data-watch-key]")?.getAttribute("data-watch-key");
+      if (watchKey2) {
+        selectKey(watchKey2);
+        return;
+      }
+      let removeWatch = target.closest?.("[data-watch-remove]")?.getAttribute("data-watch-remove");
+      if (removeWatch) {
+        adapter.engine?.setWatch?.(removeWatch, null), alertEditorKey = null, update(null, { sync: !0 });
+        return;
+      }
+      if (selectedKey && target.closest?.("[data-watch-toggle]")) {
+        let old = adapter.engine?.getWatches?.().find((x) => x.key === selectedKey);
+        adapter.engine?.setWatch?.(selectedKey, old ? null : { enabled: !1 }), alertEditorKey = null, update(null, { sync: !0 });
+        return;
+      }
+      if (selectedKey && target.closest?.("[data-alert-save]")) {
+        let read = (n) => root.querySelector(n).value === "" ? null : Number(root.querySelector(n).value), below = read("[data-alert-below]"), above = read("[data-alert-above]"), enabled = root.querySelector("[data-alert-enabled]").checked, msg = root.querySelector("[data-alert-message]");
+        if ([below, above].some((x) => x != null && (!Number.isFinite(x) || x <= 0 || x > Number.MAX_SAFE_INTEGER)) || below != null && above != null && above <= below || enabled && below == null && above == null) {
+          msg.textContent = "阈值无效";
+          return;
+        }
+        adapter.engine?.setWatch?.(selectedKey, { below, above, enabled }), update(null, { sync: !0 }), msg.textContent = "已保存";
+        return;
+      }
       let viewBtn = target.closest?.("[data-board-view]");
       if (viewBtn) {
         let next = viewBtn.getAttribute("data-board-view");
@@ -19095,13 +20277,17 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     }, onInput = (e) => {
       e.target === els.searchInput && (searchQuery = els.searchInput.value || "", scrollTop = 0, els.viewport.scrollTop = 0, refilterAndSort());
     }, onChange = (e) => {
+      if (e.target.matches?.("[data-history-period]")) {
+        historyInterval = e.target.value || null, persistPrefs(), update(null, { sync: !0 });
+        return;
+      }
       e.target === els.hideOffCheck && (hideOff = !!els.hideOffCheck.checked, scrollTop = 0, els.viewport.scrollTop = 0, refilterAndSort());
     }, onScroll = () => {
       scrollTop = els.viewport.scrollTop || 0, scheduler ? scheduler.scheduleFrame(`quotes-vscroll:${root.id || "main"}`, paintVirtualWindow) : paintVirtualWindow();
     };
     root.addEventListener("click", onClick), root.addEventListener("input", onInput), root.addEventListener("change", onChange), els.viewport.addEventListener("scroll", onScroll, { passive: !0 }), update(null, { sync: !0 });
     function dispose() {
-      disposed || (disposed = !0, root.removeEventListener("click", onClick), root.removeEventListener("input", onInput), root.removeEventListener("change", onChange), els.viewport.removeEventListener("scroll", onScroll), overviewChart?.dispose(), detailChart?.dispose(), indexChart?.dispose(), overviewChart = detailChart = indexChart = null, poolRows.length = 0, root.remove());
+      disposed || (disposed = !0, clearHistory(), root.removeEventListener("click", onClick), root.removeEventListener("input", onInput), root.removeEventListener("change", onChange), els.viewport.removeEventListener("scroll", onScroll), overviewChart?.dispose(), detailChart?.dispose(), indexChart?.dispose(), overviewChart = detailChart = indexChart = null, poolRows.length = 0, root.remove());
     }
     return {
       root,
@@ -19147,22 +20333,30 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     if (!sold || !sold.parentNode) return null;
     let embedEl = doc.querySelector(".lsb-title-quotes-embed");
     embedEl || (embedEl = doc.createElement("section"), embedEl.className = "lsb-title-quotes-embed", embedEl.innerHTML = '<details class="lsb-title-quotes-fold"><summary class="lsb-title-quotes-fold-sum"><strong>称号行情</strong><span class="lsb-row-desc" data-embed-status>展开查看实时行情、K线与大盘</span></summary><div class="lsb-title-quotes-fold-body" data-embed-body></div></details>', sold.parentNode.insertBefore(embedEl, sold));
-    let body = embedEl.querySelector("[data-embed-body]"), board = createQuotesBoard(body, {
+    let body = embedEl.querySelector("[data-embed-body]"), details = embedEl.querySelector("details"), board = createQuotesBoard(body, {
       doc,
       win,
       scheduler,
       storage,
       provider,
-      showHeader: !1
-    });
-    return {
+      showHeader: !1,
+      isHistoryVisible: () => details.open
+    }), onToggle = () => {
+      details.open && board.update(provider, { sync: !0 });
+    };
+    details.addEventListener("toggle", onToggle);
+    function syncEmbedStatus(nextProvider) {
+      let status = nextProvider?.status?.(), label = embedEl.querySelector("[data-embed-status]");
+      label && (label.textContent = status?.source === "server" ? `服务器公开挂单${status.stale ? " · 陈旧" : ""}${status.fetchedAt ? ` · 快照 ${new Date(status.fetchedAt).toLocaleString("zh-CN")}` : " · 等待完整快照"}${status.lastErr ? " · 本轮失败" : ""}` : "展开查看实时行情、K线与大盘");
+    }
+    return syncEmbedStatus(provider), {
       el: embedEl,
       board,
       update(nextProvider) {
-        board.update(nextProvider);
+        nextProvider && (provider = nextProvider), board.update(nextProvider), syncEmbedStatus(provider);
       },
       dispose() {
-        board.dispose(), embedEl.remove();
+        details.removeEventListener("toggle", onToggle), board.dispose(), embedEl.remove();
       }
     };
   }
@@ -19206,23 +20400,23 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       rootEl.style.setProperty("--lsb-tx", `${x}px`), rootEl.style.setProperty("--lsb-ty", `${y}px`), rootEl.style.transform = `translate3d(${x}px,${y}px,0)`, rootEl.style.width = `${Math.round(r.width)}px`, collapsed || (rootEl.style.height = `${Math.round(r.height)}px`);
     }
     function applyCollapsed(next, persist = !0) {
-      collapsed = !!next, rootEl && (rootEl.classList.toggle("is-collapsed", collapsed), rootEl.style.minHeight = collapsed ? "0px" : `${FLOAT_MIN.height}px`, !collapsed && rect && (rootEl.style.height = `${Math.round(rect.height)}px`)), collapseBtn && (collapseBtn.textContent = collapsed ? "展开" : "收起"), persist && persistState();
+      collapsed = !!next, rootEl && (rootEl.classList.toggle("is-collapsed", collapsed), rootEl.style.minHeight = collapsed ? "0px" : `${FLOAT_MIN.height}px`, !collapsed && rect && (rootEl.style.height = `${Math.round(rect.height)}px`)), collapseBtn && (collapseBtn.textContent = collapsed ? "展开" : "收起"), persist && persistState(), collapsed || board?.update(provider, { sync: !0 });
     }
     function updateMiniTicker(stateObj = null) {
       if (!tickerEl) return;
-      let anchors = [], count = 0;
+      let anchors = [], count2 = 0, status = provider?.status?.(), remote = status?.source === "server";
       if (provider && typeof provider.getLatestAnchors == "function")
-        anchors = provider.getLatestAnchors() || [], count = provider.status?.()?.titleCount || 0;
+        anchors = provider.getLatestAnchors() || [], count2 = provider.status?.()?.titleCount || 0;
       else {
         let src = stateObj || (typeof provider?.getBoardState == "function" ? provider.getBoardState({ rangeDays: 7 }) : null);
-        anchors = src?.anchors || [], count = src?.rows?.length || 0;
+        anchors = src?.anchors || [], count2 = src?.rows?.length || 0;
       }
-      if (!anchors.length && !count) {
-        tickerEl.textContent = "等待行情…";
+      if (!anchors.length && !count2) {
+        tickerEl.textContent = remote ? "等待服务器行情…" : "等待行情…";
         return;
       }
-      let parts = [], hi = anchors.find((a) => a.role === "hi"), lo = anchors.find((a) => a.role === "lo");
-      hi && parts.push(`高 ${hi.name} ${fmtPrice2(hi.price)}`), lo && lo.name !== hi?.name && parts.push(`低 ${lo.name} ${fmtPrice2(lo.price)}`), count && parts.push(`${count} 称号`), tickerEl.textContent = parts.join(" · ");
+      let parts = remote ? [`服务器挂单${status.stale ? " · 陈旧" : ""}`] : [], hi = anchors.find((a) => a.role === "hi"), lo = anchors.find((a) => a.role === "lo");
+      hi && parts.push(`高 ${hi.name} ${fmtPrice2(hi.price)}`), lo && lo.name !== hi?.name && parts.push(`低 ${lo.name} ${fmtPrice2(lo.price)}`), count2 && parts.push(`${count2} 称号`), tickerEl.textContent = parts.join(" · ");
     }
     function commitDragAt(clientX, clientY) {
       if (!drag || !rootEl) return;
@@ -19290,6 +20484,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         provider,
         compact: !0,
         showHeader: !1,
+        isHistoryVisible: () => !collapsed,
         onSelectTitle
       }), rootEl;
     }
@@ -19556,8 +20751,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     return {
       root,
       update: render,
-      selectTarget(id) {
-        selectedTargetId = id || "ALL", render(lastPayload);
+      selectTarget(id2) {
+        selectedTargetId = id2 || "ALL", render(lastPayload);
       },
       setMode(mode) {
         modeFilter = ["both", "inventory", "no-inventory"].includes(mode) ? mode : "both", render(lastPayload);
@@ -19627,12 +20822,12 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         for (let i = 0; i < len; i++) rows.push({ t: buf.ts[i], p: buf.points[i] });
       }
     } else {
-      let raw = Array.isArray(payload?.series) ? payload.series : [], clean = [];
+      let raw = Array.isArray(payload?.series) ? payload.series : [], clean2 = [];
       for (let i = 0; i < raw.length; i++) {
         let t = finiteNumber(raw[i]?.t ?? raw[i]?.ts), p = finiteNumber(raw[i]?.p ?? raw[i]?.points);
-        t != null && p != null && clean.push({ t, p });
+        t != null && p != null && clean2.push({ t, p });
       }
-      rows = clean.filter((r) => r.t >= cutoff), rows.length < 2 && clean.length >= 2 && (rows = clean);
+      rows = clean2.filter((r) => r.t >= cutoff), rows.length < 2 && clean2.length >= 2 && (rows = clean2);
     }
     let inflow = 0, outflow = 0, peak = -1 / 0, maxDrawdown = 0, changes = [], sma2 = new Float64Array(rows.length), winSum = 0, winN = 7;
     for (let i = 0; i < rows.length; i++) {
@@ -19754,8 +20949,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
   }
   function formatSourceLabel(state) {
     if (!state) return "未读取";
-    let time = state.fetchedAt ? ` · ${new Date(state.fetchedAt).toLocaleString("zh-CN")}` : "";
-    return state.status === SOURCE_STATUS.LOADING ? "读取中…" : state.status === SOURCE_STATUS.OK ? `已更新${time}` : state.status === SOURCE_STATUS.PARTIAL ? `部分可用${time}` : state.status === SOURCE_STATUS.STALE ? `使用上次成功数据${time}` : state.status === SOURCE_STATUS.UNAVAILABLE ? `${state.error || "数据不足"}${time}` : "未读取";
+    let sourcePrefix = state.origin === "server" ? "服务器 · " : "", time = state.fetchedAt ? ` · ${new Date(state.fetchedAt).toLocaleString("zh-CN")}` : "";
+    return state.status === SOURCE_STATUS.LOADING ? "读取中…" : state.status === SOURCE_STATUS.OK ? `${sourcePrefix}已更新${time}` : state.status === SOURCE_STATUS.PARTIAL ? `部分可用${time}` : state.status === SOURCE_STATUS.STALE ? `${sourcePrefix}使用上次成功数据${time}` : state.status === SOURCE_STATUS.UNAVAILABLE ? `${sourcePrefix}${state.error || "数据不足"}${time}` : "未读取";
   }
   function cloneSafe(val) {
     try {
@@ -19765,7 +20960,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     }
   }
   function createWorkbench(options = {}) {
-    let runtime = options.runtime || null, api = options.api || runtime?.api || null, doc = options.doc || runtime?.doc || globalThis.document, win = options.win || runtime?.win || doc?.defaultView || globalThis.window, scheduler = options.scheduler || runtime?.scheduler || null, storage = options.storage || runtime?.storage || null, pluginId = options.pluginId || runtime?.pluginId || EXTRA_PLUGIN_ID, pluginName = options.pluginName || EXTRA_PLUGIN_NAME, onRefreshData = typeof options.onRefresh == "function" ? options.onRefresh : null, onSnapshotPoints = typeof options.onSnapshotPoints == "function" ? options.onSnapshotPoints : null, onMaterialHighlight = typeof options.onMaterialHighlight == "function" ? options.onMaterialHighlight : null, quotesProvider = options.quotesProvider || options.quotesEngine || null, pointsProvider = options.pointsProvider || options.pointsEngine || null, plannerProvider = options.plannerProvider || options.plannerEngine || null, disposed = !1, activeView = "overview", collapsed = !1, rect = null, calculatedAt = null, windowEl = null, mountedViews = null, sourceState = createSourceStateMap(), data = {
+    let runtime = options.runtime || null, api = options.api || runtime?.api || null, doc = options.doc || runtime?.doc || globalThis.document, win = options.win || runtime?.win || doc?.defaultView || globalThis.window, scheduler = options.scheduler || runtime?.scheduler || null, storage = options.storage || runtime?.storage || null, pluginId = options.pluginId || runtime?.pluginId || EXTRA_PLUGIN_ID, pluginName = options.pluginName || EXTRA_PLUGIN_NAME, onRefreshData = typeof options.onRefresh == "function" ? options.onRefresh : null, onSnapshotPoints = typeof options.onSnapshotPoints == "function" ? options.onSnapshotPoints : null, externalLiveData = options.externalLiveData === !0, onMaterialHighlight = typeof options.onMaterialHighlight == "function" ? options.onMaterialHighlight : null, quotesProvider = options.quotesProvider || options.quotesEngine || null, pointsProvider = options.pointsProvider || options.pointsEngine || null, plannerProvider = options.plannerProvider || options.plannerEngine || null, disposed = !1, activeView = "overview", collapsed = !1, rect = null, calculatedAt = null, windowEl = null, mountedViews = null, sourceState = createSourceStateMap(), data = {
       points: null,
       series: [],
       pointsBuffer: null,
@@ -19777,7 +20972,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       inventory: {},
       inventoryAvailable: !1,
       market: null
-    }, plans = null, refreshPromise = null, refreshController = null, interaction = null, pendingPointer = null, dragRaf = null, overviewPlanner = null, forgePlanner = null, pointsView = null, quotesBoard = null, floatingQuotes = null, eventUnsubs = [], tabDisposer = null, skinBridge = null;
+    }, plans = null, refreshPromise = null, refreshController = null, interaction = null, pendingPointer = null, dragRaf = null, overviewPlanner = null, forgePlanner = null, pointsView = null, quotesBoard = null, floatingQuotes = null, eventUnsubs = [], tabDisposer = null, skinBridge = null, integrationsRegistered = !1;
     function viewport() {
       return {
         width: Math.max(1, finiteNumber(win?.innerWidth, 1024)),
@@ -19948,10 +21143,10 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let { headStatus, sourcesMap } = mountedViews;
       headStatus && (headStatus.textContent = `可拖动 · ${formatSourceLabel(sourceState.market)}`);
       for (let i = 0; i < SOURCE_KEYS.length; i++) {
-        let key = SOURCE_KEYS[i], node = sourcesMap.get(key);
-        if (!node) continue;
+        let key = SOURCE_KEYS[i], node2 = sourcesMap.get(key);
+        if (!node2) continue;
         let st = sourceState[key];
-        node.el.classList.toggle("is-loading", st.status === SOURCE_STATUS.LOADING), node.el.setAttribute("data-status", st.status), node.span.textContent = formatSourceLabel(st);
+        node2.el.classList.toggle("is-loading", st.status === SOURCE_STATUS.LOADING), node2.el.setAttribute("data-status", st.status), node2.span.textContent = formatSourceLabel(st);
       }
     }
     function updateOverviewView() {
@@ -19993,7 +21188,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           portfolioValue: data.portfolioValue ?? providerPayload?.portfolioValue ?? null,
           inventory: data.inventoryAvailable ? data.inventory : null,
           inventoryCounts: data.inventoryAvailable && plannerProvider?.getInventoryVector?.() || null,
-          orderBook: quotesProvider?.orderBook || null,
+          orderBook: quotesProvider?.status?.().source === "server" ? plannerProvider?.getOrderBook?.() || null : quotesProvider?.orderBook || null,
           market: data.market || null,
           plans,
           targetShortfall: computeTargetShortfall(),
@@ -20171,14 +21366,14 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       floatingQuotes?.close();
     }
     function registerHydrogenIntegrations() {
-      injectExtraStyles(doc, api), typeof api?.ui?.tab == "function" && (tabDisposer = api.ui.tab({
+      disposed || integrationsRegistered || (integrationsRegistered = !0, typeof api?.ui?.tab == "function" && (tabDisposer = api.ui.tab({
         id: pluginId,
         name: pluginName,
         order: 64,
         render(host) {
           injectExtraStyles(doc, api), host.classList.add("lsb-extra-root");
           let shell = doc.createElement("div");
-          shell.className = "lsb-extra-section", shell.style.margin = "0 0 12px", shell.innerHTML = `<div class="lsb-extra-section-head"><h3>${escHtml4(pluginName)} · 极速工作台</h3><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="lsb-extra-btn is-primary" data-panel-open-wb>打开独立工作台窗口</button><button type="button" class="lsb-extra-btn" data-panel-open-float>打开行情浮窗</button></div></div><p class="lsb-row-desc" style="margin:0">集成实时称号行情 K 线/大盘、UR 合成路径最优规划、熔炼材料筛选与积分净值趋势分析。</p>`;
+          shell.className = "lsb-extra-section", shell.style.margin = "0 0 12px", shell.innerHTML = `<div class="lsb-extra-section-head"><h3>${escHtml4(pluginName)} · 极速工作台</h3><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="lsb-extra-btn is-primary" data-panel-open-wb>打开独立工作台窗口</button><button type="button" class="lsb-extra-btn" data-panel-open-float>打开行情浮窗</button>` + (typeof options.onOpenCommandPalette == "function" ? '<button type="button" class="lsb-extra-btn" data-panel-open-command>打开命令面板</button>' : "") + '</div></div><p class="lsb-row-desc" style="margin:0">集成实时称号行情 K 线/大盘、UR 合成路径最优规划、熔炼材料筛选与积分净值趋势分析。</p>';
           let tabNav = doc.createElement("div");
           tabNav.className = "lsb-extra-seg", tabNav.style.marginTop = "10px", tabNav.innerHTML = '<button type="button" data-panel-sub="market" class="is-primary">行情看板</button><button type="button" data-panel-sub="points">积分趋势</button><button type="button" data-panel-sub="forge">UR 规划</button><button type="button" data-panel-sub="settings">插件设置</button>', shell.appendChild(tabNav);
           let body = doc.createElement("div");
@@ -20241,6 +21436,10 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
               openFloat({ expand: !0 });
               return;
             }
+            if (e.target?.closest?.("[data-panel-open-command]")) {
+              options.onOpenCommandPalette?.();
+              return;
+            }
             let subBtn = e.target?.closest?.("[data-panel-sub]");
             subBtn && mountSub(subBtn.getAttribute("data-panel-sub"));
           }), mountSub("market"), () => {
@@ -20256,20 +21455,25 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           });
         },
         openFloat: () => openFloat({ expand: !0 }),
+        openCommandPalette: options.onOpenCommandPalette,
         hasSettings: !0
-      }));
+      })));
     }
-    typeof runtime?.on == "function" && eventUnsubs.push(
+    typeof runtime?.on == "function" && (eventUnsubs.push(
       runtime.on(EVENTS.QUOTES_UPDATED, () => {
-        windowEl && activeView === "market" && schedulePaint(!1), floatingQuotes?.update(quotesProvider, { sync: !1 });
+        !externalLiveData && windowEl && activeView === "market" && schedulePaint(!1), floatingQuotes?.update(quotesProvider, { sync: !1 });
       }),
+      runtime.on(EVENTS.QUOTES_ERROR, () => {
+        !externalLiveData && windowEl && activeView === "market" && schedulePaint(!1), floatingQuotes?.update(quotesProvider, { sync: !1 });
+      })
+    ), externalLiveData || eventUnsubs.push(
       runtime.on(EVENTS.POINTS_UPDATED, () => {
         windowEl && (activeView === "points" || activeView === "overview") && schedulePaint(!1);
       }),
       runtime.on(EVENTS.PLANNER_UPDATED, () => {
         windowEl && (activeView === "forge" || activeView === "overview") && schedulePaint(!1);
       })
-    ), restoreSnapshot(), loadPersistedChrome();
+    )), restoreSnapshot(), loadPersistedChrome();
     function getState() {
       return {
         rect: rect ? { ...rect } : null,
@@ -20337,8 +21541,15 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     let rolling = pointsEngine?.index?.snapshotRolling?.();
     return rolling ? rolling.win30d?.netRatePerDay > 0 ? rolling.win30d.netRatePerDay : rolling.win7d?.netRatePerDay > 0 ? rolling.win7d.netRatePerDay : rolling.win30d?.earnRatePerDay > 0 ? rolling.win30d.earnRatePerDay : rolling.win7d?.earnRatePerDay > 0 ? rolling.win7d.earnRatePerDay : null : null;
   }
-  function buildWorkbenchPayload({ runtime, quotes, points, planner }) {
-    let plannerState = planner.getState(), pData = plannerState.data || {}, pSources = plannerState.sources || {}, marketData = quotes.getMarketData() || pData.market || null, curPoints = points.lastPoints() ?? points.currentPoints() ?? runtime.currentPoints(), invValuation = planner.getInventoryValuation(), portfolioValue = invValuation?.available ? finiteNumber(invValuation.totalMid, null) : null, dailyEarnRate = resolveDailyEarnRate(points), pointsSource = points.sourceState(), quotesStatus = quotes.status(), marketSource = pSources.market && pSources.market.status !== SOURCE_STATUS.IDLE ? { ...pSources.market } : {
+  function buildWorkbenchPayload({ runtime, quotes, points, planner, readPointsSeries }) {
+    let plannerState = planner.getState(), pData = plannerState.data || {}, pSources = plannerState.sources || {}, quotesStatus = quotes.status(), marketData = quotes.getMarketData() || (quotesStatus.source === "server" ? null : pData.market) || null, curPoints = points.lastPoints() ?? points.currentPoints() ?? runtime.currentPoints(), invValuation = planner.getInventoryValuation(), portfolioValue = invValuation?.available ? finiteNumber(invValuation.totalMid, null) : null, dailyEarnRate = resolveDailyEarnRate(points), pointsSource = points.sourceState(), marketSource2 = quotesStatus.source === "server" ? {
+      status: marketData ? quotesStatus.stale ? SOURCE_STATUS.STALE : SOURCE_STATUS.OK : quotesStatus.lastErr ? SOURCE_STATUS.UNAVAILABLE : SOURCE_STATUS.IDLE,
+      fetchedAt: marketData?.fetchedAt || null,
+      error: quotesStatus.lastErr,
+      stale: quotesStatus.stale,
+      origin: "server",
+      issues: []
+    } : pSources.market && pSources.market.status !== SOURCE_STATUS.IDLE ? { ...pSources.market } : {
       status: marketData ? SOURCE_STATUS.OK : quotesStatus.lastErr ? SOURCE_STATUS.UNAVAILABLE : SOURCE_STATUS.IDLE,
       fetchedAt: finiteNumber(marketData?.fetchedAt ?? quotesStatus.lastAt, null),
       error: marketData ? null : quotesStatus.lastErr || null,
@@ -20355,11 +21566,11 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         recipes: pSources.recipes || { status: SOURCE_STATUS.IDLE, fetchedAt: null, error: null, stale: !1, issues: [] },
         gacha: pSources.gacha || { status: SOURCE_STATUS.IDLE, fetchedAt: null, error: null, stale: !1, issues: [] },
         inventory: pSources.inventory || { status: SOURCE_STATUS.IDLE, fetchedAt: null, error: null, stale: !1, issues: [] },
-        market: marketSource
+        market: marketSource2
       },
       data: {
         points: curPoints,
-        series: points.index?.toLegacySeries?.("all") || [],
+        series: readPointsSeries(),
         pointsBuffer: points.buffer,
         portfolioValue,
         dailyEarnRate,
@@ -20386,7 +21597,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       enableAutoStart: !1,
       enableElection: options.enableElection !== !1,
       now: options.now,
-      tabId: options.tabId
+      tabId: options.tabId,
+      serverFetcher: options.serverFetcher
     }), points = createPointsEngine(runtime, {
       autoStart: options.autoStartPoints !== !1,
       now: options.now
@@ -20396,7 +21608,12 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       autoStartSelector: options.autoStartSelector ?? cfg0.enableForgeSelect !== !1,
       fetchPage: options.fetchPage || null,
       timeoutMs: options.timeoutMs
-    }), marketEmbed = null, disposed = !1, cleanups = [];
+    }), lastPointsIndex = null, lastPointsVersion = -1, legacyPointsSeries = [];
+    function readPointsSeries() {
+      let index = points.index;
+      return index ? ((index !== lastPointsIndex || index.version !== lastPointsVersion || !Number.isInteger(index.version)) && (lastPointsIndex = index, lastPointsVersion = index.version, legacyPointsSeries = index.toLegacySeries("all")), legacyPointsSeries) : [];
+    }
+    let makePayload = () => buildWorkbenchPayload({ runtime, quotes, points, planner, readPointsSeries }), marketEmbed = null, disposed = !1, cleanups = [];
     async function refreshAll(signal) {
       if (disposed) return null;
       if (signal?.aborted) throw createAbortError("刷新已取消");
@@ -20408,14 +21625,14 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       if (signal?.aborted) throw createAbortError("刷新已取消");
       if (pointsRes.status === "rejected" && isAbortError(pointsRes.reason) || quotesRes.status === "rejected" && isAbortError(quotesRes.reason) || plannerRes.status === "rejected" && isAbortError(plannerRes.reason))
         throw createAbortError("刷新已取消");
-      if (quotesRes.status === "fulfilled") {
+      if (quotesRes.status === "fulfilled" && quotes.status().source !== "server") {
         let ob = quotes.getOrderBook();
         ob && ob.fetchedAt > 0 && planner.solver.setMarket(ob);
       }
       let freshPoints = points.lastPoints() ?? points.currentPoints() ?? runtime.currentPoints();
       planner.updatePoints(freshPoints);
-      let payload = buildWorkbenchPayload({ runtime, quotes, points, planner });
-      if (quotesRes.status === "fulfilled")
+      let payload = makePayload();
+      if (quotesRes.status === "fulfilled" && quotes.status().source !== "server")
         payload.sources.market = {
           status: SOURCE_STATUS.OK,
           fetchedAt: finiteNumber(quotesRes.value?.fetchedAt, Date.now()),
@@ -20423,7 +21640,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           stale: !1,
           issues: []
         };
-      else if (quotesRes.status === "rejected") {
+      else if (quotesRes.status === "rejected" && quotes.status().source !== "server") {
         let hasMarket = !!payload.data.market;
         payload.sources.market = {
           status: hasMarket ? SOURCE_STATUS.STALE : SOURCE_STATUS.UNAVAILABLE,
@@ -20443,11 +21660,13 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     }
     async function snapshotPointsNow() {
       if (disposed) return null;
-      let added = await points.autoSnap(!0), payload = buildWorkbenchPayload({ runtime, quotes, points, planner });
+      let added = await points.autoSnap(!0), payload = makePayload();
       return api?.ui?.toast && api.ui.toast(added ? "已记录当前积分" : "当前积分未变化", { type: "success" }), payload;
     }
     let workbench = createWorkbench({
       runtime,
+      externalLiveData: !0,
+      onOpenCommandPalette: () => commandPalette.open(),
       quotesProvider: quotes,
       pointsProvider: points,
       plannerProvider: planner,
@@ -20459,10 +21678,24 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         } catch {
         }
       }
+    }), commandPalette = createCommandPalette({
+      doc: runtime.doc,
+      win: runtime.win,
+      getCommands: () => createCommandCatalog({ api, workbench }),
+      onError: () => api?.ui?.toast?.("无法打开该操作，可能已停用对应模块。", { type: "error" })
+    }), commandKeys = createCommandShortcut({
+      doc: runtime.doc,
+      win: runtime.win,
+      // Read persisted config only for potential shortcut chords, including changes from other tabs.
+      getShortcut: () => runtime.config().commandShortcut,
+      onOpen: () => commandPalette.open(),
+      isOpen: commandPalette.isOpen
     });
-    workbench.setData(buildWorkbenchPayload({ runtime, quotes, points, planner }), { sync: !0 });
+    commandKeys.start(), cleanups.push(() => commandKeys.dispose(), () => commandPalette.dispose()), workbench.setData(makePayload(), { sync: !0 });
     let syncLiveToWorkbench = () => {
-      disposed || workbench.setData(buildWorkbenchPayload({ runtime, quotes, points, planner }), { sync: !1 });
+      disposed || runtime.afterEmit("workbench:payload", () => {
+        disposed || workbench.setData(makePayload(), { sync: !1 });
+      });
     };
     cleanups.push(
       runtime.on(EVENTS.QUOTES_UPDATED, () => {
@@ -20471,6 +21704,9 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             marketEmbed.update(quotes);
           } catch {
           }
+      }),
+      runtime.on(EVENTS.QUOTES_ERROR, () => {
+        syncLiveToWorkbench(), marketEmbed?.update(quotes);
       }),
       runtime.on(EVENTS.POINTS_UPDATED, syncLiveToWorkbench),
       runtime.on(EVENTS.PLANNER_UPDATED, syncLiveToWorkbench)
@@ -20510,7 +21746,9 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
     };
     if (typeof api?.on == "function") {
       try {
-        let offRoute = api.on("route:changed", scheduleMarketEmbedSync);
+        let offRoute = api.on("route:changed", () => {
+          commandPalette.close(), scheduleMarketEmbedSync();
+        });
         typeof offRoute == "function" && cleanups.push(offRoute);
       } catch {
       }
@@ -20525,7 +21763,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         let offCfg = api.on(`config:changed:${runtime.pluginId}`, () => {
           if (disposed) return;
           let nextCfg = runtime.config();
-          syncMarketEmbed(), nextCfg.enableForgeSelect === !1 ? planner.selector.dispose() : planner.selector.isMounted() || planner.selector.start(), points.syncCoexistence();
+          syncMarketEmbed(), nextCfg.enableForgeSelect === !1 ? planner.selector.stop() : planner.selector.isMounted() || planner.selector.start(), points.syncCoexistence();
         });
         typeof offCfg == "function" && cleanups.push(offCfg);
       } catch {
@@ -20551,7 +21789,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       quotes,
       planner,
       points,
-      workbench
+      workbench,
+      commandPalette
     });
     runtime.safeHandle(RPC.EXTRA_OPEN, openWorkbenchHook), runtime.safeHandle(RPC.EXTRA_OPEN_FLOAT, openFloatHook), runtime.safeHandle(RPC.EXTRA_STATE, () => workbench.state()), runtime.safeHandle(RPC.EXTRA_REFRESH, () => workbench.refresh()), runtime.safeHandle(RPC.EXTRA_DEBUG, buildDebugPayload), runtime.safeHandle(RPC.WORKBENCH_OPEN, openWorkbenchHook), runtime.safeHandle(RPC.WORKBENCH_DEBUG, buildDebugPayload), syncMarketEmbed(), options.autoStartQuotes !== !1 && quotes.start();
     function dispose() {
@@ -20562,7 +21801,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             cleanups[i]();
           } catch {
           }
-        cleanups.length = 0, workbench.dispose(), planner.dispose(), points.dispose(), quotes.dispose(), runtime.dispose();
+        cleanups.length = 0, workbench.dispose(), planner.dispose(), points.dispose(), quotes.dispose(), runtime.dispose(), lastPointsIndex = null, legacyPointsSeries = [], removeExtraStyles(runtime.doc);
       }
     }
     return typeof api?.onDispose == "function" && api.onDispose(dispose), {
@@ -20573,6 +21812,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       planner,
       points,
       workbench,
+      commandPalette,
       openWindow: openWorkbenchHook,
       closeWindow: () => workbench.closeWindow(),
       openFloat: openFloatHook,
@@ -20728,7 +21968,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let manifest2 = {
         id: "resume-reading",
         name: "断点续读",
-        version: "1.0.7",
+        version: "1.0.9",
         description: "记住每帖读到哪层，回来一键续读，未读楼层标 NEW",
         author: "you",
         requires: { base: "^0.1.0" },
@@ -20745,7 +21985,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         api.on("config:changed:resume-reading", () => {
           cfg = api.config();
         });
-        let tidOf = () => api.page.id, floorOf = (li) => {
+        let tidOf = () => api.page.id, clearMarker = () => api.store.get("positions-cleared", ""), validPoint = (f, p) => Number.isSafeInteger(f) && f >= 0 && Number.isSafeInteger(p) && p >= 1, floorOf = (li) => {
           let raw = li.getAttribute("data-floor");
           if (raw && /^\d+$/.test(raw)) return Number(raw);
           let m = (li.querySelector(".post-floor")?.textContent || "").match(/#?\s*(\d+)\s*$/);
@@ -20762,24 +22002,26 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         function saveRec(rec, tidArg) {
           let t = tidArg || tidOf();
           if (!Number.isSafeInteger(Number(t)) || Number(t) <= 0) return null;
-          let all = loadAll();
-          return all[t] = { ...all[t] || {}, ...rec, ts: rec.ts || Date.now() }, api.store.set("positions", prune(all)), api.emit("changed", { topicId: Number(t) }), all[t];
+          let all = loadAll(), old = all[t], oldFloor = Number(old?.f), oldPage = Number(old?.p || 1), floor = Number(rec.f), page = Number(rec.p || 1), keep = validPoint(oldFloor, oldPage) && (!validPoint(floor, page) || oldFloor >= floor);
+          if (!keep && !validPoint(floor, page)) return null;
+          let next = { ...old, ...rec, f: keep ? oldFloor : floor, p: keep ? oldPage : page, ts: Math.max(Number(old?.ts) || 0, rec.ts || Date.now()) };
+          return !next.title && old?.title && (next.title = old.title), (old?.observedAt || 0) > (rec.observedAt || 0) && (next.observedAt = old.observedAt, next.observedReplies = old.observedReplies), api.store.set("positions", prune({ ...all, [t]: next })), api.emit("changed", { topicId: Number(t) }), next;
         }
         let load = () => loadAll()[tidOf()] || null;
         function records() {
-          return Object.entries(prune(loadAll())).flatMap(([id, r]) => {
-            let topicId = Number(id), floor = Number(r.f), page = Number(r.p || 1);
+          return Object.entries(prune(loadAll())).flatMap(([id2, r]) => {
+            let topicId = Number(id2), floor = Number(r.f), page = Number(r.p || 1);
             if (!Number.isSafeInteger(topicId) || topicId <= 0 || !Number.isSafeInteger(floor) || floor < 0 || !Number.isSafeInteger(page) || page < 1 || !Number.isFinite(Number(r.ts))) return [];
             let href = api.routes.topic(topicId, page) + (floor > 0 ? `${page > 1 ? "&" : "?"}floor=${floor}` : "");
-            return [{ topicId, title: typeof r.title == "string" ? r.title : "", floor, page, updatedAt: Number(r.ts), source: "resume-reading", href }];
+            return [{ topicId, title: typeof r.title == "string" ? r.title : "", floor, page, updatedAt: Number(r.ts), source: "resume-reading", href, ...Number.isSafeInteger(r.observedReplies) && r.observedReplies >= 0 && Number.isFinite(r.observedAt) ? { observedReplies: r.observedReplies, observedAt: r.observedAt } : {} }];
           }).sort((a, b) => b.updatedAt - a.updatedAt || b.topicId - a.topicId);
         }
         api.handle("resume-reading:list", records), api.handle("resume-reading:get", ({ topicId } = {}) => records().find((r) => r.topicId === Number(topicId)) || null);
         function startTopic() {
-          let topicId = api.page.id, page = api.page.page || 1, title = api.snapshot?.topic?.title || "", disposers = [], own = (fn) => disposers.push(fn), hideTimers = /* @__PURE__ */ new Set(), hiding = /* @__PURE__ */ new WeakSet(), alive = !0, curFloor = 0, dirty = !1;
+          let topicId = api.page.id, page = api.page.page || 1, title2 = api.snapshot?.topic?.title || "", marker = clearMarker(), disposers = [], own2 = (fn) => disposers.push(fn), hideTimers = /* @__PURE__ */ new Set(), hiding = /* @__PURE__ */ new WeakSet(), alive = !0, curFloor = 0, dirty = !1, saveHere = (rec) => marker === clearMarker() ? saveRec({ title: title2, ...rec }, topicId) : null;
           function throttle2(fn, wait) {
             let t = null, last = 0;
-            return own(() => clearTimeout(t)), () => {
+            return own2(() => clearTimeout(t)), () => {
               if (!alive) return;
               let rem = wait - (Date.now() - last);
               rem <= 0 ? (clearTimeout(t), t = null, last = Date.now(), fn()) : t || (t = setTimeout(() => {
@@ -20788,7 +22030,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             };
           }
           let flush = () => {
-            dirty && (dirty = !1, saveRec({ f: curFloor, p: page, title }, topicId));
+            dirty && (dirty = !1, saveHere({ f: curFloor, p: page }));
           }, flushLater = throttle2(flush, 1200);
           function lastVisibleFloor() {
             let max = 0;
@@ -20808,7 +22050,9 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           }, 600), onVisibility = () => {
             document.hidden && flush();
           }, saved = loadAll()[topicId] || null, valid = saved && saved.f >= (cfg.minAsk || 3);
-          curFloor = Number(saved?.f) || 0, saveRec({ f: saved?.f || 0, p: saved?.p || page, title: title || saved?.title || "" }, topicId), api.ui.style(
+          curFloor = Number(saved?.f) || 0;
+          let observedTopic = api.snapshot?.topic, observed = Number(observedTopic?.id) === Number(topicId) ? observedTopic.replies : null, observation = Number.isSafeInteger(observed) && observed >= 0 ? { observedReplies: observed, observedAt: Date.now() } : {};
+          saveHere({ f: saved?.f || 0, p: saved?.p || page, ...observation }), api.ui.style(
             ".lsb-new{display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:#fff;background:var(--brand,#5eaaa0);border-radius:4px;padding:1px 5px;vertical-align:middle;line-height:1.3}li.post-entry.lsb-flash{background:var(--warning-soft,#fff3d6)!important;transition:background 1.4s ease}.lsb-resume-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:64px;z-index:99997;display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;background:var(--panel,#fff);border:1px solid var(--line,#ddd);color:var(--text,#222);font-size:13px;box-shadow:0 6px 20px var(--shadow-medium,rgba(0,0,0,.2))}.lsb-resume-bar .lsb-btn{white-space:nowrap}"
           );
           let newAnchor = (li) => [...li.querySelectorAll(".post-user-group")].find((g) => g.classList.contains("user-uid-badge") || /^UID\b/i.test((g.textContent || "").trim())) || li.querySelector("a.post-title.post-author");
@@ -20845,7 +22089,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           let markNode = (li) => {
             valid && setUnread(li, floorOf(li) > saved.f);
           }, unreadCount = valid ? markUnread(saved.f) : 0;
-          window.addEventListener("scroll", onScroll, { passive: !0 }), window.addEventListener("pagehide", flush), document.addEventListener("visibilitychange", onVisibility), own(() => {
+          window.addEventListener("scroll", onScroll, { passive: !0 }), window.addEventListener("pagehide", flush), document.addEventListener("visibilitychange", onVisibility), own2(() => {
             window.removeEventListener("scroll", onScroll), window.removeEventListener("pagehide", flush), document.removeEventListener("visibilitychange", onVisibility);
             for (let t of hideTimers) clearTimeout(t);
             hideTimers.clear(), flush();
@@ -20876,20 +22120,20 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             else {
               let bar = document.createElement("div"), info = document.createElement("span"), go = document.createElement("button"), no = document.createElement("button");
               bar.className = "lsb-resume-bar", info.textContent = `上次读到 #${saved.f}${unreadCount ? ` · 还有 ${unreadCount} 层没看` : ""}${samePage ? "" : ` · 在第 ${saved.p} 页`}`, go.className = "lsb-btn is-primary", go.textContent = samePage ? "接着看" : `去第 ${saved.p} 页`, go.onclick = () => {
-                samePage ? jump(saved.f) : window.location.assign(api.routes.topic(topicId, saved.p)), bar.remove();
+                marker === clearMarker() && (samePage ? jump(saved.f) : window.location.assign(api.routes.topic(topicId, saved.p))), bar.remove();
               }, no.className = "lsb-btn", no.textContent = "忽略", no.onclick = () => bar.remove(), bar.append(info, go, no), document.body.appendChild(bar);
               let autoHide = setTimeout(() => bar.remove(), 15e3);
-              own(() => {
+              own2(() => {
                 clearTimeout(autoHide), bar.remove();
               });
             }
           }
           return {
-            load: () => loadAll()[topicId] || null,
+            marker,
             jump,
             markNode,
             unreadCount,
-            saveFloor: (f) => alive ? (curFloor = f, saveRec({ f, p: page, title }, topicId)) : null,
+            saveFloor: (f) => alive ? (curFloor = Math.max(curFloor, f), saveHere({ f, p: page })) : null,
             markCount: () => markUnread(curFloor || (saved ? saved.f : 0)),
             dispose() {
               alive = !1;
@@ -20905,6 +22149,11 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         syncTopic(), api.on("route:changed", syncTopic), api.dom.each("li.post-entry", (li) => session?.markNode(li)), api.onDispose(() => {
           session?.dispose(), session = null;
         });
+        let seenClear;
+        function observeClear({ marker } = {}) {
+          !marker || marker === seenClear || marker !== clearMarker() || (seenClear = marker, session && session.marker !== marker && (session.dispose(), session = null), api.emit("changed", {}));
+        }
+        api.tabs?.on?.("cleared", observeClear);
         let timeAgo = (ts) => {
           let s = Math.max(1, (Date.now() - ts) / 1e3);
           return s < 3600 ? `${Math.floor(s / 60)} 分钟前` : s < 86400 ? `${Math.floor(s / 3600)} 小时前` : `${Math.floor(s / 86400)} 天前`;
@@ -20918,10 +22167,19 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
               host.innerHTML = '<div class="lsb-empty">还没有阅读记录。</div>';
               return;
             }
-            host.innerHTML = `<div class="lsb-row-desc" style="margin-bottom:8px">共 ${Object.keys(all).length} 帖有记录（上限 ${cfg.cap}）</div>` + rows.map(([id, r]) => `<div class="lsb-row"><div class="lsb-row-main"><a class="lsb-row-name" href="${api.routes.topic(Number(id), r.p || 1)}">${api.util.esc(r.title || "帖子 #" + id)}</a><div class="lsb-row-desc">读到 #${r.f} · ${r.p > 1 ? `第 ${r.p} 页 · ` : ""}${timeAgo(r.ts)}</div></div></div>`).join("");
+            host.innerHTML = `<div class="lsb-row-desc" style="margin-bottom:8px">共 ${Object.keys(all).length} 帖有记录（上限 ${cfg.cap}）</div>` + rows.map(([id2, r]) => `<div class="lsb-row"><div class="lsb-row-main"><a class="lsb-row-name" href="${api.routes.topic(Number(id2), r.p || 1)}">${api.util.esc(r.title || "帖子 #" + id2)}</a><div class="lsb-row-desc">读到 #${r.f} · ${r.p > 1 ? `第 ${r.p} 页 · ` : ""}${timeAgo(r.ts)}</div></div></div>`).join("");
             let clear = document.createElement("button");
             clear.className = "lsb-btn", clear.textContent = "清空全部记录", clear.style.marginTop = "10px", clear.onclick = async () => {
-              await api.ui.confirm("确定清空所有阅读记录？不可恢复。") && (api.store.set("positions", {}), api.emit("changed", {}), api.ui.toast("已清空", { type: "success" }), host.innerHTML = "", api.ui.showTab("resume-reading"));
+              if (!await api.ui.confirm("确定清空所有阅读记录？不可恢复。重新打开帖子后才会记录新位置。") || api.signal?.aborted) return;
+              let marker = Date.now().toString(36) + ":" + Math.random().toString(36).slice(2);
+              try {
+                if (api.store.set("positions-cleared", marker), clearMarker() !== marker) throw new Error("clear marker not saved");
+                if (api.store.set("positions", {}), Object.keys(loadAll()).length) throw new Error("positions not cleared");
+              } catch {
+                api.ui.toast("无法清空阅读记录，请检查本地存储后重试。", { type: "error" });
+                return;
+              }
+              observeClear({ marker }), api.tabs?.post?.("cleared", { marker }), api.ui.toast("已清空", { type: "success" }), host.isConnected && api.ui.showTab("resume-reading");
             }, host.appendChild(clear);
           }
         }), api.handle("resume-reading:debug", () => ({
@@ -20942,40 +22200,79 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let manifest2 = {
         id: "reading-center",
         name: "阅读中心",
-        version: "1.1.1",
+        version: "1.1.3",
         description: "统一最近阅读、稍后阅读与继续阅读",
         author: "you",
         requires: { base: "^2.4.2" },
         permissions: ["read", "storage", "ui", "events"]
-      }, CAP = 500, BATCH = 50, validId2 = (v) => Number.isSafeInteger(Number(v)) && Number(v) > 0, hasObservedReplies = (record) => record.latest > record.baseline;
+      }, CAP = 500, BATCH = 50, validId2 = (v) => Number.isSafeInteger(Number(v)) && Number(v) > 0, hasObservedReplies = (record2) => record2.latest > record2.baseline;
       function setup(api) {
-        let alive = !0, generation2 = 0, view = null, viewRefs = null, history = [], sourceStatus = "unavailable", activeTab = "recent", query = "", limit = BATCH, laterRaw = null, laterParsed = null, onlyObserved = !1, EMPTY_LATER = Object.freeze({}), holdRows = /* @__PURE__ */ new Map(), holdRaw = null, holdParsed = EMPTY_LATER, readHolds = () => {
+        let alive = !0, generation2 = 0, view = null, viewRefs = null, history = [], sourceStatus = "unavailable", activeTab = "recent", query = "", limit = BATCH, laterRaw = null, laterParsed = null, onlyObserved = !1, replyUid = null, replies = [], replyStatus = "", replyTicket = 0, currentUid = () => !api.me?.guest && validId2(api.me?.uid) ? Number(api.me.uid) : null, EMPTY_LATER = Object.freeze({}), PRIORITIES = ["normal", "high", "low"], groupFilter = "*", priorityFilter = "*", historyIds = /* @__PURE__ */ new Set(), editingId = null, editingBaseline = null, batchingObservations = !1, metaKey = (id2) => "reading-meta:" + id2, groupName = (value) => typeof value == "string" && value.trim() !== "*" ? value.trim().slice(0, 40) : "";
+        function meta(id2) {
+          let x = api.store.get(metaKey(id2), null);
+          return {
+            group: groupName(x?.group),
+            priority: PRIORITIES.includes(x?.priority) ? x.priority : "normal",
+            replies: Number.isSafeInteger(x?.replies) && x.replies >= 0 ? x.replies : null,
+            observedAt: Number.isFinite(x?.observedAt) ? x.observedAt : null
+          };
+        }
+        function updateMeta(id2, patch) {
+          if (!validId2(id2)) return;
+          let old = meta(id2), next = { ...old, ...patch };
+          JSON.stringify(old) !== JSON.stringify(next) && api.store.set(metaKey(id2), next);
+        }
+        function observeReplies(id2, replies2) {
+          if (!validId2(id2) || !Number.isSafeInteger(replies2) || replies2 < 0 || readHolds()[id2] || !loadLater()[id2] && !historyIds.has(Number(id2))) return;
+          meta(id2).replies !== replies2 && updateMeta(id2, { replies: replies2, observedAt: Date.now() });
+        }
+        function progressText(x, m) {
+          if (!Number.isSafeInteger(x.floor) || x.floor < 0) return "未记录阅读位置";
+          let replies2 = Number.isSafeInteger(x.latest) ? x.latest : Number.isSafeInteger(x.observedReplies) && x.observedReplies >= 0 && (x.observedAt || 0) > (m.observedAt || 0) ? x.observedReplies : m.replies;
+          return replies2 === null || x.floor > replies2 ? "#" + x.floor + " | 总回复数未观察或已变更" : "#" + x.floor + " / " + replies2 + " 最近观察回复（位置非完读率）";
+        }
+        function groupOptions(list) {
+          return [...new Set(list.map((x) => x.org.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        }
+        async function clearGroup() {
+          let group = groupFilter;
+          if (group === "*" || group === "" || !await api.ui.confirm("将本地分组“" + group + "”中的项目移至未分组？阅读记录和优先级保留。")) return;
+          let keys = api.store.keys?.() || [];
+          for (let key of keys) {
+            let id2 = key.match(/^reading-meta:([1-9]\d*)$/)?.[1];
+            id2 && meta(id2).group === group && updateMeta(id2, { group: "" });
+          }
+          groupFilter = "*", paint();
+        }
+        let holdRows = /* @__PURE__ */ new Map(), holdRaw = null, holdParsed = EMPTY_LATER, readHolds = () => {
           let raw = api.store.get("held-topics", EMPTY_LATER);
-          return raw === holdRaw || (holdRaw = raw, holdParsed = Object.fromEntries(Object.entries(raw && typeof raw == "object" ? raw : {}).filter(([id, x]) => validId2(id) && x && typeof x.title == "string" && Number.isSafeInteger(x.baseline) && x.baseline >= 0 && Number.isSafeInteger(x.latest) && x.latest >= x.baseline && Number.isFinite(x.addedAt)))), holdParsed;
+          return raw === holdRaw || (holdRaw = raw, holdParsed = Object.fromEntries(Object.entries(raw && typeof raw == "object" ? raw : {}).filter(([id2, x]) => validId2(id2) && x && typeof x.title == "string" && Number.isSafeInteger(x.baseline) && x.baseline >= 0 && Number.isSafeInteger(x.latest) && x.latest >= x.baseline && Number.isFinite(x.addedAt)))), holdParsed;
         };
-        function changeHold(id, record) {
+        function changeHold(id2, record2) {
           let holds = { ...readHolds() };
-          if (record) {
-            if (!holds[id] && Object.keys(holds).length >= CAP) return api.ui.toast("已收起 500 帖，请先恢复一些条目。");
-            holds[id] = record;
-          } else delete holds[id];
+          if (record2) {
+            if (!holds[id2] && Object.keys(holds).length >= CAP) return api.ui.toast("已收起 500 帖，请先恢复一些条目。");
+            holds[id2] = record2;
+          } else delete holds[id2];
           api.store.set("held-topics", holds);
           for (let [li, entry] of holdRows)
-            entry.id === id && li.classList.toggle("lsb-reading-held", !!holds[id] && holds[id].latest === holds[id].baseline);
+            entry.id === id2 && li.classList.toggle("lsb-reading-held", !!holds[id2] && holds[id2].latest === holds[id2].baseline);
           paint();
         }
         function trackListItem(li, host, item) {
           if (!item || !validId2(item.id) || !Number.isSafeInteger(item.replies) || item.replies < 0) return;
-          let id = Number(item.id), record = readHolds()[id], entry = holdRows.get(li);
-          if (entry && entry.id !== id && (entry.button.remove(), holdRows.delete(li), entry = null), !entry) {
+          let id2 = Number(item.id), record2 = readHolds()[id2];
+          observeReplies(id2, item.replies);
+          let entry = holdRows.get(li);
+          if (entry && entry.id !== id2 && (entry.button.remove(), holdRows.delete(li), entry = null), !entry) {
             let button = document.createElement("button");
-            button.type = "button", button.className = "lsb-reading-toggle", button.dataset.readingHold = String(id), button.textContent = "收起至有新回复", button.addEventListener("click", (event) => {
+            button.type = "button", button.className = "lsb-reading-toggle", button.dataset.readingHold = String(id2), button.textContent = "收起至有新回复", button.addEventListener("click", (event) => {
               event.preventDefault(), event.stopPropagation();
               let current = api.parse.listItem(li);
-              !current || Number(current.id) !== id || !Number.isSafeInteger(current.replies) || current.replies < 0 || changeHold(id, { title: String(current.title || "#" + id).slice(0, 500), baseline: current.replies, latest: current.replies, addedAt: Date.now() });
-            }), host.append(button), entry = { id, button }, holdRows.set(li, entry);
+              !current || Number(current.id) !== id2 || !Number.isSafeInteger(current.replies) || current.replies < 0 || changeHold(id2, { title: String(current.title || "#" + id2).slice(0, 500), baseline: current.replies, latest: current.replies, addedAt: Date.now() });
+            }), host.append(button), entry = { id: id2, button }, holdRows.set(li, entry);
           }
-          record && item.replies > record.latest ? changeHold(id, { ...record, latest: item.replies }) : li.classList.toggle("lsb-reading-held", !!record && record.latest === record.baseline);
+          record2 && item.replies > record2.latest ? changeHold(id2, { ...record2, latest: item.replies }) : li.classList.toggle("lsb-reading-held", !!record2 && record2.latest === record2.baseline);
         }
         function refreshHolds() {
           let holds = readHolds();
@@ -20984,8 +22281,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
               li.getRootNode?.().nodeType !== 11 && holdRows.delete(li);
               continue;
             }
-            let record = holds[entry.id];
-            li.classList.toggle("lsb-reading-held", !!record && record.latest === record.baseline);
+            let record2 = holds[entry.id];
+            li.classList.toggle("lsb-reading-held", !!record2 && record2.latest === record2.baseline);
           }
         }
         let buttons = /* @__PURE__ */ new Set(), timeCache = /* @__PURE__ */ new Map(), esc2 = api.util.esc, pad22 = (n) => n < 10 ? "0" + n : "" + n;
@@ -20993,17 +22290,17 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           let raw = api.store.get("later", null);
           if (!raw || typeof raw != "object" || Array.isArray(raw)) return EMPTY_LATER;
           if (raw === laterRaw && laterParsed) return laterParsed;
-          let out = Object.fromEntries(Object.entries(raw).filter(([id, x]) => validId2(id) && x && typeof x.title == "string" && Number.isFinite(x.addedAt) && x.addedAt > 0).map(([id, x]) => [Number(id), { title: x.title.slice(0, 500), addedAt: x.addedAt }]));
+          let out = Object.fromEntries(Object.entries(raw).filter(([id2, x]) => validId2(id2) && x && typeof x.title == "string" && Number.isFinite(x.addedAt) && x.addedAt > 0).map(([id2, x]) => [Number(id2), { title: x.title.slice(0, 500), addedAt: x.addedAt }]));
           return laterRaw = raw, laterParsed = out, out;
         }
-        function saveLater(topicId, title, remove = !1) {
+        function saveLater(topicId, title2, remove = !1) {
           if (!alive || !validId2(topicId)) return !1;
           let all = { ...loadLater() };
           if (remove) delete all[topicId];
           else if (!all[topicId]) {
             if (Object.keys(all).length >= CAP)
               return api.ui.toast("稍后阅读已满 500 帖，请先移除一些条目。", { type: "error" }), !1;
-            all[topicId] = { title: String(title || `帖子 #${topicId}`).slice(0, 500), addedAt: Date.now() };
+            all[topicId] = { title: String(title2 || `帖子 #${topicId}`).slice(0, 500), addedAt: Date.now() };
           }
           try {
             api.store.set("later", all);
@@ -21023,39 +22320,82 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           return timeCache.size > 1024 && timeCache.clear(), timeCache.set(ts, val), val;
         }
         function rows(later, tracked) {
-          let byId = new Map(history.map((x) => [x.topicId, x])), list = activeTab === "recent" ? history : activeTab === "held" ? tracked.filter(([, record]) => !onlyObserved || hasObservedReplies(record)).map(([id, x]) => ({ ...byId.get(Number(id)), ...x, topicId: Number(id) })).sort((a, b) => b.addedAt - a.addedAt) : Object.entries(later).map(([id, x]) => ({ ...byId.get(Number(id)), topicId: Number(id), title: byId.get(Number(id))?.title || x.title, addedAt: x.addedAt })).sort((a, b) => b.addedAt - a.addedAt || b.topicId - a.topicId), needle = query.trim().toLowerCase();
+          let byId = new Map(history.map((x) => [x.topicId, x])), list = activeTab === "recent" ? history : activeTab === "held" ? tracked.filter(([, record2]) => !onlyObserved || hasObservedReplies(record2)).map(([id2, x]) => ({ ...byId.get(Number(id2)), ...x, topicId: Number(id2) })).sort((a, b) => b.addedAt - a.addedAt) : Object.entries(later).map(([id2, x]) => ({ ...byId.get(Number(id2)), topicId: Number(id2), title: byId.get(Number(id2))?.title || x.title, addedAt: x.addedAt })).sort((a, b) => b.addedAt - a.addedAt || b.topicId - a.topicId), needle = query.trim().toLowerCase();
           return needle ? list.filter((x) => `${x.title} ${x.topicId}`.toLowerCase().includes(needle)) : list;
+        }
+        function paintReplies() {
+          let uid2 = currentUid(), needle = query.trim().toLowerCase(), sameAccount = replyUid === uid2, available = sameAccount ? replies : [], list = needle ? available.filter((x) => `${x.title} ${x.topicId} ${x.postId || ""}`.toLowerCase().includes(needle)) : available, status = uid2 ? sameAccount ? replyStatus || `${available.length} 条已存档回帖（仅本地）` : "正在切换账号…" : "请登录后查看本账号的本地回帖存档。";
+          viewRefs.status.textContent !== status && (viewRefs.status.textContent = status), viewRefs.rows.innerHTML = list.length ? list.slice(0, limit).map(({ topicId, title: title2, postId }) => {
+            let exact = postId && api.routes.topicReply;
+            return `<article class="lsb-reading-row"><a class="lsb-reading-title" href="${exact ? api.routes.topicReply(topicId, postId) : api.routes.topic(topicId)}">${esc2(title2 || "帖子 #" + topicId)}</a><p>${exact ? "回帖 ID " + postId : "旧记录，仅定位主题"}</p></article>`;
+          }).join("") : needle && available.length ? '<p class="lsb-empty">没有匹配的回帖记录。</p>' : "", viewRefs.more.hidden = list.length <= limit, viewRefs.more.textContent = `加载更多（已显示 ${Math.min(limit, list.length)} / ${list.length}）`, viewRefs.nativeReplies.hidden = !uid2, uid2 ? viewRefs.nativeReplies.href = api.routes.user(uid2, "replies") : viewRefs.nativeReplies.removeAttribute("href");
+        }
+        async function refreshReplies() {
+          if (!view?.isConnected) return;
+          let ticket = ++replyTicket, uid2 = currentUid();
+          if (replyUid !== uid2 && (query = "", limit = BATCH, viewRefs.search.value = ""), replyUid = uid2, replies = [], replyStatus = uid2 ? "正在读取本地回帖存档…" : "", paint(), uid2 && api.hasHandler("my-archive:participation")) {
+            let data;
+            try {
+              data = await api.request("my-archive:participation", null, { timeout: 2e3 });
+            } catch {
+            }
+            if (ticket !== replyTicket || !alive || activeTab !== "replies" || uid2 !== currentUid()) return;
+            data?.uid === uid2 && Array.isArray(data.topics) ? (replies = data.topics.flatMap((entry) => {
+              let { topicId, title: title2, postIds } = entry || {};
+              if (!validId2(topicId) || typeof title2 != "string") return [];
+              let row = { topicId: Number(topicId), title: title2 }, ids = Array.isArray(postIds) ? [...new Set(postIds.filter(validId2).map(Number))] : [];
+              return ids.length ? ids.map((postId) => ({ ...row, postId })) : [row];
+            }), replyStatus = replies.length ? "" : "本账号没有已存档的回帖。") : replyStatus = "本地回帖存档暂时无法读取。";
+          } else uid2 && (replyStatus = "启用「个人存档」后可查看已备份的回帖。");
+          paint(), view?.isConnected && (view.dataset.ready = "true");
         }
         function paint() {
           if (!alive || !view?.isConnected) return;
-          let later = loadLater(), tracked = activeTab === "held" ? Object.entries(readHolds()) : [], list = rows(later, tracked);
-          if (viewRefs.heldFilter.hidden = activeTab !== "held", activeTab === "held") {
-            let observedCount = tracked.filter(([, record]) => hasObservedReplies(record)).length;
-            viewRefs.observed.setAttribute("aria-pressed", String(onlyObserved));
-            let count = "已观察到新回复：" + observedCount + " / " + tracked.length;
-            viewRefs.heldCount.textContent !== count && (viewRefs.heldCount.textContent = count);
-          }
-          let statusEl = viewRefs?.status || view.querySelector("[data-reading-status]"), nextStatus = sourceStatus === "ok" ? `${history.length} 帖有阅读记录 · ${Object.keys(later).length} / ${CAP} 帖稍后阅读` : sourceStatus === "error" ? "阅读记录暂时无法读取，请刷新重试；稍后阅读仍可使用。" : "未启用断点续读，暂不能显示最近阅读；稍后阅读仍可使用。";
-          statusEl.textContent !== nextStatus && (statusEl.textContent = nextStatus);
-          for (let b of viewRefs?.tabs || view.querySelectorAll("[data-reading-tab]")) {
+          for (let b of viewRefs.tabs) {
             let sel = b.dataset.readingTab === activeTab;
             b.getAttribute("aria-selected") !== String(sel) && b.setAttribute("aria-selected", String(sel)), b.classList.contains("is-primary") !== sel && b.classList.toggle("is-primary", sel);
           }
+          let showReplies = activeTab === "replies";
+          viewRefs.filters.hidden !== showReplies && (viewRefs.filters.hidden = showReplies), viewRefs.note.hidden !== showReplies && (viewRefs.note.hidden = showReplies);
+          let placeholder = showReplies ? "标题、主题或回帖 ID" : "标题或主题 ID";
+          if (viewRefs.search.placeholder !== placeholder && (viewRefs.search.placeholder = placeholder), showReplies) {
+            viewRefs.heldFilter.hidden || (viewRefs.heldFilter.hidden = !0), paintReplies();
+            return;
+          }
+          viewRefs.nativeReplies.hidden || (viewRefs.nativeReplies.hidden = !0);
+          let editorInput = view.querySelector("[data-reading-group]"), editorPriority = view.querySelector("[data-reading-priority]"), draft = editingId && editorInput?.closest("[data-reading-topic]")?.dataset.readingTopic === String(editingId) ? { group: editorInput.value, priority: editorPriority.value } : null, later = loadLater(), tracked = activeTab === "held" ? Object.entries(readHolds()) : [], baseList = rows(later, tracked).map((x) => ({ ...x, org: meta(x.topicId) })), groups = groupOptions(baseList), select = view.querySelector("[data-reading-group-filter]"), key = JSON.stringify(groups);
+          if (select.dataset.groups !== key) {
+            let want = groupFilter;
+            select.replaceChildren(new Option("全部分组", "*"), new Option("未分组", ""), ...groups.map((g) => new Option(g, g))), select.dataset.groups = key, groupFilter = groups.includes(want) || want === "*" || want === "" ? want : "*";
+          }
+          select.value = groupFilter, view.querySelector("[data-reading-priority-filter]").value = priorityFilter, view.querySelector("[data-reading-delete-group]").disabled = groupFilter === "*" || groupFilter === "";
+          let list = baseList.filter((x) => (groupFilter === "*" || x.org.group === groupFilter) && (priorityFilter === "*" || x.org.priority === priorityFilter)), rank = { high: 0, normal: 1, low: 2 };
+          if (list.sort((a, b) => rank[a.org.priority] - rank[b.org.priority]), viewRefs.heldFilter.hidden = activeTab !== "held", activeTab === "held") {
+            let observedCount = tracked.filter(([, record2]) => hasObservedReplies(record2)).length;
+            viewRefs.observed.setAttribute("aria-pressed", String(onlyObserved));
+            let count2 = "已观察到新回复：" + observedCount + " / " + tracked.length;
+            viewRefs.heldCount.textContent !== count2 && (viewRefs.heldCount.textContent = count2);
+          }
+          let statusEl = viewRefs?.status || view.querySelector("[data-reading-status]"), nextStatus = sourceStatus === "ok" ? `${history.length} 帖有阅读记录 · ${Object.keys(later).length} / ${CAP} 帖稍后阅读` : sourceStatus === "error" ? "阅读记录暂时无法读取，请刷新重试；稍后阅读仍可使用。" : "未启用断点续读，暂不能显示最近阅读；稍后阅读仍可使用。";
+          statusEl.textContent !== nextStatus && (statusEl.textContent = nextStatus);
           let rowsEl = viewRefs?.rows || view.querySelector("[data-reading-rows]");
+          if (draft && view.contains(document.activeElement) && (document.activeElement === editorInput || document.activeElement === editorPriority)) return;
           rowsEl.innerHTML = list.length ? list.slice(0, limit).map((x) => {
-            let pos = Number.isSafeInteger(x.floor) ? `读到 #${x.floor} · 第 ${x.page || 1} 页` : "尚无阅读位置", saved = !!later[x.topicId], url = href(x);
+            let pos = Number.isSafeInteger(x.floor) ? `读到 #${x.floor} · 第 ${x.page || 1} 页` : "尚无阅读位置", saved = !!later[x.topicId], url = href(x), org = x.org, extra = "<p data-reading-progress>" + esc2(progressText(x, org)) + '</p><div class="lsb-reading-org-meta">' + esc2(org.group || "未分组") + " | " + esc2({ high: "高", normal: "普通", low: "低" }[org.priority]) + ' <button type="button" class="lsb-btn" data-reading-organize>编辑</button></div>', editor = editingId === x.topicId ? '<div class="lsb-reading-org-edit"><label>分组 <input maxlength="40" data-reading-group value="' + esc2(draft?.group ?? org.group) + '"></label><label>优先级 <select data-reading-priority>' + PRIORITIES.map((p) => '<option value="' + p + '" ' + (p === (draft?.priority ?? org.priority) ? "selected" : "") + ">" + { high: "高", normal: "普通", low: "低" }[p] + "</option>").join("") + '</select></label><button type="button" class="lsb-btn" data-reading-save-org>保存</button><button type="button" class="lsb-btn" data-reading-cancel-org>取消</button></div>' : "";
             if (activeTab === "held") {
               let status = hasObservedReplies(x) ? "净增 " + (x.latest - x.baseline) + " 条回复" : "等待新回复";
-              return '<article class="lsb-reading-row" data-reading-topic="' + x.topicId + '"><div class="lsb-reading-main"><a class="lsb-reading-title" href="' + url + '">' + esc2(x.title) + "</a><p>" + status + " · " + pos + '</p></div><div class="lsb-reading-actions"><button type="button" class="lsb-btn" data-reading-unhold>停止追踪并恢复</button></div></article>';
+              return '<article class="lsb-reading-row" data-reading-topic="' + x.topicId + '"><div class="lsb-reading-main"><a class="lsb-reading-title" href="' + url + '">' + esc2(x.title) + "</a><p>" + status + " · " + pos + "</p>" + extra + editor + '</div><div class="lsb-reading-actions"><button type="button" class="lsb-btn" data-reading-unhold>停止追踪并恢复</button></div></article>';
             }
-            return `<article class="lsb-reading-row" data-reading-topic="${x.topicId}"><div class="lsb-reading-main"><a class="lsb-reading-title" href="${url}">${esc2(x.title || `帖子 #${x.topicId}`)}</a><p>${pos} · ${esc2(formatTime(activeTab === "later" ? x.addedAt : x.updatedAt))}</p></div><div class="lsb-reading-actions"><a class="lsb-btn" href="${url}">${x.floor > 0 ? "继续阅读" : "打开帖子"}</a><button type="button" class="lsb-btn" ${saved ? "data-reading-remove" : "data-reading-save"}>${saved ? "移出稍后阅读" : "稍后阅读"}</button></div></article>`;
+            return `<article class="lsb-reading-row" data-reading-topic="${x.topicId}"><div class="lsb-reading-main"><a class="lsb-reading-title" href="${url}">${esc2(x.title || `帖子 #${x.topicId}`)}</a><p>${pos} · ${esc2(formatTime(activeTab === "later" ? x.addedAt : x.updatedAt))}</p>${extra}${editor}</div><div class="lsb-reading-actions"><a class="lsb-btn" href="${url}">${x.floor > 0 ? "继续阅读" : "打开帖子"}</a><button type="button" class="lsb-btn" ${saved ? "data-reading-remove" : "data-reading-save"}>${saved ? "移出稍后阅读" : "稍后阅读"}</button></div></article>`;
           }).join("") : `<p class="lsb-empty">${query.trim() ? "没有匹配的帖子。" : activeTab === "held" ? onlyObserved ? "暂未观察到追踪帖的新回复。" : "没有收起的帖子。在列表点击「收起至有新回复」。" : activeTab === "later" ? "还没有稍后阅读。在帖子标题旁或最近阅读中点击「稍后阅读」。" : sourceStatus === "ok" ? "还没有阅读记录，打开一篇帖子开始阅读。" : "启用「断点续读」后可查看已有记录。"}</p>`;
           let more = viewRefs?.more || view.querySelector("[data-reading-more]");
           more.hidden = list.length <= limit, more.textContent = `加载更多（已显示 ${Math.min(limit, list.length)} / ${list.length}）`;
         }
         async function refresh() {
           if (!alive) return;
-          let ticket = ++generation2, records = [], status = "unavailable";
+          let ticket = ++generation2;
+          if (activeTab === "replies") return refreshReplies();
+          let records = [], status = "unavailable";
           if (api.hasHandler("resume-reading:list"))
             try {
               let res = await api.request("resume-reading:list", null, { timeout: 2e3 });
@@ -21063,35 +22403,82 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             } catch {
               status = "error";
             }
-          !alive || ticket !== generation2 || (history = records, sourceStatus = status, paintButtons(), paint(), view?.isConnected && (view.dataset.ready = "true"));
+          if (!(!alive || ticket !== generation2)) {
+            history = records, historyIds = new Set(records.map((r) => r.topicId)), sourceStatus = status, batchingObservations = !0;
+            try {
+              for (let li of api.dom.items?.() || []) {
+                let x = api.snapshot?._listByEl?.get(li) || api.parse.listItem(li);
+                x && observeReplies(x.id, x.replies);
+              }
+            } finally {
+              batchingObservations = !1;
+            }
+            paintButtons(), paint(), view?.isConnected && (view.dataset.ready = "true");
+          }
         }
         function render(host) {
-          view = document.createElement("section"), view.dataset.readingCenter = "", view.className = "lsb-reading-center", query = "", limit = BATCH, onlyObserved = !1, view.innerHTML = '<header><h2>阅读中心</h2><p>找回读过的帖子，也留一些给下次。</p></header><div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="held">收起的帖子</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div><div class="lsb-reading-held-filter" data-reading-held-filter hidden><button type="button" class="lsb-btn" data-reading-observed aria-pressed="false">只看已观察到的新回复</button><span data-reading-held-count role="status"></span></div><label class="lsb-reading-search">搜索本地记录<input type="search" placeholder="标题或主题 ID" aria-label="搜索本地阅读记录"></label><p class="lsb-reading-status" data-reading-status role="status" aria-live="polite">正在读取本地记录…</p><div data-reading-rows></div><button type="button" class="lsb-btn" data-reading-more hidden>加载更多</button><p class="lsb-reading-note">稍后阅读仅保存在本地，不会加入站点收藏。阅读记录的保留时间由「断点续读」设置决定。</p>', viewRefs = {
+          return view = document.createElement("section"), view.dataset.readingCenter = "", view.className = "lsb-reading-center", query = "", limit = BATCH, onlyObserved = !1, groupFilter = "*", priorityFilter = "*", editingId = null, view.innerHTML = '<header><h2>阅读中心</h2><p>找回读过的帖子，也留一些给下次。</p></header><div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="held">收起的帖子</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="replies">我回过的</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div><div class="lsb-reading-held-filter" data-reading-held-filter hidden><button type="button" class="lsb-btn" data-reading-observed aria-pressed="false">只看已观察到的新回复</button><span data-reading-held-count role="status"></span></div><label class="lsb-reading-search">搜索本地记录<input type="search" placeholder="标题或主题 ID" aria-label="搜索本地阅读记录"></label><div class="lsb-reading-org-filter"><label>分组 <select data-reading-group-filter><option value="*">全部分组</option></select></label><label>优先级 <select data-reading-priority-filter><option value="*">全部</option><option value="high">高</option><option value="normal">普通</option><option value="low">低</option></select></label><button type="button" class="lsb-btn" data-reading-delete-group disabled>解散分组</button></div><p class="lsb-reading-status" data-reading-status role="status" aria-live="polite">正在读取本地记录…</p><div data-reading-rows></div><button type="button" class="lsb-btn" data-reading-more hidden>加载更多</button><p class="lsb-reading-note">稍后阅读仅保存在本地，不会加入站点收藏。阅读记录的保留时间由「断点续读」设置决定。</p><a class="lsb-btn" data-reading-native-replies hidden>在站点个人主页查看回帖</a>', viewRefs = {
             status: view.querySelector("[data-reading-status]"),
             tabs: [...view.querySelectorAll("[data-reading-tab]")],
             rows: view.querySelector("[data-reading-rows]"),
             more: view.querySelector("[data-reading-more]"),
+            filters: view.querySelector(".lsb-reading-org-filter"),
+            note: view.querySelector(".lsb-reading-note"),
+            search: view.querySelector("input[type=search]"),
+            nativeReplies: view.querySelector("[data-reading-native-replies]"),
             heldFilter: view.querySelector("[data-reading-held-filter]"),
             observed: view.querySelector("[data-reading-observed]"),
             heldCount: view.querySelector("[data-reading-held-count]")
           }, view.addEventListener("input", (e) => {
             alive && e.target.type === "search" && (query = e.target.value, limit = BATCH, paint());
+          }), view.addEventListener("change", (e) => {
+            if (e.target.matches("[data-reading-group-filter]")) groupFilter = e.target.value;
+            else if (e.target.matches("[data-reading-priority-filter]")) priorityFilter = e.target.value;
+            else return;
+            limit = BATCH, editingId = null, paint();
           }), view.addEventListener("click", (e) => {
             if (!alive) return;
             let btn = e.target.closest("button");
-            if (btn?.hasAttribute("data-reading-tab"))
-              activeTab = btn.dataset.readingTab, limit = BATCH, paint();
-            else if (btn === viewRefs?.observed && activeTab === "held")
+            if (btn?.hasAttribute("data-reading-tab")) {
+              let next = btn.dataset.readingTab;
+              if (next === activeTab) return;
+              let enteringReplies = next === "replies", leavingReplies = activeTab === "replies";
+              activeTab = next, limit = BATCH, enteringReplies || leavingReplies ? (query = "", viewRefs.search.value = "", editingId = null, leavingReplies && (replyTicket++, replies = [], replyUid = null), refresh()) : paint();
+            } else if (btn === viewRefs?.observed && activeTab === "held")
               onlyObserved = !onlyObserved, limit = BATCH, paint();
+            else if (btn?.hasAttribute("data-reading-delete-group")) clearGroup();
             else if (btn?.hasAttribute("data-reading-refresh")) refresh();
             else if (btn?.hasAttribute("data-reading-more"))
               limit += BATCH, paint();
             else if (btn) {
               let row = btn.closest("[data-reading-topic]");
-              row && btn.hasAttribute("data-reading-unhold") ? changeHold(Number(row.dataset.readingTopic), null) : row && saveLater(Number(row.dataset.readingTopic), row.querySelector("a").textContent, btn.hasAttribute("data-reading-remove"));
+              if (row && btn.hasAttribute("data-reading-organize"))
+                editingId = Number(row.dataset.readingTopic), editingBaseline = meta(editingId), paint();
+              else if (row && btn.hasAttribute("data-reading-cancel-org"))
+                editingId = null, paint();
+              else if (row && btn.hasAttribute("data-reading-save-org")) {
+                let id2 = Number(row.dataset.readingTopic), group = groupName(row.querySelector("[data-reading-group]").value), priority = row.querySelector("[data-reading-priority]").value, current = meta(id2), base = editingBaseline || current, patch = {};
+                if (group !== base.group) {
+                  if (current.group !== base.group && current.group !== group) {
+                    api.ui.toast("其他标签页已修改分组，请取消后重试");
+                    return;
+                  }
+                  patch.group = group;
+                }
+                if (PRIORITIES.includes(priority) && priority !== base.priority) {
+                  if (current.priority !== base.priority && current.priority !== priority) {
+                    api.ui.toast("其他标签页已修改优先级，请取消后重试");
+                    return;
+                  }
+                  patch.priority = priority;
+                }
+                editingId = null, editingBaseline = null, updateMeta(id2, patch), paint();
+              } else row && btn.hasAttribute("data-reading-unhold") ? changeHold(Number(row.dataset.readingTopic), null) : row && saveLater(Number(row.dataset.readingTopic), row.querySelector("a").textContent, btn.hasAttribute("data-reading-remove"));
             }
             e.target.closest("a[href]") && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && view.closest(".lsb-panel")?.querySelector(".lsb-panel-close")?.click();
-          }), host.append(view), refresh();
+          }), host.append(view), refresh(), () => {
+            replyTicket++, replies = [], replyUid = null, view = null, viewRefs = null;
+          };
         }
         function paintButton(b, all) {
           let saved = !!all[b.dataset.readingToggle], label = saved ? "已加入稍后阅读" : "稍后阅读", tip = saved ? "移出稍后阅读" : "加入稍后阅读";
@@ -21112,10 +22499,10 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           for (let c = host.lastElementChild; c; c = c.previousElementSibling) if (c.hasAttribute("data-reading-toggle")) return !0;
           return !1;
         }
-        function addButton(host, topicId, title, preChecked = !1) {
+        function addButton(host, topicId, title2, preChecked = !1) {
           if (!alive || !validId2(topicId) || !preChecked && (hasToggleChild(host) || host.querySelector("[data-reading-toggle]"))) return;
           let b = document.createElement("button");
-          b.type = "button", b.className = "lsb-reading-toggle", b.dataset.readingToggle = String(topicId), b.dataset.readingTitle = String(title || "").slice(0, 500), paintButton(b, loadLater()), host.append(b), buttons.add(b);
+          b.type = "button", b.className = "lsb-reading-toggle", b.dataset.readingToggle = String(topicId), b.dataset.readingTitle = String(title2 || "").slice(0, 500), paintButton(b, loadLater()), host.append(b), buttons.add(b);
         }
         function decorateList(li) {
           if (!alive || !li.isConnected) return;
@@ -21134,8 +22521,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             if (href2.indexOf("/topic_collection/") !== -1) return;
             let m = href2.match(/\/topic\/(\d+)/);
             if (m) {
-              let id = Number(m[1]);
-              id && addButton(host, id, topicTitle(a), !0);
+              let id2 = Number(m[1]);
+              id2 && addButton(host, id2, topicTitle(a), !0);
             }
             return;
           }
@@ -21160,8 +22547,10 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           let b = e.target.closest?.("[data-reading-toggle]");
           if (!alive || !b || !buttons.has(b)) return;
           e.preventDefault();
-          let id = Number(b.dataset.readingToggle);
-          saveLater(id, b.dataset.readingTitle, !!loadLater()[id]);
+          let id2 = Number(b.dataset.readingToggle);
+          saveLater(id2, b.dataset.readingTitle, !!loadLater()[id2]);
+          let li = b.closest("li.post-item"), item = li && (api.snapshot?._listByEl?.get(li) || api.parse.listItem(li));
+          item && observeReplies(id2, item.replies);
         }, onFocus = () => {
           alive && (paintButtons(), view?.isConnected && refresh());
         }, onVisible = () => {
@@ -21169,20 +22558,24 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         };
         document.addEventListener("click", onToggle), window.addEventListener("focus", onFocus), document.addEventListener("visibilitychange", onVisible), api.dom.each(api.sel.listItems, decorateList), api.on("route:changed", () => {
           refreshHolds(), syncPage();
-        }), api.on("live-feed:list-row-updated", ({ id } = {}) => {
-          for (let [li, entry] of holdRows) li.isConnected && entry.id === Number(id) && trackListItem(li, entry.button.parentElement, api.parse.listItem(li));
+        }), api.on("live-feed:list-row-updated", ({ id: id2 } = {}) => {
+          for (let [li, entry] of holdRows) li.isConnected && entry.id === Number(id2) && trackListItem(li, entry.button.parentElement, api.parse.listItem(li));
         }), api.on("plugin:resume-reading:changed", () => {
-          view?.isConnected && refresh();
+          view?.isConnected && activeTab !== "replies" && refresh();
         });
-        for (let ev of ["plugin:activated", "plugin:disabled"]) api.on(ev, ({ id } = {}) => {
-          id === "resume-reading" && view?.isConnected && refresh();
+        for (let ev of ["plugin:activated", "plugin:disabled"]) api.on(ev, ({ id: id2 } = {}) => {
+          view?.isConnected && id2 === (activeTab === "replies" ? "my-archive" : "resume-reading") && refresh();
         });
-        api.store.watch(() => {
-          alive && (paintButtons(), refreshHolds(), paint());
-        }), api.ui.tab({ name: "阅读中心", order: 59, render }), api.handle("reading-center:open", () => {
-          alive && api.ui.openPanel("reading-center");
+        api.on("plugin:my-archive:changed", ({ uid: uid2 } = {}) => {
+          view?.isConnected && activeTab === "replies" && uid2 === currentUid() && refresh();
+        }), api.store.watch(() => {
+          alive && !batchingObservations && (paintButtons(), refreshHolds(), paint());
+        }), api.ui.tab({ name: "阅读中心", order: 59, render }), api.handle("reading-center:open", (opts) => {
+          if (!alive) return;
+          let tab = opts?.tab;
+          ["recent", "later", "held", "replies"].includes(tab) && (activeTab = tab), api.ui.openPanel("reading-center");
         }), api.handle("reading-center:debug", () => ({ refresh, state: () => ({ activeTab, sourceStatus, recentCount: history.length, laterCount: Object.keys(loadLater()).length }) })), api.ui.style(
-          ".lsb-reading-held{display:none!important}.lsb-reading-center{color:var(--text,#222);min-width:0}.lsb-reading-center h2{margin:0 0 6px;font-size:22px}.lsb-reading-center header p,.lsb-reading-status,.lsb-reading-note,.lsb-reading-main p{color:var(--text,#222);opacity:.72;font-size:12px;line-height:1.6}.lsb-reading-toolbar,.lsb-reading-toolbar [role=tablist],.lsb-reading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.lsb-reading-held-filter{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px;font-size:12px}.lsb-reading-held-filter .lsb-btn{min-height:44px}.lsb-reading-held-filter .lsb-btn[aria-pressed=true]{color:var(--brand,#38867c);border-color:currentColor}.lsb-reading-toolbar{justify-content:space-between;margin:18px 0 14px}.lsb-reading-search{display:block;font-size:12px}.lsb-reading-search input{display:block;box-sizing:border-box;width:100%;min-width:0;padding:10px;margin-top:6px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--panel,#fff);color:inherit;font:inherit;font-size:14px}.lsb-reading-row{padding:16px 0;border-bottom:1px solid var(--line,#ddd)}.lsb-reading-title{font-size:15px;font-weight:600;line-height:1.6;overflow-wrap:anywhere;color:inherit;text-decoration:none}.lsb-reading-title:hover{text-decoration:underline}.lsb-reading-main p{margin:6px 0 10px}.lsb-reading-actions .lsb-btn,.lsb-reading-toolbar .lsb-btn{min-height:36px}.lsb-reading-note{margin:18px 0 0}.lsb-reading-center [hidden]{display:none!important}.lsb-reading-toggle{font:inherit;font-size:11px;line-height:1.5;flex:0 0 auto;margin:4px 0 4px 8px;padding:4px 8px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--panel,#fff);color:var(--muted,#666);cursor:pointer}.lsb-reading-toggle[aria-pressed=true]{color:var(--brand,#38867c);border-color:currentColor}[data-reading-topic-actions] .lsb-reading-toggle{margin-left:0}@media(max-width:600px){.lsb-panel:has([data-reading-center]) .lsb-panel-body{flex-direction:column}.lsb-panel:has([data-reading-center]) .lsb-tabs{display:flex;flex:0 0 auto;border-right:0;border-bottom:1px solid var(--line,#ddd);max-width:100%;gap:4px}.lsb-panel:has([data-reading-center]) .lsb-tab{flex:0 0 auto;width:auto;white-space:nowrap;min-height:44px}.lsb-reading-toolbar .lsb-btn,.lsb-reading-actions .lsb-btn,.lsb-reading-toggle{min-height:44px}.lsb-reading-toolbar{gap:12px}.lsb-reading-actions{gap:6px}.lsb-reading-toggle{margin-left:0}}"
+          ".lsb-reading-held{display:none!important}.lsb-reading-center{color:var(--text,#222);min-width:0}.lsb-reading-center h2{margin:0 0 6px;font-size:22px}.lsb-reading-center header p,.lsb-reading-status,.lsb-reading-note,.lsb-reading-main p{color:var(--text,#222);opacity:.72;font-size:12px;line-height:1.6}.lsb-reading-toolbar,.lsb-reading-toolbar [role=tablist],.lsb-reading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.lsb-reading-held-filter{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px;font-size:12px}.lsb-reading-held-filter .lsb-btn{min-height:44px}.lsb-reading-held-filter .lsb-btn[aria-pressed=true]{color:var(--brand,#38867c);border-color:currentColor}.lsb-reading-org-filter,.lsb-reading-org-edit,.lsb-reading-org-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:12px}.lsb-reading-org-edit input,.lsb-reading-org-edit select,.lsb-reading-org-filter select{max-width:100%;min-width:0;background:var(--panel,#fff);color:inherit;border:1px solid var(--line,#ddd);border-radius:5px;padding:6px}.lsb-reading-toolbar{justify-content:space-between;margin:18px 0 14px}.lsb-reading-search{display:block;font-size:12px}.lsb-reading-search input{display:block;box-sizing:border-box;width:100%;min-width:0;padding:10px;margin-top:6px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--panel,#fff);color:inherit;font:inherit;font-size:14px}.lsb-reading-row{padding:16px 0;border-bottom:1px solid var(--line,#ddd)}.lsb-reading-title{font-size:15px;font-weight:600;line-height:1.6;overflow-wrap:anywhere;color:inherit;text-decoration:none}.lsb-reading-title:hover{text-decoration:underline}.lsb-reading-main p{margin:6px 0 10px}.lsb-reading-actions .lsb-btn,.lsb-reading-toolbar .lsb-btn{min-height:36px}.lsb-reading-note{margin:18px 0 0}.lsb-reading-center [hidden]{display:none!important}.lsb-reading-toggle{font:inherit;font-size:11px;line-height:1.5;flex:0 0 auto;margin:4px 0 4px 8px;padding:4px 8px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--panel,#fff);color:var(--muted,#666);cursor:pointer}.lsb-reading-toggle[aria-pressed=true]{color:var(--brand,#38867c);border-color:currentColor}[data-reading-topic-actions] .lsb-reading-toggle{margin-left:0}@media(max-width:600px){.lsb-panel:has([data-reading-center]) .lsb-panel-body{flex-direction:column}.lsb-panel:has([data-reading-center]) .lsb-tabs{display:flex;flex:0 0 auto;border-right:0;border-bottom:1px solid var(--line,#ddd);max-width:100%;gap:4px}.lsb-panel:has([data-reading-center]) .lsb-tab{flex:0 0 auto;width:auto;white-space:nowrap;min-height:44px}.lsb-reading-toolbar .lsb-btn,.lsb-reading-actions .lsb-btn,.lsb-reading-toggle{min-height:44px}.lsb-reading-toolbar{gap:12px}.lsb-reading-actions{gap:6px}.lsb-reading-toggle{margin-left:0}}"
         ), decorateTopic(), api.onDispose(() => {
           alive = !1, generation2++, document.removeEventListener("click", onToggle), window.removeEventListener("focus", onFocus), document.removeEventListener("visibilitychange", onVisible);
           for (let b of buttons) b.remove();
@@ -21270,20 +22663,20 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
               break;
             }
           }
-          let id = /\/topic_collection\//.test(href) ? null : Number(href.match(/\/topic\/(\d+)/)?.[1]), rec = id && all[id], it = rec && api.parse.listItem(li), seen = !!it && it.id === id;
+          let id2 = /\/topic_collection\//.test(href) ? null : Number(href.match(/\/topic\/(\d+)/)?.[1]), rec = id2 && all[id2], it = rec && api.parse.listItem(li), seen = !!it && it.id === id2;
           if (li.classList.toggle("lsb-seen", seen), seen && isReadAt(rec, it)) {
             let notices = li.getElementsByClassName("unread-topic-notice");
             for (let i = notices.length - 1; i >= 0; i--) notices[i].tagName === "A" && notices[i].remove();
             li.classList.remove("lsb-live-bumped");
           }
         }
-        function paintTopic(id) {
-          let tid = Number(id);
+        function paintTopic(id2) {
+          let tid = Number(id2);
           if (!Number.isSafeInteger(tid) || tid <= 0) return;
           let all;
-          for (let title of document.querySelectorAll(`a.post-title:not(.post-author)[href*="/topic/${tid}"]`)) {
-            let li = title.closest("li.post-item");
-            !li?.matches(LIST_ITEMS) || li.querySelector("a.post-title:not(.post-author)") !== title || Number(title.getAttribute("href").match(/\/topic\/(\d+)/)?.[1]) === tid && paint(li, all ||= loadAll());
+          for (let title2 of document.querySelectorAll(`a.post-title:not(.post-author)[href*="/topic/${tid}"]`)) {
+            let li = title2.closest("li.post-item");
+            !li?.matches(LIST_ITEMS) || li.querySelector("a.post-title:not(.post-author)") !== title2 || Number(title2.getAttribute("href").match(/\/topic\/(\d+)/)?.[1]) === tid && paint(li, all ||= loadAll());
           }
         }
         function hasAnyMark(all) {
@@ -21305,7 +22698,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           }, 50);
         }), api.onDispose(() => {
           repaintTimer !== null && clearTimeout(repaintTimer), repaintTimer = null;
-        }), api.on("live-feed:list-row-updated", ({ id } = {}) => paintTopic(id)), api.ui.configTab({
+        }), api.on("live-feed:list-row-updated", ({ id: id2 } = {}) => paintTopic(id2)), api.ui.configTab({
           name: "已读置灰",
           order: 40,
           render(host) {
@@ -21320,12 +22713,12 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           }
         }), api.handle("read-mark:debug", () => ({
           all: loadAll,
-          seen: (id) => !!loadAll()[Number(id)],
-          rec: (id) => loadAll()[Number(id)] || null,
-          mark: (id, w2, r) => markSeen(Number(id), w2, r),
-          forget: (id) => {
+          seen: (id2) => !!loadAll()[Number(id2)],
+          rec: (id2) => loadAll()[Number(id2)] || null,
+          mark: (id2, w2, r) => markSeen(Number(id2), w2, r),
+          forget: (id2) => {
             let a = loadAll();
-            delete a[Number(id)], save(a);
+            delete a[Number(id2)], save(a);
           },
           clear: () => api.store.set("marks", {})
         })), {};
@@ -21456,8 +22849,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           if (!isHomeContext(ctx.gen, ctx.startHref, ctx.ul)) return 0;
           let ul = ctx.ul, seen = new Set([...ul.querySelectorAll(":scope > li.post-item")].map((li) => topicIdFrom(li.querySelector("a.post-title")?.getAttribute("href")))), added = 0;
           for (let li of doc.querySelectorAll(api.sel.listItems)) {
-            let id = topicIdFrom(li.querySelector("a.post-title")?.getAttribute("href"));
-            !id || seen.has(id) || (seen.add(id), ul.appendChild(document.importNode(li, !0)), added += 1);
+            let id2 = topicIdFrom(li.querySelector("a.post-title")?.getAttribute("href"));
+            !id2 || seen.has(id2) || (seen.add(id2), ul.appendChild(document.importNode(li, !0)), added += 1);
           }
           return added;
         }
@@ -21525,9 +22918,9 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           } catch {
           }
           if (!cfg.enabled || !onHome()) return;
-          let title = a.closest("a.post-title"), li = title?.closest("li.post-item");
+          let title2 = a.closest("a.post-title"), li = title2?.closest("li.post-item");
           if (!li?.parentElement?.matches?.("ul.post-list") || li.parentElement.classList.contains("topic-post-list")) return;
-          let tid = topicIdFrom(title.getAttribute("href"));
+          let tid = topicIdFrom(title2.getAttribute("href"));
           tid && (cancelRestore(), write(tid, li.getBoundingClientRect().top));
         }
         return document.addEventListener("click", onClick, !0), window.addEventListener("pageshow", scheduleRestore), window.addEventListener("popstate", scheduleRestore), api.on("route:changed", scheduleRestore), api.onDispose(() => {
@@ -21602,30 +22995,30 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             e.key === "Escape" && close();
           }, document.addEventListener("keydown", onKey)), panel;
         }
-        function openPreview(id, listTitle) {
+        function openPreview(id2, listTitle) {
           let el = ensureUi();
-          el.querySelector("[data-lsb-tp-title]").textContent = listTitle || "预览", el.querySelector("[data-lsb-tp-open]").setAttribute("href", api.routes.topic(id));
-          let iframe = el.querySelector("iframe"), already = activeId === id && isTopicFrame(iframe) && topicIdFrom(iframe.getAttribute("src")) === id;
-          if (activeId = id, already) return;
+          el.querySelector("[data-lsb-tp-title]").textContent = listTitle || "预览", el.querySelector("[data-lsb-tp-open]").setAttribute("href", api.routes.topic(id2));
+          let iframe = el.querySelector("iframe"), already = activeId === id2 && isTopicFrame(iframe) && topicIdFrom(iframe.getAttribute("src")) === id2;
+          if (activeId = id2, already) return;
           let loading = el.querySelector("[data-lsb-tp-loading]");
-          loading && (loading.hidden = !1), iframe.setAttribute("src", api.routes.topic(id));
+          loading && (loading.hidden = !1), iframe.setAttribute("src", api.routes.topic(id2));
         }
         function paint(li) {
           if (api.page.type === "topic" || api.page.type === "user" || !(li instanceof Element) || li.classList.contains("post-entry") || li.getElementsByClassName("lsb-topic-preview-btn").length) return;
-          let titles = li.getElementsByClassName("post-title"), titleA = null, id = null;
+          let titles = li.getElementsByClassName("post-title"), titleA = null, id2 = null;
           for (let i = 0; i < titles.length; i++) {
             let a = titles[i];
             if (a.tagName !== "A") continue;
             let tid = topicIdFrom(a.getAttribute("href"));
             if (tid) {
-              titleA = a, id = tid;
+              titleA = a, id2 = tid;
               break;
             }
           }
-          if (!titleA || !id) return;
+          if (!titleA || !id2) return;
           let btn = document.createElement("button");
           btn.type = "button", btn.className = "lsb-topic-preview-btn", btn.textContent = "预览", btn.addEventListener("click", (e) => {
-            e.preventDefault(), e.stopPropagation(), openPreview(id, (api.snapshot?._listByEl?.get(li) || api.parse.listItem(li))?.title || titleA.textContent.trim());
+            e.preventDefault(), e.stopPropagation(), openPreview(id2, (api.snapshot?._listByEl?.get(li) || api.parse.listItem(li))?.title || titleA.textContent.trim());
           });
           let parent = titleA.parentElement, row = parent?.classList?.contains("post-title-row") ? parent : li.getElementsByClassName("post-title-row")[0];
           row && parent === row ? titleA.after(btn) : (row || li.getElementsByClassName("post-body")[0] || li).append(btn);
@@ -21668,8 +23061,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         let isUserCardNotify = (a) => !a.classList.contains("nav-mine") && !a.classList.contains("tab") && !!a.closest(".user-card, .user-links, [data-lsb-shell-me]"), isKeywordFilterBadge = (el) => !!(el.classList.contains("home-keyword-filter-count") || el.closest(".home-keyword-filter-button"));
         function badgeEls(a) {
           if (!a.firstElementChild) return [];
-          let out = [], walk = (node) => {
-            for (let c = node.firstElementChild; c; c = c.nextElementSibling) {
+          let out = [], walk = (node2) => {
+            for (let c = node2.firstElementChild; c; c = c.nextElementSibling) {
               let cl = c.classList;
               (cl.contains("notify-badge") || cl.contains("notification-unread") || cl.contains("mobile-nav-unread")) && !isKeywordFilterBadge(c) && out.push(c), c.firstElementChild && walk(c);
             }
@@ -21695,14 +23088,14 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           for (; els.length; ) els[0].remove();
         }
         function paintNotify(n, preHosts = null) {
-          let count = Math.max(0, Number(n) || 0), label = count > 9 ? "9+" : String(count), oldBadges = document.getElementsByClassName("lsb-notify-badge");
+          let count2 = Math.max(0, Number(n) || 0), label = count2 > 9 ? "9+" : String(count2), oldBadges = document.getElementsByClassName("lsb-notify-badge");
           for (; oldBadges.length; ) oldBadges[0].remove();
           let hosts = preHosts || notifyHosts();
           for (let i = 0; i < hosts.length; i++) {
             let a = hosts[i];
             isUserCardNotify(a) && stripNotificationUnread(a);
             let natives = badgeEls(a);
-            if (count <= 0) {
+            if (count2 <= 0) {
               for (let el2 of natives)
                 el2.hasAttribute("data-lsb-notify") ? el2.remove() : hideNative(el2);
               continue;
@@ -21723,8 +23116,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           (n > 0 || notifyFresh) && paintNotify(n, hosts);
         }
         function applyNotify(n, preHosts = null) {
-          let count = Math.max(0, Number(n) || 0);
-          notifyFresh = !0, api.store.set("notifyCount", count), paintNotify(count, preHosts), api.tabs.post("notify", { count });
+          let count2 = Math.max(0, Number(n) || 0);
+          notifyFresh = !0, api.store.set("notifyCount", count2), paintNotify(count2, preHosts), api.tabs.post("notify", { count: count2 });
         }
         function countNativeNotify(root, preHosts = null) {
           let raw = preHosts || [...root.querySelectorAll('a[href*="tab=notifications"]')], as = [];
@@ -21773,8 +23166,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             inboxSet(inboxGet().filter((x) => !dropSet.has(Number(x.id))));
           }
           items?.length && mergeInbox(items), applyTitle();
-        }), api.tabs.on("notify", ({ count }) => {
-          let next = isOwnNotifyPage() ? 0 : count;
+        }), api.tabs.on("notify", ({ count: count2 }) => {
+          let next = isOwnNotifyPage() ? 0 : count2;
           notifyFresh = !0, api.store.set("notifyCount", next), paintNotify(next);
         }), api.on("route:changed", () => refreshNotifyFromHere());
         let initialHosts = [], initialScan = !0;
@@ -21871,9 +23264,9 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           tick: () => cycle(!0),
           inbox: inboxGet,
           seen: seenGet,
-          setSeenEntry: (id, ts) => {
+          setSeenEntry: (id2, ts) => {
             let s = seenGet();
-            s[id] = ts, seenSet(s);
+            s[id2] = ts, seenSet(s);
           },
           title: () => document.title
         })), {};
@@ -21931,10 +23324,10 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             if (!it.id || cfg.skipPinned && it.pinned) continue;
             let known = Object.hasOwn(per, it.id);
             per[it.id] = now;
-            let id = String(it.id);
-            if (known || inInbox.has(id) && !recapture.has(id) || cfg.silentFirst && firstRun) continue;
+            let id2 = String(it.id);
+            if (known || inInbox.has(id2) && !recapture.has(id2) || cfg.silentFirst && firstRun) continue;
             let reasons = [], kw = kws.find((k) => String(it.title).toLowerCase().includes(k));
-            kw && reasons.push(kw), cfg.watchRedPacket && it.marks?.redPacket === "live" && reasons.push("红包"), cfg.watchVirtualCard && it.marks?.virtualCard === "live" && reasons.push("发卡"), reasons.length && (inInbox.add(id), recapture.delete(id), fresh.push({ tid: it.id, title: it.title, forumId: fid, reasons, kw: reasons.join(" · "), author: it.authorName, ts: now }));
+            kw && reasons.push(kw), cfg.watchRedPacket && it.marks?.redPacket === "live" && reasons.push("红包"), cfg.watchVirtualCard && it.marks?.virtualCard === "live" && reasons.push("发卡"), reasons.length && (inInbox.add(id2), recapture.delete(id2), fresh.push({ tid: it.id, title: it.title, forumId: fid, reasons, kw: reasons.join(" · "), author: it.authorName, ts: now }));
           }
           let recent = Object.entries(per).sort((a, b) => b[1] - a[1]).slice(0, 400);
           api.store.set("inbox", { seen: { ...state.seen, [fid]: Object.fromEntries(recent) }, hits: [...fresh, ...state.hits].slice(0, 200) }), probeData.lastFresh = fresh.length, status.set(fid, { id: fid, ts: now, items: items.length, fresh: fresh.length, silent: firstRun && cfg.silentFirst }), fresh.length && (api.tabs.post("hits"), announce(fresh));
@@ -22017,7 +23410,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let manifest2 = {
         id: "social-tools",
         name: "饼友备注与过滤",
-        version: "1.0.1",
+        version: "1.0.3",
         description: "本地保存饼友备注，并按关键词折叠列表标题或帖子正文。",
         author: "you",
         requires: { base: "^2.4.17" },
@@ -22036,14 +23429,99 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           } catch {
             return null;
           }
-        }, owner = () => /^[1-9]\d*$/.test(String(api.me?.uid ?? "")) ? String(api.me.uid) : "", noteKey = (account, uid2) => "note:" + account + ":" + uid2;
-        function noteAnchor(anchor) {
-          let row = anchor.closest("li.post-item");
-          if (!row) return anchor;
+        }, owner = () => /^[1-9]\d*$/.test(String(api.me?.uid ?? "")) ? String(api.me.uid) : "", noteKey = (account, uid2) => "note:" + account + ":" + uid2, tagKey = (account, uid2) => "note-tags:" + account + ":" + uid2, normalizeTags = (raw) => [...new Set((Array.isArray(raw) ? raw : typeof raw == "string" ? raw.split(/[,，\n]/) : []).filter((x) => typeof x == "string").map((x) => x.trim().slice(0, 20)).filter(Boolean))].slice(0, 10), textOf3 = (account, uid2) => {
+          let v = api.store.get(noteKey(account, uid2), "");
+          return typeof v == "string" ? v.slice(0, 200) : "";
+        }, tagsOf = (account, uid2) => normalizeTags(api.store.get(tagKey(account, uid2), [])), notePanel = null, query = "", tagFilter = "", noteLimit = 50, editing = null, panelAccount = "", batchNotes = !1;
+        function noteRecords(account) {
+          if (!account) return [];
+          let ids = /* @__PURE__ */ new Set(), prefix2 = "note:" + account + ":", tp = "note-tags:" + account + ":";
+          for (let key of api.store.keys?.() || []) {
+            let id2 = key.startsWith(prefix2) ? key.slice(prefix2.length) : key.startsWith(tp) ? key.slice(tp.length) : "";
+            /^[1-9]\d*$/.test(id2) && id2 !== account && ids.add(id2);
+          }
+          return [...ids].map((uid2) => ({ uid: uid2, text: textOf3(account, uid2), tags: tagsOf(account, uid2) })).filter((x) => x.text || x.tags.length).sort((a, b) => Number(a.uid) - Number(b.uid));
+        }
+        function paintNotes() {
+          if (!notePanel?.isConnected) return;
+          let account = owner();
+          account !== panelAccount && (panelAccount = account, editing = null, query = "", tagFilter = "", noteLimit = 50, notePanel.querySelector("[data-note-search]").value = "");
+          let rows = noteRecords(account), tags2 = [...new Set(rows.flatMap((x) => x.tags))].sort((a, b) => a.localeCompare(b)), tagSelect = notePanel.querySelector("[data-note-filter]"), old = tagFilter;
+          tagSelect.replaceChildren(new Option("所有标签", ""), ...tags2.map((t) => new Option(t, t))), tagFilter = tags2.includes(old) ? old : "", tagSelect.value = tagFilter, notePanel.querySelector("[data-note-remove-tag]").disabled = !tagFilter;
+          let term = query.trim().toLocaleLowerCase(), list = rows.filter((x) => (!tagFilter || x.tags.includes(tagFilter)) && (!term || [x.uid, x.text, ...x.tags].join(" ").toLocaleLowerCase().includes(term))), host = notePanel.querySelector("[data-note-rows]");
+          host.replaceChildren();
+          for (let record2 of list.slice(0, noteLimit)) {
+            let row = document.createElement("article");
+            row.className = "lsb-note-record", row.dataset.noteUid = record2.uid;
+            let name = document.createElement("a");
+            name.href = "/user/" + record2.uid, name.textContent = "UID " + record2.uid, row.append(name);
+            let text2 = document.createElement("p");
+            text2.textContent = record2.text || "暂无文字备注", row.append(text2);
+            let tags3 = document.createElement("small");
+            tags3.textContent = record2.tags.join(" · "), row.append(tags3);
+            let edit = document.createElement("button");
+            edit.type = "button", edit.className = "lsb-btn", edit.dataset.noteEdit = "", edit.textContent = "编辑", row.append(edit), host.append(row);
+          }
+          notePanel.querySelector("[data-note-count]").textContent = account ? list.length + " / " + rows.length : "请登录后查看本地账号备注", notePanel.querySelector("[data-note-more]").hidden = list.length <= noteLimit, editing || (notePanel.querySelector("[data-note-editor]").hidden = !0);
+        }
+        function openNoteEditor(record2) {
+          editing = { account: owner(), ...record2 };
+          let host = notePanel.querySelector("[data-note-editor]");
+          host.hidden = !1, host.querySelector("[data-note-edit-uid]").textContent = "UID " + record2.uid, host.querySelector("[data-note-text]").value = record2.text, host.querySelector("[data-note-tags]").value = record2.tags.join(", "), host.querySelector("[data-note-message]").textContent = "";
+        }
+        function renderNotes(host) {
+          notePanel = document.createElement("section"), notePanel.dataset.socialNotes = "", notePanel.innerHTML = '<h2>私有备注</h2><p>仅本地当前账号可见，不发送到网站。备注及标签均可搜索。</p><div class="lsb-note-controls"><input type="search" data-note-search placeholder="UID / 备注 / 标签"><select data-note-filter><option value="">所有标签</option></select><button type="button" class="lsb-btn" data-note-remove-tag disabled>移除当前标签</button><span data-note-count></span></div><div data-note-editor hidden><strong data-note-edit-uid></strong><label>备注<textarea data-note-text maxlength="200"></textarea></label><label>标签（逗号分隔，最多10个）<input data-note-tags maxlength="250"></label><button type="button" class="lsb-btn" data-note-save>保存</button><button type="button" class="lsb-btn" data-note-cancel>取消</button><span data-note-message role="status"></span></div><div data-note-rows></div><button type="button" class="lsb-btn" data-note-more hidden>加载更多</button>', notePanel.addEventListener("input", (e) => {
+            e.target.matches("[data-note-search]") && (query = e.target.value, noteLimit = 50, paintNotes());
+          }), notePanel.addEventListener("change", (e) => {
+            e.target.matches("[data-note-filter]") && (tagFilter = e.target.value, noteLimit = 50, paintNotes());
+          }), notePanel.addEventListener("click", async (e) => {
+            let b = e.target.closest("button");
+            if (!b) return;
+            let account = owner();
+            if (!account || account !== panelAccount) {
+              paintNotes();
+              return;
+            }
+            if (b.matches("[data-note-edit]")) {
+              let uid2 = b.closest("[data-note-uid]").dataset.noteUid;
+              openNoteEditor({ uid: uid2, text: textOf3(account, uid2), tags: tagsOf(account, uid2) });
+            } else if (b.matches("[data-note-cancel]"))
+              editing = null, paintNotes();
+            else if (b.matches("[data-note-more]"))
+              noteLimit += 50, paintNotes();
+            else if (b.matches("[data-note-save]") && editing?.account === account) {
+              let { uid: uid2 } = editing, msg = notePanel.querySelector("[data-note-message]");
+              if (textOf3(account, uid2) !== editing.text || JSON.stringify(tagsOf(account, uid2)) !== JSON.stringify(editing.tags)) {
+                msg.textContent = "其他标签页已修改，请取消后重新编辑";
+                return;
+              }
+              let text2 = notePanel.querySelector("[data-note-text]").value.trim().slice(0, 200), tags2 = normalizeTags(notePanel.querySelector("[data-note-tags]").value);
+              text2 ? api.store.set(noteKey(account, uid2), text2) : api.store.del(noteKey(account, uid2)), tags2.length ? api.store.set(tagKey(account, uid2), tags2) : api.store.del(tagKey(account, uid2)), editing = null, refresh(), paintNotes();
+            } else if (b.matches("[data-note-remove-tag]") && tagFilter) {
+              let tag = tagFilter;
+              if (!await api.ui.confirm("从当前账号所有备注移除该标签？文字备注不变。") || owner() !== account) return;
+              batchNotes = !0;
+              try {
+                for (let row of noteRecords(account)) {
+                  let next = tagsOf(account, row.uid).filter((x) => x !== tag);
+                  next.length !== row.tags.length && (next.length ? api.store.set(tagKey(account, row.uid), next) : api.store.del(tagKey(account, row.uid)));
+                }
+              } finally {
+                batchNotes = !1;
+              }
+              tagFilter = "", editing = null, refresh(), paintNotes();
+            }
+          }), query = "", tagFilter = "", noteLimit = 50, editing = null, panelAccount = owner(), host.append(notePanel), paintNotes();
+        }
+        function noteAnchor(row) {
           let named = row.querySelector("a.post-author[href]");
           if (named && uidOf(named)) return named;
-          let avatar = row.querySelector("a.avatar-profile-link[href]"), avatarUid = avatar && uidOf(avatar), meta = [...row.querySelectorAll(".post-meta a[href]")].filter((a) => uidOf(a));
-          return avatarUid ? meta.find((a) => uidOf(a) === avatarUid) || avatar : meta[0] || null;
+          let avatar = row.querySelector("a.avatar-profile-link[href]"), avatarUid = avatar && uidOf(avatar);
+          for (let anchor of row.querySelectorAll(".post-meta a[href]")) {
+            let uid2 = uidOf(anchor);
+            if (uid2 && (!avatarUid || uid2 === avatarUid)) return anchor;
+          }
+          return avatarUid ? avatar : null;
         }
         function mountNote(anchor, button) {
           if (anchor.matches("a.avatar-profile-link")) {
@@ -22053,31 +23531,41 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           } else anchor.after(button);
           return !0;
         }
-        function note(anchor, config) {
-          let uid2 = uidOf(anchor), account = owner();
-          if (!config.notes || !anchor.isConnected || !uid2 || !account || uid2 === account || noteAnchor(anchor) !== anchor) {
-            noteNodes.get(anchor)?.remove(), noteNodes.delete(anchor);
+        function removeNote(anchor) {
+          noteNodes.get(anchor)?.remove(), noteNodes.delete(anchor);
+        }
+        function paintNote(anchor, account) {
+          let uid2 = account && anchor.isConnected ? uidOf(anchor) : null;
+          if (!uid2 || uid2 === account) {
+            removeNote(anchor);
             return;
           }
           let btn = noteNodes.get(anchor);
-          if (!btn) {
-            if (btn = document.createElement("button"), btn.type = "button", btn.className = "lsb-social-button lsb-social-note", btn.addEventListener("click", (event) => {
+          if (btn && !btn.isConnected && (removeNote(anchor), btn = null), !btn) {
+            if (btn = document.createElement("button"), btn.type = "button", btn.className = "lsb-social-button lsb-social-note", btn.title = "编辑这位饼友的本地私有备注", btn.addEventListener("click", (event) => {
               event.preventDefault(), event.stopPropagation();
               let currentAccount = owner(), currentUid = uidOf(anchor);
               if (!currentAccount || !currentUid || !api.config().notes) return;
               let key = noteKey(currentAccount, currentUid), value = window.prompt("私有备注 · 留空可清除", api.store.get(key, ""));
-              value !== null && (value.trim() ? api.store.set(key, value.trim().slice(0, 200)) : api.store.del(key), refresh());
+              value === null || owner() !== currentAccount || uidOf(anchor) !== currentUid || (value.trim() ? api.store.set(key, value.trim().slice(0, 200)) : api.store.del(key), refresh(), paintNotes());
             }), !mountNote(anchor, btn)) return;
             noteNodes.set(anchor, btn);
           }
           let label = api.store.get(noteKey(account, uid2), ""), display = label ? "备注：" + label : "备注";
-          btn.textContent !== display && (btn.textContent = display), btn.title = "编辑这位饼友的本地私有备注";
+          btn.textContent !== display && (btn.textContent = display);
+        }
+        function paintAddedNote(anchor) {
+          let account = api.config().notes ? owner() : "";
+          if (!account) return removeNote(anchor);
+          let row = anchor.closest("li.post-item");
+          if (row && noteAnchor(row) !== anchor) return removeNote(anchor);
+          paintNote(anchor, account);
         }
         function clearFilter(el) {
           filters.get(el)?.button.remove(), filters.delete(el), el.classList.remove("lsb-social-collapsed");
         }
         function screen(el, config, words) {
-          if (!el.isConnected || opened.has(el) || el.matches(".post-content") && !config.bodies) return clearFilter(el);
+          if (!words.length || !el.isConnected || opened.has(el) || el.matches(".post-content") && !config.bodies) return clearFilter(el);
           let content = el.textContent.toLocaleLowerCase(), keyword = words.find((word) => content.includes(word));
           if (!keyword) return clearFilter(el);
           let entry = filters.get(el);
@@ -22092,19 +23580,42 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         }
         let wordsFor = (config) => String(config.keywords || "").split(/\r?\n/).map((word) => word.trim().toLocaleLowerCase()).filter(Boolean).slice(0, 80);
         function refresh() {
-          let config = api.config(), words = wordsFor(config);
-          for (let [el, btn] of noteNodes) (!el.isConnected || !config.notes || !owner() || !uidOf(el) || noteAnchor(el) !== el || !btn.isConnected) && (btn.remove(), noteNodes.delete(el));
-          for (let el of filters.keys()) el.isConnected || clearFilter(el);
-          document.querySelectorAll(authorSelector).forEach((el) => note(el, config)), document.querySelectorAll(targetSelector).forEach((el) => screen(el, config, words));
+          let config = api.config(), words = wordsFor(config), account = config.notes ? owner() : "", keep = /* @__PURE__ */ new Set();
+          if (account) {
+            let rows = /* @__PURE__ */ new Set();
+            for (let anchor of document.querySelectorAll(authorSelector)) {
+              let row = anchor.closest("li.post-item");
+              if (row) {
+                if (rows.has(row)) continue;
+                rows.add(row);
+              }
+              let selected2 = row ? noteAnchor(row) : anchor;
+              selected2 && (!row || selected2.closest("li.post-item") === row) && (keep.add(selected2), paintNote(selected2, account));
+            }
+          }
+          for (let anchor of noteNodes.keys()) keep.has(anchor) || removeNote(anchor);
+          for (let el of filters.keys()) (!el.isConnected || !words.length) && clearFilter(el);
+          words.length ? document.querySelectorAll(targetSelector).forEach((el) => screen(el, config, words)) : document.querySelectorAll(".lsb-social-collapsed").forEach((el) => clearFilter(el));
         }
-        api.ui.style(".lsb-social-button{font:inherit;color:inherit;margin-inline:4px;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lsb-social-note{display:inline-block;vertical-align:middle;font-size:.82em;line-height:1.25;padding:1px 4px;max-width:14ch;margin:0 3px;border:1px solid var(--line,#bbb);border-radius:4px;background:transparent;cursor:pointer;flex:0 0 auto;min-width:0}.lsb-social-collapsed{display:none!important}"), api.ui.configTab({ order: 42 }), api.dom.each(authorSelector, (el) => note(el, api.config())), api.dom.each(targetSelector, (el) => {
+        api.ui.style(".lsb-social-button{font:inherit;color:inherit;margin-inline:4px;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lsb-social-note{display:inline-block;vertical-align:middle;font-size:.82em;line-height:1.25;padding:1px 4px;max-width:14ch;margin:0 3px;border:1px solid var(--line,#bbb);border-radius:4px;background:transparent;cursor:pointer;flex:0 0 auto;min-width:0}.lsb-social-collapsed{display:none!important}"), api.ui.configTab({ order: 42 }), api.handle?.("social-tools:notes-open", () => api.ui.openPanel?.("social-notes")), api.ui.tab?.({ id: "social-notes", name: "私有备注", order: 43, render: renderNotes }), api.ui.style(".lsb-note-controls,.lsb-note-record{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.lsb-note-record{padding:10px 0;border-bottom:1px solid var(--line,#ddd)}.lsb-note-record p{flex:1 1 140px;overflow-wrap:anywhere;margin:0}.lsb-note-record small{color:var(--muted,#666);overflow-wrap:anywhere}.lsb-note-controls input,[data-note-editor] input,[data-note-editor] textarea,.lsb-note-controls select{background:var(--panel,#fff);color:inherit;border:1px solid var(--line,#ddd);border-radius:6px;padding:8px;min-width:0;max-width:100%}[data-note-editor] label{display:block;margin:8px 0}[data-note-editor] textarea,[data-note-editor] input{display:block;width:100%;box-sizing:border-box}[data-social-notes] [hidden]{display:none!important}");
+        let onFocus = () => {
+          refresh(), paintNotes();
+        }, onVisible = () => {
+          document.hidden || onFocus();
+        }, onStorage = (e) => {
+          (!e.key || e.key.startsWith("lsb_base:social-tools:note")) && onFocus();
+        };
+        window.addEventListener("focus", onFocus), window.addEventListener("storage", onStorage), document.addEventListener("visibilitychange", onVisible), api.store.watch?.((key) => {
+          !batchNotes && String(key).startsWith("note") && paintNotes();
+        }), api.dom.each(authorSelector, paintAddedNote), api.dom.each(targetSelector, (el) => {
           let config = api.config();
           screen(el, config, wordsFor(config));
         }), api.on("route:changed", () => {
-          opened = /* @__PURE__ */ new WeakSet(), refresh();
+          opened = /* @__PURE__ */ new WeakSet(), refresh(), paintNotes();
         }), api.on("config:changed:social-tools", () => {
           opened = /* @__PURE__ */ new WeakSet(), refresh();
         }), api.onDispose(() => {
+          window.removeEventListener("focus", onFocus), window.removeEventListener("storage", onStorage), document.removeEventListener("visibilitychange", onVisible), notePanel?.remove(), notePanel = null, editing = null;
           for (let btn of noteNodes.values()) btn.remove();
           noteNodes.clear();
           for (let el of filters.keys()) clearFilter(el);
@@ -22176,12 +23687,12 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         }
         return [...unique.values()];
       }
-      function node(name, text2, className) {
+      function node2(name, text2, className) {
         let el = document.createElement(name);
         return text2 && (el.textContent = text2), className && (el.className = className), el;
       }
       function button(text2, action) {
-        let el = node("button", text2);
+        let el = node2("button", text2);
         return el.type = "button", action && el.addEventListener("click", action), el;
       }
       function hint(kind, label, detail = label) {
@@ -22195,12 +23706,12 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           let dialog = modal;
           resizeImage && window.removeEventListener("resize", resizeImage), resizeImage = null, modal = null, dialog.close?.(), dialog.remove(), restoreFocus && sourceButton?.isConnected && sourceButton.focus({ preventScroll: !0 }), sourceButton = null;
         }
-        function present(trigger, title, body, keyHandler) {
+        function present(trigger, title2, body, keyHandler) {
           close(!1);
-          let dialog = node("dialog", "", "lsb-content-dialog");
-          dialog.setAttribute("aria-label", title), dialog.setAttribute("aria-modal", "true");
-          let head = node("div", "", "lsb-content-row"), exit = button("关闭", () => close());
-          head.append(node("strong", title), exit), dialog.append(head, body), dialog.addEventListener("cancel", (event) => {
+          let dialog = node2("dialog", "", "lsb-content-dialog");
+          dialog.setAttribute("aria-label", title2), dialog.setAttribute("aria-modal", "true");
+          let head = node2("div", "", "lsb-content-row"), exit = button("关闭", () => close());
+          head.append(node2("strong", title2), exit), dialog.append(head, body), dialog.addEventListener("cancel", (event) => {
             event.preventDefault(), close();
           }), dialog.addEventListener("click", (event) => {
             event.target === dialog && close();
@@ -22219,10 +23730,10 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         function openLink(trigger) {
           let link = trigger.previousElementSibling, info = link?.matches("a[href]") && inspectLink(link);
           if (!info) return;
-          let body = node("div", "", "lsb-content-link"), status = node("div");
-          status.setAttribute("role", "status"), info.viaSite && body.append(node("p", "站点跳转链接中的目标地址")), info.labels.length && body.append(node("p", "可能的推广参数 · " + info.labels.join("、"))), info.signed && info.labels.length && body.append(node("p", "链接可能含签名，已保留全部参数。"));
+          let body = node2("div", "", "lsb-content-link"), status = node2("div");
+          status.setAttribute("role", "status"), info.viaSite && body.append(node2("p", "站点跳转链接中的目标地址")), info.labels.length && body.append(node2("p", "可能的推广参数 · " + info.labels.join("、"))), info.signed && info.labels.length && body.append(node2("p", "链接可能含签名，已保留全部参数。"));
           function addCopy(label, value) {
-            let area = node("textarea");
+            let area = node2("textarea");
             area.rows = 2, area.readOnly = !0, area.spellcheck = !1, area.value = value, area.setAttribute("aria-label", label);
             let copy2 = button("复制" + label, async () => {
               try {
@@ -22242,13 +23753,13 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
             api.ui.toast("本页暂无可显示的图片");
             return;
           }
-          let initial = [...trigger.closest(".post-content").querySelectorAll("img")].map(imageSource).find(Boolean), index = Math.max(0, entries.findIndex((item) => item.url === initial)), body = node("div", "", "lsb-content-album"), stage = node("div", "", "lsb-content-stage");
+          let initial = [...trigger.closest(".post-content").querySelectorAll("img")].map(imageSource).find(Boolean), index = Math.max(0, entries.findIndex((item) => item.url === initial)), body = node2("div", "", "lsb-content-album"), stage = node2("div", "", "lsb-content-stage");
           stage.tabIndex = 0, stage.setAttribute("aria-label", "图片，使用左右键切换，按 0 还原缩放");
-          let image = node("img");
+          let image = node2("img");
           image.referrerPolicy = "no-referrer";
-          let caption = node("span");
+          let caption = node2("span");
           caption.setAttribute("aria-live", "polite");
-          let controls = node("div", "", "lsb-content-row"), previous = button("上一张", () => move(-1)), next = button("下一张", () => move(1));
+          let controls = node2("div", "", "lsb-content-row"), previous = button("上一张", () => move(-1)), next = button("下一张", () => move(1));
           previous.disabled = next.disabled = entries.length === 1;
           let zoom = 1, reset2 = button("100%", () => scale(1));
           reset2.setAttribute("aria-label", "还原缩放");
@@ -22714,8 +24225,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         return "";
       }
       function forgeMaterialMeta2(input) {
-        let host = forgeMaterialHost2(input), els = [input, host], parts = titleParts3(host), rawText = textOf3(host).replace(/\b(?:UR|SSR|SR|R|N)\b/gi, "").replace(/\b[\d,]+\s*\/\s*[\d,]+\b/g, "").replace(/[×x]\s*[\d,]+(?:\.\d+)?/gi, "").replace(/\s+/g, " ").trim(), name = firstAttr2(els, ["data-gacha-forge-title", "data-title", "data-title-name", "data-name"]) || textOf3(host?.querySelector?.("[data-gacha-forge-title-name], .gacha-title-name")) || parts.name || rawText, rarity = (firstAttr2(els, ["data-gacha-forge-rarity", "data-rarity", "data-title-rarity"]) || textOf3(host?.querySelector?.("[data-gacha-forge-title-rarity], .gacha-title-rarity")) || parts.rarity || textOf3(host).match(/\b(UR|SSR|SR|R|N)\b/i)?.[1] || "").toUpperCase(), id = firstAttr2(els, ["data-gacha-forge-title-id", "data-title-id", "data-gacha-title-id", "data-id"]), fallbackName = name || id || input?.value || "";
-        return { key: fallbackName ? keyOf2(fallbackName, rarity) : "", name: fallbackName, rarity, id };
+        let host = forgeMaterialHost2(input), els = [input, host], parts = titleParts3(host), rawText = textOf3(host).replace(/\b(?:UR|SSR|SR|R|N)\b/gi, "").replace(/\b[\d,]+\s*\/\s*[\d,]+\b/g, "").replace(/[×x]\s*[\d,]+(?:\.\d+)?/gi, "").replace(/\s+/g, " ").trim(), name = firstAttr2(els, ["data-gacha-forge-title", "data-title", "data-title-name", "data-name"]) || textOf3(host?.querySelector?.("[data-gacha-forge-title-name], .gacha-title-name")) || parts.name || rawText, rarity = (firstAttr2(els, ["data-gacha-forge-rarity", "data-rarity", "data-title-rarity"]) || textOf3(host?.querySelector?.("[data-gacha-forge-title-rarity], .gacha-title-rarity")) || parts.rarity || textOf3(host).match(/\b(UR|SSR|SR|R|N)\b/i)?.[1] || "").toUpperCase(), id2 = firstAttr2(els, ["data-gacha-forge-title-id", "data-title-id", "data-gacha-title-id", "data-id"]), fallbackName = name || id2 || input?.value || "";
+        return { key: fallbackName ? keyOf2(fallbackName, rarity) : "", name: fallbackName, rarity, id: id2 };
       }
       function isForgeMaterialInput2(input) {
         return !input || String(input.type || "").toLowerCase() !== "checkbox" ? !1 : !!(input.matches?.("[data-gacha-forge-rarity], [data-gacha-forge-material], [data-gacha-forge-title]") || input.closest?.(".gacha-forge-select, [data-gacha-forge-item], [data-gacha-forge-material]"));
@@ -22749,7 +24260,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
         input.toggleAttribute("data-lsb-forge-excluded", excluded);
         let descs = (input.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
         if (descs.includes(FORGE_EXCLUSION_HINT_ID2) === excluded) return;
-        let next = excluded ? [...descs, FORGE_EXCLUSION_HINT_ID2] : descs.filter((id) => id !== FORGE_EXCLUSION_HINT_ID2);
+        let next = excluded ? [...descs, FORGE_EXCLUSION_HINT_ID2] : descs.filter((id2) => id2 !== FORGE_EXCLUSION_HINT_ID2);
         next.length ? input.setAttribute("aria-describedby", next.join(" ")) : input.removeAttribute("aria-describedby");
       }
       function applyForgeSelection2(inputs = [], preferences = {}, { dispatch = !1, selectAll = !1 } = {}) {
@@ -22848,68 +24359,126 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let manifest2 = {
         id: "data-migration",
         name: "配置迁移",
-        version: "1.0.0",
-        description: "全库数据备份/恢复（JSON），支持文件下载、剪贴板、合并或覆盖导入",
+        version: "1.1.0",
+        description: "本地分类备份、导入预览与验证恢复",
         author: "you",
         requires: { base: "^0.1.1" },
         permissions: ["read", "storage", "ui", "events", "admin"]
       };
       function setup(api) {
-        let today = () => {
+        let chosen = {
+          preferences: "基础外观与阅读偏好",
+          reading: "阅读记录、队列与分组（旧数据不区分账号）",
+          notes: "当前 UID 的私有备注与标签",
+          watches: "行情关注与阈值规则（不含缓存与提醒状态）"
+        }, labels = { inserted: "新增", replaced: "覆盖", conflicts: "保留本地冲突", unchanged: "相同", skipped: "跳过" }, notice = (msg, type = "info") => api.ui.toast(msg, { type }), today = () => {
           let x = /* @__PURE__ */ new Date(), p = (n) => String(n).padStart(2, "0");
           return x.getFullYear() + p(x.getMonth() + 1) + p(x.getDate());
         };
         function download(name, text2) {
-          try {
-            let a = document.createElement("a");
-            return a.href = URL.createObjectURL(new Blob([text2], { type: "application/json" })), a.download = name, a.click(), setTimeout(() => URL.revokeObjectURL(a.href), 4e3), !0;
-          } catch (e) {
-            return api.log("下载失败", e), !1;
-          }
+          let a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([text2], { type: "application/json" })), a.download = name, setTimeout(() => URL.revokeObjectURL(a.href), 4e3), a.click();
         }
         return api.ui.tab({
           name: "配置迁移",
           order: 68,
           render(host) {
-            let dump = api.admin.exportAll(), kb = (JSON.stringify(dump).length / 1024).toFixed(1), per = {};
-            for (let k of Object.keys(dump.data)) {
-              let m = k.match(/^lsb_base:([^:]+):/)?.[1] || "(其它)";
-              per[m] = (per[m] || 0) + 1;
+            if (!api.admin.previewMigration) {
+              host.textContent = "新版迁移需要同时更新基座。";
+              return;
             }
-            let breakdown = Object.entries(per).sort((a, b) => b[1] - a[1]).map(([m, n]) => `${api.util.esc(m)}(${n})`).join(" · ");
-            host.innerHTML = `<div class="lsb-row"><div class="lsb-row-main"><div class="lsb-row-name">当前库：${dump.count} 个键 · ${kb} KB</div><div class="lsb-row-desc">${breakdown || "空库"}</div></div></div><div class="lsb-actions" style="border:0;padding:8px 0"><button class="lsb-btn is-primary" data-export>⬇ 导出备份文件</button><button class="lsb-btn" data-copy>复制到剪贴板</button></div><label class="lsb-field"><span>导入：选择备份文件或直接粘贴 JSON</span><input type="file" accept=".json,application/json" data-file style="margin-bottom:6px"><textarea data-json rows="6" placeholder='{"app":"lsb", ...}'></textarea></label><div class="lsb-row" style="border:0"><label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" data-merge> 合并模式（保留现有同名键，只补缺失）</label><button class="lsb-btn is-primary" data-import style="margin-left:auto">⬆ 导入</button></div><div class="lsb-row-desc" style="margin-top:10px">⚠️ 覆盖模式会替换同名键的全部现值；导入后建议刷新页面。备份包含各模块数据与配置，请勿分享给不信任的人（可能含 Cookie 以外的敏感本地数据）。</div>`, host.querySelector("[data-export]").onclick = () => {
-              let name = `lsb-backup-${today()}.json`, ok = download(name, JSON.stringify(dump));
-              api.ui.toast(ok ? `已下载 ${name}` : "下载失败，请用「复制到剪贴板」", { type: ok ? "success" : "error" });
-            }, host.querySelector("[data-copy]").onclick = async () => {
-              try {
-                await navigator.clipboard.writeText(JSON.stringify(dump)), api.ui.toast("已复制到剪贴板", { type: "success" });
-              } catch {
-                api.ui.toast("剪贴板不可用", { type: "error" });
-              }
+            host.innerHTML = "<p>勾选类别后备份或导入。默认仅含安全偏好，不迁移密钥、自动操作、媒体文件或缓存。备份留在本机，请勿分享。</p><fieldset><legend>迁移类别</legend>" + Object.entries(chosen).map(([key, label]) => '<label class="lsb-field"><span><input type="checkbox" data-category="' + key + '" ' + (key === "preferences" ? "checked" : "") + "> " + label + "</span></label>").join("") + '</fieldset><div class="lsb-actions" style="border:0;padding:8px 0"><button type="button" class="lsb-btn is-primary" data-export>导出备份文件</button><button type="button" class="lsb-btn" data-copy>复制备份</button></div><label class="lsb-field"><span>选择备份文件或粘贴 JSON（最多 8 MiB）</span><input type="file" accept=".json,application/json" data-file><textarea data-json rows="6" spellcheck="false" autocomplete="off"></textarea></label><details><summary>兼容旧版备份</summary><p>仅导入可信旧文件。旧备份只恢复支持的记录，密钥、缓存和未知模块跳过。旧文件本身仍可能含敏感数据。</p><label><input type="checkbox" data-legacy> 启用旧版兼容导入</label><br><label><input type="checkbox" data-overwrite disabled> 允许旧版备份替换冲突记录（仍保留本地备注）</label></details><div class="lsb-actions"><button type="button" class="lsb-btn" data-preview>预览导入</button><button type="button" class="lsb-btn is-primary" data-apply disabled>确认导入</button></div><p data-result role="status"></p><details data-breakdown hidden><summary>变更明细（最多显示 60 项）</summary><pre data-entries style="white-space:pre-wrap"></pre></details>';
+            let el = (sel) => host.querySelector(sel), categories = () => [...host.querySelectorAll("[data-category]:checked")].map((x) => x.dataset.category), ta = el("[data-json]"), legacy = el("[data-legacy]"), overwrite = el("[data-overwrite]"), result = el("[data-result]"), breakdown = el("[data-breakdown]"), apply = el("[data-apply]"), preview = null, generation2 = 0, reset = () => {
+              ++generation2, preview = null, apply.disabled = !0, result.textContent = "", breakdown.hidden = !0, el("[data-entries]").textContent = "", api.admin.cancelMigration();
+            }, onInput = (e) => {
+              e.target.matches("[data-json],[data-category],[data-legacy],[data-overwrite]") && reset();
             };
-            let ta = host.querySelector("[data-json]");
-            host.querySelector("[data-file]").onchange = async (e) => {
-              let f = e.target.files?.[0];
-              f && (ta.value = await f.text(), api.ui.toast(`已读取 ${f.name}，点击「导入」确认`));
-            }, host.querySelector("[data-import]").onclick = async () => {
+            host.addEventListener("input", onInput), legacy.onchange = () => {
+              overwrite.disabled = !legacy.checked, legacy.checked || (overwrite.checked = !1);
+            };
+            let fail = (e) => {
+              result.textContent = e.message || "本地迁移失败", notice(result.textContent, "error");
+            };
+            async function exportSelected(copy2) {
+              try {
+                let opts = categories();
+                if (!opts.length) throw new Error("先选择一个备份类别");
+                if (opts.includes("notes")) {
+                  let at = generation2, uid2 = api.me?.uid;
+                  if (!await api.ui.confirm("将当前账号的私有备注写入本地备份？请勿分享文件或内容。", { title: "包含私有备注" }) || at !== generation2 || !host.isConnected || uid2 !== api.me?.uid) return;
+                }
+                let { payload, omitted } = api.admin.exportMigration(opts), text2 = JSON.stringify(payload);
+                if (new Blob([text2]).size > 8388608) throw new Error("备份超过 8 MiB，请分组导出");
+                copy2 ? await navigator.clipboard.writeText(text2) : download("lsb-backup-" + today() + ".json", text2), notice((copy2 ? "已复制备份" : "已生成备份") + (omitted ? "；" + omitted + " 个异常键未导出" : ""), omitted ? "info" : "success");
+              } catch (e) {
+                fail(e);
+              }
+            }
+            return el("[data-export]").onclick = () => exportSelected(!1), el("[data-copy]").onclick = () => exportSelected(!0), el("[data-file]").onchange = async (e) => {
+              reset();
+              let file = e.target.files?.[0], at = generation2;
+              if (file) {
+                if (ta.value = "", file.size > 8388608) {
+                  fail(new Error("文件超过 8 MiB"));
+                  return;
+                }
+                try {
+                  let text2 = await file.text();
+                  generation2 === at && host.isConnected && (ta.value = text2, result.textContent = "文件已读取，请先预览。");
+                } catch {
+                  generation2 === at && fail(new Error("读取备份文件失败"));
+                }
+              }
+            }, el("[data-preview]").onclick = () => {
+              if (reset(), new Blob([ta.value]).size > 8388608) {
+                fail(new Error("备份超过 8 MiB"));
+                return;
+              }
               let payload;
               try {
                 payload = JSON.parse(ta.value);
               } catch {
-                api.ui.toast("JSON 解析失败", { type: "error" });
+                fail(new Error("JSON 解析失败"));
                 return;
               }
-              let merge = host.querySelector("[data-merge]").checked;
-              if (await api.ui.confirm(merge ? `以合并模式导入 ${payload.count ?? "?"} 键？现有同名键保留。` : "以覆盖模式导入？同名键将被替换！", { title: "导入确认" }))
-                try {
-                  let r = api.admin.importAll(payload, { merge });
-                  api.ui.toast(`导入完成：写入 ${r.imported}，跳过 ${r.skipped}；建议刷新页面`, { type: "success", timeout: 5e3 });
-                } catch (e) {
-                  api.ui.toast(e.message, { type: "error" });
+              let opts = categories();
+              if (!opts.length && payload?.schemaVersion === 2) {
+                fail(new Error("先选择一个导入类别"));
+                return;
+              }
+              try {
+                preview = api.admin.previewMigration(payload, { categories: opts, legacy: legacy.checked, merge: !overwrite.checked });
+                let s = preview;
+                result.textContent = "预览：" + s.writes + " 个存储键待写入；" + (s.inserted + s.replaced) + " 项可导入（" + s.replaced + " 项覆盖）、" + s.conflicts + " 项冲突保留、" + s.unchanged + " 项已相同、" + s.skipped + " 项跳过。" + (s.legacy && overwrite.checked ? " 旧版覆盖仅替换有冲突的受支持记录，其他记录保留。" : "") + (!s.legacy && opts.includes("watches") ? " 已启用的规则可在下一次有效巡检时提醒。" : ""), el("[data-entries]").textContent = s.entries.map((row) => labels[row.type] + "：" + row.label).join(`
+`), breakdown.hidden = !s.entries.length, apply.disabled = !s.writes;
+              } catch (e) {
+                fail(e);
+              }
+            }, apply.onclick = async () => {
+              if (!preview) return;
+              let current = preview, at = generation2, original = ta.value;
+              if (apply.disabled = !0, !await api.ui.confirm("执行预览的 " + current.writes + " 个本地存储写入？建议保留原备份。", { title: "确认迁移" })) {
+                preview === current && (apply.disabled = !1);
+                return;
+              }
+              if (!(generation2 !== at || preview !== current || !host.isConnected)) {
+                if (ta.value !== original) {
+                  reset();
+                  return;
                 }
+                preview = null;
+                try {
+                  let r = api.admin.applyMigration(current);
+                  r.failed ? (result.textContent = r.unrestored ? "导入失败：" + r.rolledBack + " 键已回退；" + r.unrestored + " 键无法确认回退，请保留原备份并检查本地数据。" : "导入失败，未保留本次写入；" + r.rolledBack + " 键已核对回退。", notice(result.textContent, "error")) : (result.textContent = "已核对 " + r.imported + " 个写入键；请刷新页面后检查。", ta.value = "", el("[data-file]").value = "", notice(result.textContent, "success"));
+                } catch (e) {
+                  fail(e);
+                }
+              }
+            }, () => {
+              ++generation2, preview = null, host.removeEventListener("input", onInput), api.admin.cancelMigration();
             };
           }
-        }), api.handle("data-migration:debug", () => ({ export: () => api.admin.exportAll(), import: (p, opts) => api.admin.importAll(p, opts) })), {};
+        }), api.base.debug && api.handle("data-migration:debug", () => ({ export: () => api.admin.exportAll(), import: (p, opts) => api.admin.importAll(p, opts) })), {};
       }
       let w = typeof unsafeWindow < "u" ? unsafeWindow : window;
       w.LSB && w.LSB.register && w.LSB.register(manifest2, setup), (w.LSB_PLUGINS = w.LSB_PLUGINS || []).push({ manifest: manifest2, setup });
@@ -22930,7 +24499,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       }, validId2 = (n) => Number.isSafeInteger(n) && n > 0, labels = { topics: "主题", replies: "回帖" }, today = () => {
         let d = /* @__PURE__ */ new Date(), pad = (n) => String(n).padStart(2, "0");
         return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
-      }, archiveKey = (uid2) => "archive:" + uid2, stamp = (ts) => new Date(ts).toLocaleString("zh-CN"), mdLabel = (title) => String(title || "").replace(/\s+/g, " ").replace(/[\\[\]<>*_`]/g, "\\$&");
+      }, archiveKey = (uid2) => "archive:" + uid2, stamp2 = (ts) => new Date(ts).toLocaleString("zh-CN"), mdLabel = (title2) => String(title2 || "").replace(/\s+/g, " ").replace(/[\\[\]<>*_`]/g, "\\$&");
       function setup(api) {
         let active = !0, inflight = null, lastDownload = null, panel = null, currentUid = () => !api.me.guest && validId2(api.me.uid) ? api.me.uid : null;
         function archGet() {
@@ -23095,8 +24664,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           return [
             `# linux.sb 个人存档 · ${mdLabel(a.name || "UID " + a.uid)}`,
             "",
-            `- 导出时间：${stamp(Date.now())}`,
-            `- 首次备份：${stamp(s.firstBackupAt)}`,
+            `- 导出时间：${stamp2(Date.now())}`,
+            `- 首次备份：${stamp2(s.firstBackupAt)}`,
             `- 主题 ${s.topicCount} 篇 · 回帖记录 ${s.replyCount} 条`,
             `- ${coverageOf(a, "topics")} · ${coverageOf(a, "replies")}`,
             "",
@@ -23146,8 +24715,8 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           }, more.onclick = load, recover.onclick = () => {
             if (!active || currentUid() !== uid2 || !box.isConnected || inflight?.uid === uid2) return;
             let a = editableArchive(uid2), chosen = new Set([...group.querySelectorAll(":checked")].map((x) => x.value)), currentReplies = new Set(Object.values(a.replies).map((r) => r.id));
-            for (let { tab, id, title } of candidates)
-              chosen.has(tab + ":" + id) && (tab === "replies" && currentReplies.has(id) || (a[tab][id] ??= { id, title, recovered: !0 }));
+            for (let { tab, id: id2, title: title2 } of candidates)
+              chosen.has(tab + ":" + id2) && (tab === "replies" && currentReplies.has(id2) || (a[tab][id2] ??= { id: id2, title: title2, recovered: !0 }));
             try {
               persist(a);
             } catch (e) {
@@ -23188,7 +24757,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           else if (busy) status.textContent = "正在备份，已读取的页面会逐页保存。";
           else if (a) {
             let s = summaryOf(a);
-            status.textContent = `UID ${uid2} · 主题 ${s.topicCount} 篇 · 回帖记录 ${s.replyCount} 条 · 上次保存 ${stamp(a.lastBackupAt)}`;
+            status.textContent = `UID ${uid2} · 主题 ${s.topicCount} 篇 · 回帖记录 ${s.replyCount} 条 · 上次保存 ${stamp2(a.lastBackupAt)}`;
             let info = document.createElement("p");
             info.textContent = [coverageOf(a, "topics"), coverageOf(a, "replies")].join(" · "), host.insertBefore(info, bar);
           } else status.textContent = `UID ${uid2} · 还没有备份过。`;
@@ -23225,11 +24794,11 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           archive: archGet,
           markdown: () => toMarkdown(archGet()),
           lastDownload: () => lastDownload,
-          forget: (id) => {
-            if (!archGet() || !validId2(Number(id))) return;
+          forget: (id2) => {
+            if (!archGet() || !validId2(Number(id2))) return;
             let a = editableArchive(currentUid());
-            delete a.topics[id];
-            for (let [key, reply] of Object.entries(a.replies)) reply.id === Number(id) && delete a.replies[key];
+            delete a.topics[id2];
+            for (let [key, reply] of Object.entries(a.replies)) reply.id === Number(id2) && delete a.replies[key];
             persist(a), announce(a.uid);
           }
         })), api.onDispose(() => {
@@ -23280,7 +24849,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           }
           let readingStats = null;
           if (reading.value) {
-            let list = Object.entries(reading.value.all()).map(([id, r]) => ({ id: Number(id), title: r.title, f: r.f, ts: r.ts })).sort((a, b) => b.ts - a.ts);
+            let list = Object.entries(reading.value.all()).map(([id2, r]) => ({ id: Number(id2), title: r.title, f: r.f, ts: r.ts })).sort((a, b) => b.ts - a.ts);
             readingStats = { count: list.length, recent: list.slice(0, 3) };
           }
           return {
@@ -23352,7 +24921,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       let manifest2 = {
         id: "skin",
         name: "界面精修",
-        version: "2.0.83",
+        version: "2.0.86",
         description: "旧三段式与 iOS 27 单画布双模式，保留正文排版与站内安全链",
         author: "you",
         requires: { base: "^0.2.3" },
@@ -23374,6 +24943,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
           backgroundImageLocalKey: { type: "text", label: "本地图片资源键", default: "" },
           fontLocalKey: { type: "text", label: "本地字体资源键", default: "" },
           typography: { type: "switch", label: "正文排版（行高 1.75 · 中文字体栈）", default: !0 },
+          compactPostImages: { type: "switch", label: "小图预览（正文与回复）", desc: "未点击的普通内容图片限制至最大 540×340px，点击仍用站点原生灯箱；关闭恢复原大小。", default: !0 },
           density: { type: "select", label: "列表密度", default: "舒适", options: ["紧凑", "舒适"] },
           codeblock: { type: "switch", label: "代码块样式强化", default: !0 },
           floors: { type: "switch", label: "楼层优化（分隔线）", default: !0 },
@@ -23570,7 +25140,10 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       .lsb-shell-settings:active,.lsb-shell-nav .lsb-shell-link:active{transform:scale(.98)}
       #lsb-shell-timeline{position:fixed;top:calc(var(--lsb-shell-header) + 20px);right:14px;bottom:28px;width:var(--lsb-shell-timeline);z-index:7998;display:flex;flex-direction:column;align-items:center;gap:8px;font-family:${FONT_SANS2};font-size:11px;font-weight:600;color:var(--text-muted,#888)}
       #lsb-shell-timeline[hidden]{display:none!important}
-      html.lsb-skin-shell-on .image-lightbox-image{max-width:100%;max-height:100%}
+      html.lsb-skin-shell-on .image-lightbox-image:not(.image-lightbox-zoomed){max-width:100%;max-height:100%}
+      /* Native zoom sets pixel dimensions and removes its own limits. Keep the actual stage within the shell's available viewport, not the full vw. */
+      html.lsb-skin-shell-on .image-lightbox-overlay{box-sizing:border-box;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+      html.lsb-skin-shell-on .image-lightbox-dialog{max-width:100%;max-height:100%;min-width:0;min-height:0}
       .lsb-shell-edge{border:0;background:transparent;color:var(--text,#222);cursor:pointer;font:inherit;font-weight:600;padding:4px;transition:color 160ms var(--lsb-ease-out),transform 140ms var(--lsb-ease-out)}
       .lsb-shell-edge:active{transform:scale(.97)}
       .lsb-shell-now{text-align:center;line-height:1.25}
@@ -23917,7 +25490,7 @@ html.lsb-canvas-reduced-motion .lsb-extra-root *{
       }
       let SKIN_CSS_CACHE = /* @__PURE__ */ new Map();
       function skinCss(cfg = {}, { shellActive = !1, uiMode = "legacy" } = {}) {
-        let isIos27 = uiMode === "ios27", compact = cfg.density === "紧凑", key = (shellActive ? 1 : 0) | (isIos27 ? 2 : 0) | (cfg.typography ? 4 : 0) | (compact ? 8 : 0) | (cfg.codeblock ? 16 : 0) | (cfg.floors ? 32 : 0) | (cfg.measure ? 64 : 0), cached = SKIN_CSS_CACHE.get(key);
+        let isIos27 = uiMode === "ios27", compact = cfg.density === "紧凑", previewImages = cfg.compactPostImages === !0, key = (shellActive ? 1 : 0) | (isIos27 ? 2 : 0) | (cfg.typography ? 4 : 0) | (compact ? 8 : 0) | (cfg.codeblock ? 16 : 0) | (cfg.floors ? 32 : 0) | (cfg.measure ? 64 : 0) | (previewImages ? 128 : 0), cached = SKIN_CSS_CACHE.get(key);
         if (cached !== void 0) return cached;
         let parts = [];
         shellActive && parts.push(isIos27 ? canvasCss() : shellCss()), cfg.typography && parts.push(`html.lsb-skin-type-on .post-content{font-family:${FONT_SANS2};line-height:1.75;word-break:break-word}
@@ -23925,7 +25498,7 @@ html.lsb-skin-type-on .post-content p{margin-block:.85em}
 html.lsb-skin-type-on .post-title{line-height:1.45}`), compact && parts.push(`html.lsb-skin-density-compact ul.post-list li.post-item{padding-block:3px!important}
 html.lsb-skin-density-compact li.post-item .post-avatar img{width:32px!important;height:32px!important}`), cfg.codeblock && parts.push(`html.lsb-skin-code-on .post-content pre{background:var(--bg,#f6f8fa)!important;border:1px solid var(--line,#ddd)!important;border-radius:8px!important;padding:12px 14px!important;overflow-x:auto!important;font-family:${FONT_MONO2}!important;font-size:13px!important;line-height:1.55!important}
 html.lsb-skin-code-on .post-content code{font-family:${FONT_MONO2}}
-html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#eceff2);border-radius:4px;padding:1px 5px;font-size:.92em}`), cfg.floors && parts.push("html.lsb-skin-floors-on li.post-entry{border-bottom:1px solid var(--line-soft,#eee)}"), cfg.measure && parts.push("@media(min-width:1280px){html.lsb-skin-measure-on main.wrap{max-width:1120px!important;margin-inline:auto!important}html.lsb-skin-measure-on .post-content>p{max-width:74ch}}");
+html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#eceff2);border-radius:4px;padding:1px 5px;font-size:.92em}`), cfg.floors && parts.push("html.lsb-skin-floors-on li.post-entry{border-bottom:1px solid var(--line-soft,#eee)}"), cfg.measure && parts.push("@media(min-width:1280px){html.lsb-skin-measure-on main.wrap{max-width:1120px!important;margin-inline:auto!important}html.lsb-skin-measure-on .post-content>p{max-width:74ch}}"), previewImages && parts.push('html.lsb-skin-preview-images li.post-entry .post-content img.image-lightbox-clickable:not(.avatar-img,.emoji,.emoticon,.badge,.badge-icon,.user-badge,.rank-badge,.icon,.sticker,.sticker-image,[data-nb-editor-image-blur],[src*="/app/upload/sticker_pack/"],[data-cdn-rewrite-origin-src*="/app/upload/sticker_pack/"]):not(pre img,code img,form img,[contenteditable="true"] img,.post-avatar img,.avatar-profile-link img,.post-meta img,.post-user-group img,.attachment-editor img,.nb-editor-attachments img){max-width:min(100%,540px);max-height:min(340px,55vh);object-fit:contain}');
         let out = parts.join(`
 `);
         return SKIN_CSS_CACHE.set(key, out), out;
@@ -23933,26 +25506,26 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
       function createSkinMediaController({ window: window2, document: document2, media, style, getContext, toast }) {
         let root = document2.documentElement, fontProperty = "--lsb-shell-font-family", revisions = /* @__PURE__ */ new Map(), disposed = !1, epoch = 0, database = null, background = null, font = null, abortError2 = () => Object.assign(new Error("media-operation-cancelled"), { name: "AbortError" }), assertCurrent = (start) => {
           if (disposed || start !== epoch) throw abortError2();
-        }, closeDatabase = (record) => {
-          if (record?.db) {
+        }, closeDatabase = (record2) => {
+          if (record2?.db) {
             try {
-              record.db.close?.();
+              record2.db.close?.();
             } catch {
             }
-            record.db = null;
+            record2.db = null;
           }
         };
         function ensureDatabase() {
           if (!media?.openMediaDb) return Promise.resolve(null);
           if (!database) {
-            let record = { db: null, promise: null };
-            database = record, record.promise = Promise.resolve().then(() => media.openMediaDb(window2.indexedDB, "lsb_skin_media")).then((db) => {
-              if (record.db = db, disposed || database !== record)
-                throw closeDatabase(record), abortError2();
+            let record2 = { db: null, promise: null };
+            database = record2, record2.promise = Promise.resolve().then(() => media.openMediaDb(window2.indexedDB, "lsb_skin_media")).then((db) => {
+              if (record2.db = db, disposed || database !== record2)
+                throw closeDatabase(record2), abortError2();
               return db;
             }).catch((error) => {
               if (error?.name === "AbortError") throw error;
-              return database === record && (database = null), null;
+              return database === record2 && (database = null), null;
             });
           }
           return database.promise;
@@ -23985,105 +25558,105 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             throw assertCurrent(start), error;
           }
         }
-        function releaseBackground(record) {
-          if (!record) return;
-          let node = record.node;
-          if (node) {
-            if (node.removeEventListener("error", record.onError), record.mode === "video") try {
-              node.pause?.();
+        function releaseBackground(record2) {
+          if (!record2) return;
+          let node2 = record2.node;
+          if (node2) {
+            if (node2.removeEventListener("error", record2.onError), record2.mode === "video") try {
+              node2.pause?.();
             } catch {
             }
-            if (node.removeAttribute("src"), record.mode === "video") try {
-              node.load?.();
+            if (node2.removeAttribute("src"), record2.mode === "video") try {
+              node2.load?.();
             } catch {
             }
-            node.remove(), record.node = null;
+            node2.remove(), record2.node = null;
           }
-          if (record.url) {
+          if (record2.url) {
             try {
-              window2.URL.revokeObjectURL(record.url);
+              window2.URL.revokeObjectURL(record2.url);
             } catch {
             }
-            record.url = "";
+            record2.url = "";
           }
         }
-        function applyFont(record) {
-          let family = record?.face ? "LSBShellUserFont" : record?.fallback;
+        function applyFont(record2) {
+          let family = record2?.face ? "LSBShellUserFont" : record2?.fallback;
           family ? root.style.setProperty(fontProperty, family) : root.style.removeProperty(fontProperty);
         }
         function syncBackground({ config, appearance, workspace, canvasMode }) {
           let requested = String(appearance.background || "").toLowerCase(), mode = requested === "video" || requested !== "image" && config.backgroundVideoEnabled === !0 ? "video" : requested === "image" ? "image" : "static", enabled = !!config.shell && workspace instanceof window2.Element, field = mode === "image" ? "backgroundImage" : "backgroundVideo", remote = String(appearance[`${field}Url`] || config[`${field}Url`] || "").trim(), localKey = String(appearance[`${field}LocalKey`] || config[`${field}LocalKey`] || "").trim(), validRemote = !!media?.isHttpsUrl?.(remote), reduced = appearance.motion === "reduced" || !!window2.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches, key = JSON.stringify([enabled, mode, canvasMode, reduced, validRemote ? remote : "", localKey, revisions.get(`${mode}:${localKey}`) || 0]);
           if (background?.key === key && background.workspace === workspace && (background.pending || background.node || !enabled || mode === "static"))
             return background.promise;
-          let previous = background, record = { key, workspace, mode, node: null, url: "", onError: null, promise: null, pending: !0 };
-          return background = record, releaseBackground(previous), root.classList.remove("lsb-skin-video-on", "lsb-skin-image-on"), record.promise = (async () => {
+          let previous = background, record2 = { key, workspace, mode, node: null, url: "", onError: null, promise: null, pending: !0 };
+          return background = record2, releaseBackground(previous), root.classList.remove("lsb-skin-video-on", "lsb-skin-image-on"), record2.promise = (async () => {
             if (!enabled || mode === "static") return;
             let source = "";
             if (localKey) {
               let file = await loadLocal(mode, localKey);
-              if (background !== record) return;
+              if (background !== record2) return;
               if (file) try {
-                source = record.url = window2.URL.createObjectURL(file);
+                source = record2.url = window2.URL.createObjectURL(file);
               } catch {
               }
             }
-            if (!source && validRemote && (source = remote), background !== record || !source) return;
-            let node = document2.createElement(mode === "image" ? "img" : "video");
-            record.node = node, node.setAttribute(`data-lsb-shell-${mode}`, ""), node.setAttribute(`data-lsb-shell-${mode}-layer`, canvasMode ? "canvas" : "windowed"), node.setAttribute("aria-hidden", "true");
-            let current = () => background === record && record.node === node;
+            if (!source && validRemote && (source = remote), background !== record2 || !source) return;
+            let node2 = document2.createElement(mode === "image" ? "img" : "video");
+            record2.node = node2, node2.setAttribute(`data-lsb-shell-${mode}`, ""), node2.setAttribute(`data-lsb-shell-${mode}-layer`, canvasMode ? "canvas" : "windowed"), node2.setAttribute("aria-hidden", "true");
+            let current = () => background === record2 && record2.node === node2;
             if (mode === "image") {
-              Object.assign(node, { alt: "", decoding: "async", loading: "eager" }), record.onError = () => {
-                !current() || node.dataset.lsbShellImageState === "error" || (root.classList.remove("lsb-skin-image-on"), node.dataset.lsbShellImageState = "error", toast?.("静态背景加载失败，已使用原始背景", { type: "error" }));
-              }, node.addEventListener("error", record.onError), workspace.prepend(node), node.src = source, current() && node.dataset.lsbShellImageState !== "error" && (root.classList.add("lsb-skin-image-on"), node.dataset.lsbShellImageState = "loaded");
+              Object.assign(node2, { alt: "", decoding: "async", loading: "eager" }), record2.onError = () => {
+                !current() || node2.dataset.lsbShellImageState === "error" || (root.classList.remove("lsb-skin-image-on"), node2.dataset.lsbShellImageState = "error", toast?.("静态背景加载失败，已使用原始背景", { type: "error" }));
+              }, node2.addEventListener("error", record2.onError), workspace.prepend(node2), node2.src = source, current() && node2.dataset.lsbShellImageState !== "error" && (root.classList.add("lsb-skin-image-on"), node2.dataset.lsbShellImageState = "loaded");
               return;
             }
-            for (let attr of ["muted", "autoplay", "loop", "playsinline"]) node.setAttribute(attr, "");
-            Object.assign(node, { defaultMuted: !0, muted: !0, loop: !0, autoplay: !0, playsInline: !0, preload: "auto" }), record.onError = () => {
-              !current() || node.dataset.lsbShellVideoState === "error" || (root.classList.remove("lsb-skin-video-on"), node.controls = !1, node.style.pointerEvents = "none", node.dataset.lsbShellVideoState = "error", toast?.("视频背景加载失败，已使用静态背景", { type: "error" }));
-            }, node.addEventListener("error", record.onError), workspace.prepend(node), node.src = source;
+            for (let attr of ["muted", "autoplay", "loop", "playsinline"]) node2.setAttribute(attr, "");
+            Object.assign(node2, { defaultMuted: !0, muted: !0, loop: !0, autoplay: !0, playsInline: !0, preload: "auto" }), record2.onError = () => {
+              !current() || node2.dataset.lsbShellVideoState === "error" || (root.classList.remove("lsb-skin-video-on"), node2.controls = !1, node2.style.pointerEvents = "none", node2.dataset.lsbShellVideoState = "error", toast?.("视频背景加载失败，已使用静态背景", { type: "error" }));
+            }, node2.addEventListener("error", record2.onError), workspace.prepend(node2), node2.src = source;
             try {
-              node.load?.();
+              node2.load?.();
             } catch {
             }
             let markPlayback = (state, message) => {
-              !current() || node.dataset.lsbShellVideoState === "error" || node.error || (root.classList.add("lsb-skin-video-on"), node.controls = !1, node.style.pointerEvents = "none", node.dataset.lsbShellVideoState = state, message && toast?.(message, { type: "info" }));
+              !current() || node2.dataset.lsbShellVideoState === "error" || node2.error || (root.classList.add("lsb-skin-video-on"), node2.controls = !1, node2.style.pointerEvents = "none", node2.dataset.lsbShellVideoState = state, message && toast?.(message, { type: "info" }));
             };
             if (reduced) {
               markPlayback("manual", "视频已暂停以减少动态");
               return;
             }
             try {
-              await node.play(), markPlayback("playing");
+              await node2.play(), markPlayback("playing");
             } catch {
               markPlayback("manual", "浏览器阻止自动播放，视频背景保持静止");
             }
           })().finally(() => {
-            record.pending = !1;
-          }), record.promise;
+            record2.pending = !1;
+          }), record2.promise;
         }
         function syncFont({ config, appearance, workspace }) {
           let enabled = !!config.shell && workspace instanceof window2.Element, remote = String(appearance.fontUrl || config.fontUrl || "").trim(), localKey = String(appearance.fontLocalKey || config.fontLocalKey || "").trim(), validRemote = !!media?.isHttpsUrl?.(remote), key = JSON.stringify([enabled, validRemote ? remote : "", localKey, revisions.get(`font:${localKey}`) || 0]), fallback = enabled ? style?.sanitizeTokenValue?.("fontFamily", appearance.fontFamily || config.fontFamily) : "";
           if (font?.key === key && (font.pending || font.face || !enabled || !validRemote && !localKey))
             return font.fallback = fallback, applyFont(font), font.promise;
-          let previous = font, record = { key, fallback, face: null, promise: null, pending: !0 };
-          return font = record, previous?.face?.dispose?.(), previous && (previous.face = null), applyFont(record), record.promise = (async () => {
+          let previous = font, record2 = { key, fallback, face: null, promise: null, pending: !0 };
+          return font = record2, previous?.face?.dispose?.(), previous && (previous.face = null), applyFont(record2), record2.promise = (async () => {
             if (!enabled || !media?.loadFontFace || !validRemote && !localKey) return;
             let source = validRemote ? `url(${remote})` : await loadLocal("font", localKey);
-            if (!(font !== record || !source))
+            if (!(font !== record2 || !source))
               try {
                 let face = await media.loadFontFace({ family: "LSBShellUserFont", source, document: document2, URLCtor: window2.URL });
-                if (font !== record) {
+                if (font !== record2) {
                   face?.dispose?.();
                   return;
                 }
-                record.face = face, applyFont(record);
+                record2.face = face, applyFont(record2);
               } catch {
-                if (font !== record) return;
-                applyFont(record), toast?.("字体加载失败，已回退站点字体", { type: "error" });
+                if (font !== record2) return;
+                applyFont(record2), toast?.("字体加载失败，已回退站点字体", { type: "error" });
               }
           })().finally(() => {
-            record.pending = !1;
-          }), record.promise;
+            record2.pending = !1;
+          }), record2.promise;
         }
         function sync() {
           if (disposed) return Promise.resolve();
@@ -24101,6 +25674,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         return { sync, saveFile, reset, dispose };
       }
       let SKIN_PLUGIN_FEATURES = [
+        { plugin: "social-tools", panel: "social-notes", label: "私有备注" },
         { plugin: "reading-center", rpc: "reading-center:open", label: "阅读中心" },
         { plugin: "checkin-calendar", panel: "checkin-calendar", label: "签到日历" },
         { plugin: "points-ledger", panel: "points-ledger", label: "积分趋势" },
@@ -24136,7 +25710,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
       }
       let SKIN_SEARCH_FORMS = 'form.search-form, form.meilisearch-search-top-form, form[role="search"][aria-label="站内搜索"]';
       function createSkinSearchController({ document: document2 }) {
-        let { Element: Element2, HTMLElement } = document2.defaultView, node = null, home = null, panel = null;
+        let { Element: Element2, HTMLElement } = document2.defaultView, node2 = null, home = null, panel = null;
         function findBodyTop() {
           for (let el = document2.body?.firstElementChild; el; el = el.nextElementSibling)
             if (el.classList.contains("top")) return el;
@@ -24187,10 +25761,10 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           return document2.getElementById("lsb-shell")?.querySelector("[data-canvas-search-host]") || document2.getElementsByClassName("lsb-shell-search-host")[0] || null;
         }
         function ownHosted(element, target) {
-          node !== element && node?.classList.remove("lsb-shell-search"), node = element, panel = target, node.classList.add("lsb-shell-search");
+          node2 !== element && node2?.classList.remove("lsb-shell-search"), node2 = element, panel = target, node2.classList.add("lsb-shell-search");
         }
         function reconcileReplacement() {
-          let replacement = node && !node.isConnected ? panel?.querySelector(SKIN_SEARCH_FORMS) || panel?.querySelector("a.search-page-link") : null;
+          let replacement = node2 && !node2.isConnected ? panel?.querySelector(SKIN_SEARCH_FORMS) || panel?.querySelector("a.search-page-link") : null;
           replacement && ownHosted(replacement, panel);
         }
         function adopt(targetHost) {
@@ -24201,25 +25775,25 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let mount = (el, move = !1) => {
             ownHosted(el, target), move && target.append(el), canvas && (targetHost.hidden = !1);
           };
-          if (node?.matches(SKIN_SEARCH_FORMS) && panel?.contains(node)) return mount(node, panel !== target);
+          if (node2?.matches(SKIN_SEARCH_FORMS) && panel?.contains(node2)) return mount(node2, panel !== target);
           let hostedForm = target.firstElementChild ? target.querySelector(SKIN_SEARCH_FORMS) : null;
           if (hostedForm) return mount(hostedForm);
           let top = findBodyTop(), nativeForm = findSearchFormIn(top) || findSearchFormIn(document2);
           if (nativeForm && !target.contains(nativeForm)) {
             let fallback = target.firstElementChild ? target.querySelector("a.search-page-link") : null;
-            return fallback && (fallback.classList.remove("lsb-shell-search"), fallback.remove()), nativeForm !== node && (home = { parent: nativeForm.parentNode, next: nativeForm.nextSibling }), mount(nativeForm, !0);
+            return fallback && (fallback.classList.remove("lsb-shell-search"), fallback.remove()), nativeForm !== node2 && (home = { parent: nativeForm.parentNode, next: nativeForm.nextSibling }), mount(nativeForm, !0);
           }
           let hostedLink = target.firstElementChild ? target.querySelector("a.search-page-link") : null;
           if (hostedLink) return mount(hostedLink);
-          let link = node?.matches("a.search-page-link") && panel?.contains(node) ? node : top?.getElementsByClassName("search-page-link")[0] || findSearchLinkInDoc();
+          let link = node2?.matches("a.search-page-link") && panel?.contains(node2) ? node2 : top?.getElementsByClassName("search-page-link")[0] || findSearchLinkInDoc();
           if (!(link instanceof Element2) || targetHost.contains(link)) {
             canvas && (targetHost.hidden = !0);
             return;
           }
-          link !== node && (home = { parent: link.parentNode, next: link.nextSibling }), mount(link, !0);
+          link !== node2 && (home = { parent: link.parentNode, next: link.nextSibling }), mount(link, !0);
         }
         function restore() {
-          reconcileReplacement(), node && (node.classList.remove("lsb-shell-search"), home?.parent?.isConnected ? home.next?.parentNode === home.parent ? home.parent.insertBefore(node, home.next) : home.parent.append(node) : node.remove()), node = home = panel = null;
+          reconcileReplacement(), node2 && (node2.classList.remove("lsb-shell-search"), home?.parent?.isConnected ? home.next?.parentNode === home.parent ? home.parent.insertBefore(node2, home.next) : home.parent.append(node2) : node2.remove()), node2 = home = panel = null;
         }
         function setOpen(targetHost, open, restoreFocus = !1) {
           if (!(targetHost instanceof Element2)) return !1;
@@ -24276,7 +25850,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let snapshotForums = getForums() || [], forums = snapshotForums.length ? snapshotForums : readForums2?.(document2) || [], cached = store.get("boardCounts") || {}, live = {};
           for (let f of forums) Number.isFinite(f.topics) && (live[f.id] = f.topics);
           let counts = { ...cached, ...live };
-          if (Object.keys(live).some((id) => cached[id] !== live[id]) && store.set("boardCounts", counts), forums.length) return forums.map((f) => ({ href: `/forum/${f.id}`, label: f.name, count: counts[f.id] }));
+          if (Object.keys(live).some((id2) => cached[id2] !== live[id2]) && store.set("boardCounts", counts), forums.length) return forums.map((f) => ({ href: `/forum/${f.id}`, label: f.name, count: counts[f.id] }));
           let seen = /* @__PURE__ */ new Set(), out = [];
           for (let a of document2.querySelectorAll('.forum-nav a[href^="/forum/"]')) {
             let href = a.getAttribute("href");
@@ -24370,8 +25944,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
       }
       function createSkinContentController({ window: window2, document: document2, isChallengeDocument, findLeftRails, createScrollBridge, findSlots }) {
         let outlet = null, home = null, scroller = null, bridge = null, sidebarHomes = /* @__PURE__ */ new Map();
-        function isValidOutlet(node, shell, hasGetById) {
-          return !node || node.id === "lsb-shell" ? !1 : shell ? !node.contains(shell) : hasGetById || !node.querySelector?.("#lsb-shell");
+        function isValidOutlet(node2, shell, hasGetById) {
+          return !node2 || node2.id === "lsb-shell" ? !1 : shell ? !node2.contains(shell) : hasGetById || !node2.querySelector?.("#lsb-shell");
         }
         function findOutlet(scope = document2) {
           if (isChallengeDocument(scope)) return null;
@@ -24403,24 +25977,24 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         }
         function detachSidebars(root) {
           let sidebars = [...root.querySelectorAll("aside.sidebar")].filter((n) => n.id !== "mobile-menu-drawer" && !n.classList.contains("mobile-menu-drawer")), rails = findLeftRails(root);
-          for (let node of [...sidebars, ...rails]) {
-            let isRail = rails.includes(node);
-            sidebarHomes.has(node) || sidebarHomes.set(node, { parent: node.parentNode, next: node.nextSibling, addedHidden: isRail && !node.classList.contains("lsb-native-left-hidden") }), isRail && node.classList.add("lsb-native-left-hidden"), node.parentNode !== document2.body && document2.body.append(node);
+          for (let node2 of [...sidebars, ...rails]) {
+            let isRail = rails.includes(node2);
+            sidebarHomes.has(node2) || sidebarHomes.set(node2, { parent: node2.parentNode, next: node2.nextSibling, addedHidden: isRail && !node2.classList.contains("lsb-native-left-hidden") }), isRail && node2.classList.add("lsb-native-left-hidden"), node2.parentNode !== document2.body && document2.body.append(node2);
           }
         }
         function restoreSidebars() {
-          for (let [node, origin] of [...sidebarHomes].reverse()) {
+          for (let [node2, origin] of [...sidebarHomes].reverse()) {
             let parent = origin.parent;
-            if (parent && node.parentNode !== parent)
+            if (parent && node2.parentNode !== parent)
               try {
-                parent.insertBefore(node, origin.next?.parentNode === parent ? origin.next : null);
+                parent.insertBefore(node2, origin.next?.parentNode === parent ? origin.next : null);
               } catch {
                 try {
-                  parent.append(node);
+                  parent.append(node2);
                 } catch {
                 }
               }
-            origin.addedHidden && node.classList.remove("lsb-native-left-hidden");
+            origin.addedHidden && node2.classList.remove("lsb-native-left-hidden");
           }
           sidebarHomes.clear();
         }
@@ -24556,18 +26130,18 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         return { bind, rememberScroll, apply, acceptPop, restoreScroll, cancelRestore, cancel, dispose };
       }
       function createSkinProfileController({ window: window2, document: document2, getPage, getMe, getSidebars, getSelfHost, getViewport }) {
-        let { Element: Element2, HTMLElement, URL: URL2 } = window2, canvasSelfProfileHome = null, canvasSelfProfileHost = null, canvasSelfProfileLocked = !1, canvasListSurface = null, canvasListHome = null, userCardHome = null, canvasProfileSlot = null, canvasProfileOutlet = null, decorations = /* @__PURE__ */ new Map(), bindings = /* @__PURE__ */ new Map(), rememberHome = (node, cls) => ({ node, parent: node.parentNode, next: node.nextSibling, hadClass: node.classList.contains(cls) });
-        function decorate(node, name, value) {
-          if (!node) return;
-          let attrs = decorations.get(node);
-          attrs || decorations.set(node, attrs = /* @__PURE__ */ new Map()), attrs.has(name) || attrs.set(name, { before: node.getAttribute(name), applied: value });
+        let { Element: Element2, HTMLElement, URL: URL2 } = window2, canvasSelfProfileHome = null, canvasSelfProfileHost = null, canvasSelfProfileLocked = !1, canvasListSurface = null, canvasListHome = null, userCardHome = null, canvasProfileSlot = null, canvasProfileOutlet = null, decorations = /* @__PURE__ */ new Map(), bindings = /* @__PURE__ */ new Map(), rememberHome = (node2, cls) => ({ node: node2, parent: node2.parentNode, next: node2.nextSibling, hadClass: node2.classList.contains(cls) });
+        function decorate(node2, name, value) {
+          if (!node2) return;
+          let attrs = decorations.get(node2);
+          attrs || decorations.set(node2, attrs = /* @__PURE__ */ new Map()), attrs.has(name) || attrs.set(name, { before: node2.getAttribute(name), applied: value });
           let owned = attrs.get(name);
-          node.getAttribute(name) !== owned.applied && (owned.before = node.getAttribute(name)), owned.applied = value, node.setAttribute(name, value);
+          node2.getAttribute(name) !== owned.applied && (owned.before = node2.getAttribute(name)), owned.applied = value, node2.setAttribute(name, value);
         }
         function restoreDecorations() {
-          for (let [node, attrs] of decorations)
+          for (let [node2, attrs] of decorations)
             for (let [name, { before, applied }] of attrs)
-              node.getAttribute(name) === applied && (before === null ? node.removeAttribute(name) : node.setAttribute(name, before));
+              node2.getAttribute(name) === applied && (before === null ? node2.removeAttribute(name) : node2.setAttribute(name, before));
           decorations.clear();
         }
         function restoreNode(el, home, cls) {
@@ -24653,8 +26227,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function canvasBindSelfProfile(host) {
           if (!(host instanceof Element2) || bindings.has(host)) return;
           host.dataset.canvasProfileBound = "1";
-          let listeners = [], on = (node, ev, fn) => {
-            node && (node.addEventListener(ev, fn), listeners.push(() => node.removeEventListener(ev, fn)));
+          let listeners = [], on = (node2, ev, fn) => {
+            node2 && (node2.addEventListener(ev, fn), listeners.push(() => node2.removeEventListener(ev, fn)));
           };
           bindings.set(host, () => {
             listeners.forEach((off) => off()), host.removeAttribute("data-canvas-profile-bound");
@@ -24733,23 +26307,23 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function canvasEnsurePersistentSiteCard(card) {
           let kind = canvasPersistentSiteCardKind(card);
           if (!kind) return null;
-          let record = canvasPersistentSiteCards.get(kind);
-          if (!record) {
+          let record2 = canvasPersistentSiteCards.get(kind);
+          if (!record2) {
             let parent = card.parentNode, placeholder = document2.createComment(`lsb-canvas-${kind}-origin`);
-            parent?.insertBefore(placeholder, card), record = { node: card, placeholder, originalParent: parent, originalNext: card.nextSibling }, canvasPersistentSiteCards.set(kind, record);
+            parent?.insertBefore(placeholder, card), record2 = { node: card, placeholder, originalParent: parent, originalNext: card.nextSibling }, canvasPersistentSiteCards.set(kind, record2);
           }
-          return record;
+          return record2;
         }
         function canvasAdoptRebuiltPersistentSiteCard(kind, card) {
-          let record = canvasPersistentSiteCards.get(kind), parent = card?.parentNode;
-          if (!record || record.node?.isConnected || !parent) return !1;
+          let record2 = canvasPersistentSiteCards.get(kind), parent = card?.parentNode;
+          if (!record2 || record2.node?.isConnected || !parent) return !1;
           let placeholder = document2.createComment(`lsb-canvas-${kind}-origin`), originalNext = card.nextSibling;
-          return parent.insertBefore(placeholder, card), canvasSiteSidebarHomes.delete(record.node), Object.assign(record, { node: card, placeholder, originalParent: parent, originalNext }), !0;
+          return parent.insertBefore(placeholder, card), canvasSiteSidebarHomes.delete(record2.node), Object.assign(record2, { node: card, placeholder, originalParent: parent, originalNext }), !0;
         }
-        function canvasRestorePersistentSiteCard(kind, record, { release = !0 } = {}) {
-          if (!record?.node) return;
-          let { node, placeholder, originalParent, originalNext } = record, placeholderParent = placeholder?.parentNode, connectedParent = placeholderParent?.isConnected ? placeholderParent : originalParent?.isConnected ? originalParent : getSidebars().find((side) => side.isConnected);
-          connectedParent && placeholderParent === connectedParent ? connectedParent.replaceChild(node, placeholder) : connectedParent ? connectedParent.insertBefore(node, originalNext?.parentNode === connectedParent ? originalNext : null) : originalParent?.isConnected ? originalParent.insertBefore(node, originalNext?.parentNode === originalParent ? originalNext : null) : node.parentNode?.isConnected || node.remove(), node.classList.remove("lsb-canvas-site-card"), release && canvasPersistentSiteCards.delete(kind), canvasSiteSidebarHomes.delete(node);
+        function canvasRestorePersistentSiteCard(kind, record2, { release = !0 } = {}) {
+          if (!record2?.node) return;
+          let { node: node2, placeholder, originalParent, originalNext } = record2, placeholderParent = placeholder?.parentNode, connectedParent = placeholderParent?.isConnected ? placeholderParent : originalParent?.isConnected ? originalParent : getSidebars().find((side) => side.isConnected);
+          connectedParent && placeholderParent === connectedParent ? connectedParent.replaceChild(node2, placeholder) : connectedParent ? connectedParent.insertBefore(node2, originalNext?.parentNode === connectedParent ? originalNext : null) : originalParent?.isConnected ? originalParent.insertBefore(node2, originalNext?.parentNode === originalParent ? originalNext : null) : node2.parentNode?.isConnected || node2.remove(), node2.classList.remove("lsb-canvas-site-card"), release && canvasPersistentSiteCards.delete(kind), canvasSiteSidebarHomes.delete(node2);
         }
         function canvasStagePersistentSiteCardOrigins(remoteOutlet) {
           if (remoteOutlet instanceof Element2)
@@ -24761,21 +26335,21 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         }
         function canvasRebindPersistentSiteCardOrigins(routeOutlet) {
           if (routeOutlet?.querySelector)
-            for (let [kind, record] of canvasPersistentSiteCards) {
+            for (let [kind, record2] of canvasPersistentSiteCards) {
               let marker = routeOutlet.querySelector(`[data-lsb-canvas-site-origin="${kind}"]`);
-              marker && (record.placeholder = marker, record.originalParent = marker.parentNode, record.originalNext = marker.nextSibling);
+              marker && (record2.placeholder = marker, record2.originalParent = marker.parentNode, record2.originalNext = marker.nextSibling);
             }
         }
         function canvasRestoreSiteSidebar({ releasePersistent = !1, restorePersistent = !1 } = {}) {
-          let persistentByNode = new Map([...canvasPersistentSiteCards].map(([kind, record]) => [record.node, { kind, record }]));
+          let persistentByNode = new Map([...canvasPersistentSiteCards].map(([kind, record2]) => [record2.node, { kind, record: record2 }]));
           for (let [card, home] of [...canvasSiteSidebarHomes]) {
             let persistent = persistentByNode.get(card);
             persistent && !releasePersistent || (persistent ? canvasRestorePersistentSiteCard(persistent.kind, persistent.record, { release: releasePersistent }) : restoreNode(card, home, "lsb-canvas-site-card"), canvasSiteSidebarHomes.delete(card));
           }
           if (restorePersistent && !releasePersistent)
-            for (let [kind, record] of canvasPersistentSiteCards) canvasRestorePersistentSiteCard(kind, record, { release: !1 });
+            for (let [kind, record2] of canvasPersistentSiteCards) canvasRestorePersistentSiteCard(kind, record2, { release: !1 });
           if (releasePersistent) {
-            for (let [kind, record] of [...canvasPersistentSiteCards]) canvasRestorePersistentSiteCard(kind, record, { release: !0 });
+            for (let [kind, record2] of [...canvasPersistentSiteCards]) canvasRestorePersistentSiteCard(kind, record2, { release: !0 });
             canvasPersistentSiteCards.clear();
           }
         }
@@ -24792,7 +26366,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function collectCards(persistentOnly) {
           let cards = persistentOnly ? [] : [...canvasSiteSidebarHomes].filter(([card, home]) => card.parentNode && home.parent?.isConnected).map(([card]) => card), emitted = /* @__PURE__ */ new Set();
           for (let side of getSidebars())
-            for (let card of [...side.children].filter((node) => node.matches?.(".sidebar-card"))) {
+            for (let card of [...side.children].filter((node2) => node2.matches?.(".sidebar-card"))) {
               if (!persistentOnly && (card.classList.contains("user-card") || card.classList.contains("mobile-menu-drawer"))) continue;
               let kind = canvasPersistentSiteCardKind(card);
               if (!kind) {
@@ -24811,15 +26385,15 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
                 }
                 canvasAdoptRebuiltPersistentSiteCard(kind, card);
               }
-              let record = canvasEnsurePersistentSiteCard(card);
-              record && !emitted.has(kind) && (cards.push(record.node), emitted.add(kind));
+              let record2 = canvasEnsurePersistentSiteCard(card);
+              record2 && !emitted.has(kind) && (cards.push(record2.node), emitted.add(kind));
             }
           if (!persistentOnly)
             for (let rail of getLeftRails())
-              for (let card of [...rail.children].filter((node) => node.matches?.(".sidebar-card")))
+              for (let card of [...rail.children].filter((node2) => node2.matches?.(".sidebar-card")))
                 card.classList.contains("user-card") || card.classList.contains("mobile-menu-drawer") || cards.push(card);
-          for (let [kind, record] of canvasPersistentSiteCards)
-            record.node.isConnected && !emitted.has(kind) && cards.push(record.node);
+          for (let [kind, record2] of canvasPersistentSiteCards)
+            record2.node.isConnected && !emitted.has(kind) && cards.push(record2.node);
           return persistentOnly ? cards : [...new Set(cards)];
         }
         function sync(host, { persistentOnly = !1 } = {}) {
@@ -24832,10 +26406,10 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             empty2 instanceof HTMLElement && (empty2.hidden = cards.length > 0);
             return;
           }
-          let current = new Set(cards), persistentNodes = new Set([...canvasPersistentSiteCards.values()].map((record) => record.node));
+          let current = new Set(cards), persistentNodes = new Set([...canvasPersistentSiteCards.values()].map((record2) => record2.node));
           for (let [card, home] of [...canvasSiteSidebarHomes])
             (!card.parentNode || !home.parent?.isConnected) && (restoreNode(card, home, "lsb-canvas-site-card"), canvasSiteSidebarHomes.delete(card));
-          for (let card of [...host.children].filter((node) => node.matches?.(".sidebar-card")))
+          for (let card of [...host.children].filter((node2) => node2.matches?.(".sidebar-card")))
             persistentNodes.has(card) || current.has(card) || canvasSiteSidebarHomes.has(card) || card.remove();
           for (let card of cards)
             if (!host.contains(card)) {
@@ -24854,8 +26428,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           stageOrigins: canvasStagePersistentSiteCardOrigins,
           rebindOrigins: canvasRebindPersistentSiteCardOrigins,
           hasReadyPromotion: () => {
-            let node = canvasPersistentSiteCards.get("promotions")?.node;
-            return node?.isConnected === !0 && node.dataset.sidebarPromotionsReady === "1";
+            let node2 = canvasPersistentSiteCards.get("promotions")?.node;
+            return node2?.isConnected === !0 && node2.dataset.sidebarPromotionsReady === "1";
           }
         };
       }
@@ -24876,7 +26450,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           if (!enabled()) return !1;
           let boot = onlineUsersBoot();
           if (!(boot instanceof Element2)) return !1;
-          let ids = new Set(String(boot.dataset.onlineUsersIds || "").split(",").map((id) => id.trim()).filter(Boolean)), label = boot.dataset.onlineUsersLabel || "在线";
+          let ids = new Set(String(boot.dataset.onlineUsersIds || "").split(",").map((id2) => id2.trim()).filter(Boolean)), label = boot.dataset.onlineUsersLabel || "在线";
           for (let img of document2.getElementsByClassName("avatar-img")) {
             if (img.tagName !== "IMG") continue;
             let host = img.parentElement;
@@ -25057,18 +26631,18 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             if (kind !== "promotions" || existing.node.dataset.sidebarPromotionsReady === "1" || card.dataset.sidebarPromotionsReady !== "1") return existing;
             existing.node.remove();
           }
-          let record = { node: card, originalParent: card.parentNode, originalNext: card.nextSibling };
-          return asidePersistentCards.set(kind, record), record;
+          let record2 = { node: card, originalParent: card.parentNode, originalNext: card.nextSibling };
+          return asidePersistentCards.set(kind, record2), record2;
         }
         function restoreAsidePersistentCards() {
-          for (let [kind, record] of [...asidePersistentCards]) {
-            let node = record?.node;
-            if (!(node instanceof Element2)) {
+          for (let [kind, record2] of [...asidePersistentCards]) {
+            let node2 = record2?.node;
+            if (!(node2 instanceof Element2)) {
               asidePersistentCards.delete(kind);
               continue;
             }
-            let parent = record.originalParent?.isConnected ? record.originalParent : getSidebars().find((side) => side.isConnected);
-            parent instanceof Element2 && (parent.insertBefore(node, record.originalNext?.parentNode === parent ? record.originalNext : null), node.classList.remove("lsb-shell-aside-card"), asidePersistentCards.delete(kind));
+            let parent = record2.originalParent?.isConnected ? record2.originalParent : getSidebars().find((side) => side.isConnected);
+            parent instanceof Element2 && (parent.insertBefore(node2, record2.originalNext?.parentNode === parent ? record2.originalNext : null), node2.classList.remove("lsb-shell-aside-card"), asidePersistentCards.delete(kind));
           }
         }
         function pickAsideCards() {
@@ -25076,7 +26650,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             ...[...asidePersistentCards.values()].map((r) => r.node).filter((n) => n?.isConnected),
             ...asideEl ? [...asideEl.getElementsByClassName("sidebar-card")] : [],
             ...nativeCards()
-          ].filter((el) => !el.hasAttribute("data-lsb-aside-keep") && !seen.has(el) && (seen.add(el), !0)), onUser = getPage()?.type === "user", promotions = uniq.filter((c) => c.classList.contains("sidebar-promotions-card")), labelCache = /* @__PURE__ */ new Map(), labelOf = (c) => {
+          ].filter((el) => !el.hasAttribute("data-lsb-aside-keep") && !seen.has(el) && (seen.add(el), !0)), onUser = getPage()?.type === "user", promotions = uniq.filter((c) => c.classList.contains("sidebar-promotions-card")), labelCache = /* @__PURE__ */ new Map(), labelOf2 = (c) => {
             let v = labelCache.get(c);
             return v === void 0 && (v = cardLabel(c), labelCache.set(c, v)), v;
           };
@@ -25084,9 +26658,9 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             onUser ? uniq.find((c) => c.classList.contains("user-card") && !c.classList.contains("lsb-shell-user-card") && !isSelfUserCard(c)) : null,
             onUser ? uniq.find((c) => c.classList.contains("bio-card")) : null,
             promotions.find((c) => c.dataset.sidebarPromotionsReady === "1") || promotions[0],
-            uniq.find((c) => c.classList.contains("forum-enhancements-left-announcements") || labelOf(c).startsWith("站务公告")),
+            uniq.find((c) => c.classList.contains("forum-enhancements-left-announcements") || labelOf2(c).startsWith("站务公告")),
             uniq.find((c) => c.classList.contains("daily_star_card")),
-            uniq.find((c) => labelOf(c).startsWith("快捷功能")),
+            uniq.find((c) => labelOf2(c).startsWith("快捷功能")),
             uniq.find((c) => c.classList.contains("daily-hot-topics-card")),
             uniq.find((c) => c.classList.contains("stats-card")),
             uniq.find((c) => c.classList.contains("node-updates-card")),
@@ -25117,8 +26691,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           };
           if (quick)
             if (quick.getElementsByClassName("dark-mode-control").length || quick.querySelector("[data-themes-mode-toggle]")) {
-              let node = quick.cloneNode(!0);
-              node.querySelectorAll("[data-themes-mode-toggle], .dark-mode-control").forEach((n) => n.remove()), update("quick", node.outerHTML);
+              let node2 = quick.cloneNode(!0);
+              node2.querySelectorAll("[data-themes-mode-toggle], .dark-mode-control").forEach((n) => n.remove()), update("quick", node2.outerHTML);
             } else
               update("quick", quick.outerHTML);
           stats && update("stats", stats.outerHTML), online && update("online", online.outerHTML), changed && store.set("asideKeep", keep);
@@ -25138,8 +26712,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
               }
               card.classList.add("lsb-shell-aside-card"), host.append(card);
             }
-            for (let [kind, record] of asidePersistentCards)
-              for (let card of nativeCards()) card !== record.node && asidePersistentCardKind(card) === kind && card.remove();
+            for (let [kind, record2] of asidePersistentCards)
+              for (let card of nativeCards()) card !== record2.node && asidePersistentCardKind(card) === kind && card.remove();
             syncAsideKeep(host), skipOnlineDots || syncOnlineDots();
           }
         }
@@ -25170,8 +26744,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           },
           restorePersistent: restoreAsidePersistentCards,
           hasReadyPromotion: () => {
-            let node = asidePersistentCards.get("promotions")?.node;
-            return node?.isConnected === !0 && node.dataset.sidebarPromotionsReady === "1";
+            let node2 = asidePersistentCards.get("promotions")?.node;
+            return node2?.isConnected === !0 && node2.dataset.sidebarPromotionsReady === "1";
           },
           pruneDetached: () => {
             for (let [card, home] of [...asideHomes])
@@ -25183,10 +26757,10 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
       }
       function createSkinAsideViewsController({ window: window2, document: document2, store, getContext, getViews, isEnabled, onSelect }) {
         let { Element: Element2 } = document2.defaultView, asideViews = /* @__PURE__ */ new Map(), ASIDE_ACTIVE_KEY = "aside-active", storedAsideId = store.get(ASIDE_ACTIVE_KEY, "site"), asidePreferredId = storedAsideId === "site" || /^[a-z][a-z0-9-]{0,63}$/.test(String(storedAsideId || "")) ? String(storedAsideId || "site") : "site", asideActiveId = "site", asideResizeBound = !1;
-        function asideSetActive(id, aside = document2.getElementById("lsb-shell-aside"), persist = !1) {
+        function asideSetActive(id2, aside = document2.getElementById("lsb-shell-aside"), persist = !1) {
           if (!(aside instanceof Element2)) return "site";
-          let registered = getViews(getContext()).find((view) => view.id === id), exists = id === "site" || asideViews.has(id) || !!registered;
-          if (asideActiveId = exists ? id : "site", persist && exists) {
+          let registered = getViews(getContext()).find((view) => view.id === id2), exists = id2 === "site" || asideViews.has(id2) || !!registered;
+          if (asideActiveId = exists ? id2 : "site", persist && exists) {
             asidePreferredId = asideActiveId;
             try {
               store.set(ASIDE_ACTIVE_KEY, asidePreferredId);
@@ -25198,8 +26772,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             for (let tab = tabsHost.firstElementChild; tab; tab = tab.nextElementSibling) {
               let tabId = tab.getAttribute("data-lsb-shell-aside-tab");
               if (tabId === null) continue;
-              let active = tabId === asideActiveId, selected = active ? "true" : "false";
-              tab.getAttribute("aria-selected") !== selected && tab.setAttribute("aria-selected", selected), tab.tabIndex !== (active ? 0 : -1) && (tab.tabIndex = active ? 0 : -1);
+              let active = tabId === asideActiveId, selected2 = active ? "true" : "false";
+              tab.getAttribute("aria-selected") !== selected2 && tab.setAttribute("aria-selected", selected2), tab.tabIndex !== (active ? 0 : -1) && (tab.tabIndex = active ? 0 : -1);
             }
           if (panesHost)
             for (let pane = panesHost.firstElementChild; pane; pane = pane.nextElementSibling) {
@@ -25210,15 +26784,15 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             }
           return onSelect(asideActiveId, asideViews.get(asideActiveId)?.view || (registered?.id === asideActiveId ? registered : void 0)), asideActiveId;
         }
-        function removeAsideView(id) {
-          let rec = asideViews.get(id);
+        function removeAsideView(id2) {
+          let rec = asideViews.get(id2);
           if (rec) {
             try {
               rec.dispose?.();
             } catch (e) {
-              console.error("[LSB skin] 右栏视图清理失败", id, e);
+              console.error("[LSB skin] 右栏视图清理失败", id2, e);
             }
-            rec.tab?.remove(), rec.pane?.remove(), asideViews.delete(id), asideActiveId === id && (asideActiveId = "site");
+            rec.tab?.remove(), rec.pane?.remove(), asideViews.delete(id2), asideActiveId === id2 && (asideActiveId = "site");
           }
         }
         function syncAsideViews(el = document2.getElementById("lsb-shell")) {
@@ -25227,7 +26801,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let tabs = aside.firstElementChild?.id === "lsb-shell-aside-tabs" ? aside.firstElementChild : aside.querySelector("#lsb-shell-aside-tabs"), panes = tabs?.nextElementSibling?.classList?.contains("lsb-shell-aside-panes") ? tabs.nextElementSibling : aside.querySelector(".lsb-shell-aside-panes"), site = panes?.firstElementChild?.getAttribute?.("data-lsb-shell-aside-pane") === "site" ? panes.firstElementChild : panes?.querySelector('[data-lsb-shell-aside-pane="site"]');
           if (!(tabs instanceof Element2) || !(panes instanceof Element2) || !(site instanceof Element2)) return;
           let context = getContext(), wide = context.wide, visible = wide ? getViews(context) : [], next = new Map(visible.map((v) => [v.id, v]));
-          for (let id of [...asideViews.keys()]) (!next.get(id) || asideViews.get(id).view !== next.get(id)) && removeAsideView(id);
+          for (let id2 of [...asideViews.keys()]) (!next.get(id2) || asideViews.get(id2).view !== next.get(id2)) && removeAsideView(id2);
           let siteTab = tabs.firstElementChild?.getAttribute?.("data-lsb-shell-aside-tab") === "site" ? tabs.firstElementChild : tabs.querySelector('[data-lsb-shell-aside-tab="site"]');
           siteTab || (siteTab = document2.createElement("button"), siteTab.type = "button", siteTab.setAttribute("role", "tab"), siteTab.setAttribute("data-lsb-shell-aside-tab", "site"), siteTab.textContent = "站点", siteTab.addEventListener("click", () => asideSetActive("site", aside, !0)), tabs.append(siteTab));
           let orderedTabs = [siteTab], orderedPanes = [site];
@@ -25253,8 +26827,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           }
           for (let [container, nodes] of [[tabs, orderedTabs], [panes, orderedPanes]]) {
             let cursor = container.firstChild;
-            for (let node of nodes)
-              node !== cursor && container.insertBefore(node, cursor), cursor = node.nextSibling;
+            for (let node2 of nodes)
+              node2 !== cursor && container.insertBefore(node2, cursor), cursor = node2.nextSibling;
           }
           let hidden = !wide || visible.length === 0;
           tabs.hidden !== hidden && (tabs.hidden = hidden), asideSetActive(wide ? asidePreferredId : "site", aside);
@@ -25266,7 +26840,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           setActive: asideSetActive,
           sync: syncAsideViews,
           destroy: () => {
-            for (let id of [...asideViews.keys()]) removeAsideView(id);
+            for (let id2 of [...asideViews.keys()]) removeAsideView(id2);
             asideActiveId = "site";
           },
           bindResize: () => {
@@ -25377,10 +26951,10 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function canvasResetLayout() {
           return canvasState ? (deleteSiteKey("layout"), syncEffective(), saveCanvasState(), !0) : !1;
         }
-        function canvasPersistSurfaceRect(id, rect) {
+        function canvasPersistSurfaceRect(id2, rect) {
           if (!canvasState || !canvasSiteKey || !CANVAS_WIDTH_CLASSES2.includes(canvasWidthClass)) return !1;
           let site = canvasState.sites[canvasSiteKey] || {}, layout = site.layout && typeof site.layout == "object" ? site.layout : {}, bucket = layout[canvasWidthClass] && typeof layout[canvasWidthClass] == "object" ? layout[canvasWidthClass] : {};
-          return canvasState.sites[canvasSiteKey] = canvasMerge2(site, { layout: { [canvasWidthClass]: { ...bucket, [id]: canvasCopy2(rect) } } }), syncEffective(), saveCanvasState(), !0;
+          return canvasState.sites[canvasSiteKey] = canvasMerge2(site, { layout: { [canvasWidthClass]: { ...bucket, [id2]: canvasCopy2(rect) } } }), syncEffective(), saveCanvasState(), !0;
         }
         function setMediaKey(kind, key) {
           return canvasState ? patchSiteAppearance({
@@ -25512,8 +27086,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let path = url.pathname.replace(/\/{2,}/g, "/") || "/", cleanPath = path.length > 1 ? path.replace(/\/+$/, "") : path;
           if (topicSpaUrl(url.href)) return !0;
           if (/^\/topic(?:\/|$)/.test(path) || /^\/topic_collection\/\d+\/?$/.test(path)) return !1;
-          let node = path.match(/^\/node\/([1-9]\d*)\/?$/);
-          return node ? Number.isSafeInteger(Number(node[1])) : SPA_STATIC_PATHS.has(cleanPath) || /^\/(?:nodes\/?$|forum\/\d+|category\/\d+)/.test(path);
+          let node2 = path.match(/^\/node\/([1-9]\d*)\/?$/);
+          return node2 ? Number.isSafeInteger(Number(node2[1])) : SPA_STATIC_PATHS.has(cleanPath) || /^\/(?:nodes\/?$|forum\/\d+|category\/\d+)/.test(path);
         }
         function viewCacheKey(href) {
           let u = new URL(href, window2.location.href), path = u.pathname.replace(/\/{2,}/g, "/") || "/";
@@ -25533,10 +27107,10 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           if (snapshot2) {
             document2.title = String(snapshot2.title || "");
             for (let [sel, attr, key] of HEAD_FIELDS) {
-              let node = document2.querySelector(sel);
-              if (!node) continue;
+              let node2 = document2.querySelector(sel);
+              if (!node2) continue;
               let value = snapshot2[key];
-              value == null ? node.removeAttribute(attr) : node.setAttribute(attr, String(value));
+              value == null ? node2.removeAttribute(attr) : node2.setAttribute(attr, String(value));
             }
           }
         }
@@ -25556,9 +27130,9 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function parseOutletFrag(html) {
           let pageDoc = html instanceof window2.Document ? html : new window2.DOMParser().parseFromString(html, "text/html"), remote = findRouteOutlet(pageDoc);
           if (!remote) return null;
-          remote.querySelectorAll("script").forEach((node) => node.remove()), hideNativeSidebars(remote), canvasStagePersistentSiteCardOrigins(remote);
+          remote.querySelectorAll("script").forEach((node2) => node2.remove()), hideNativeSidebars(remote), canvasStagePersistentSiteCardOrigins(remote);
           let frag = document2.createDocumentFragment();
-          for (let node of [...remote.childNodes]) frag.appendChild(document2.importNode(node, !0));
+          for (let node2 of [...remote.childNodes]) frag.appendChild(document2.importNode(node2, !0));
           return canvasRebindPersistentSiteCardOrigins(frag), { frag, title: pageDoc.title || "", head: routeHeadSnapshot(pageDoc), attrs: snapshotOutletAttrs(remote) };
         }
         function topicResponseMatches(pageDoc, finalUrl) {
@@ -25582,8 +27156,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function commitRoute(pageDoc, remoteOutlet, targetUrl, historyMode) {
           let outlet = findRouteOutlet();
           if (!outlet || !remoteOutlet) throw new Error("no outlet");
-          markNative(!0), canvasStopSidebarWatch(), canvasRestoreSiteSidebar(), canvasRestoreProfile(), restoreDetachedNativeSidebars(), remoteOutlet.querySelectorAll("script").forEach((node) => node.remove()), hideNativeSidebars(remoteOutlet), canvasStagePersistentSiteCardOrigins(remoteOutlet);
-          let kids = [...remoteOutlet.childNodes].map((node) => document2.importNode(node, !0));
+          markNative(!0), canvasStopSidebarWatch(), canvasRestoreSiteSidebar(), canvasRestoreProfile(), restoreDetachedNativeSidebars(), remoteOutlet.querySelectorAll("script").forEach((node2) => node2.remove()), hideNativeSidebars(remoteOutlet), canvasStagePersistentSiteCardOrigins(remoteOutlet);
+          let kids = [...remoteOutlet.childNodes].map((node2) => document2.importNode(node2, !0));
           applyHistory(targetUrl, historyMode), applyRouteHeadSnapshot(routeHeadSnapshot(pageDoc));
           for (let attr of [...outlet.attributes])
             !attr.name.startsWith("data-lsb-") && attr.name !== "aria-busy" && outlet.removeAttribute(attr.name);
@@ -25708,11 +27282,11 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         }, settleSpaRoute = (serial) => {
           serial === spaSerial && (delete document2.documentElement.dataset.lsbRoutePhase, spaRouteChromeSerial === serial && clearSpaRouteChromeHold());
         }, hasUnsavedEditor = () => [...document2.querySelectorAll('textarea, [contenteditable="true"]')].some((el) => !el.closest("#lsb-shell, .lsb-panel") && String(("value" in el ? el.value : el.textContent) || "").trim().length > 0);
-        function ensureShellChild(id, tag, setup2) {
+        function ensureShellChild(id2, tag, setup2) {
           let shell = document2.getElementById("lsb-shell");
           if (!shell) return null;
-          let el = document2.getElementById(id);
-          return el || (el = document2.createElement(tag), el.id = id, setup2(el), shell.append(el), el);
+          let el = document2.getElementById(id2);
+          return el || (el = document2.createElement(tag), el.id = id2, setup2(el), shell.append(el), el);
         }
         function focusAndAnnounceRoute(source) {
           if (source === "history") return;
@@ -25734,8 +27308,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           el && (el.dataset.phase = phase, el.style.setProperty("--lsb-shell-progress", val));
         }
         function startProgress(serial) {
-          ensureShellChild("lsb-shell-progress", "div", (node) => {
-            node.setAttribute("aria-hidden", "true"), node.innerHTML = "<span data-lsb-shell-progress-bar></span>";
+          ensureShellChild("lsb-shell-progress", "div", (node2) => {
+            node2.setAttribute("aria-hidden", "true"), node2.innerHTML = "<span data-lsb-shell-progress-bar></span>";
           }) && (setProgress("idle", ".08"), window2.clearTimeout(spaProgressTimer), spaProgressTimer = window2.setTimeout(() => {
             serial === spaSerial && setProgress("loading", ".72");
           }, 90));
@@ -25951,9 +27525,9 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         }
         function homeInfTopicKey(item) {
           if (!item || item.classList.contains("user-follow-user-item")) return "";
-          let title = item.getElementsByClassName("post-title")[0];
-          if (!title) return "";
-          let href = (title.tagName === "A" && title.hasAttribute("href") ? title : title.getElementsByTagName("a")[0])?.getAttribute("href");
+          let title2 = item.getElementsByClassName("post-title")[0];
+          if (!title2) return "";
+          let href = (title2.tagName === "A" && title2.hasAttribute("href") ? title2 : title2.getElementsByTagName("a")[0])?.getAttribute("href");
           if (!href) return "";
           let fast = href.match(/^\/topic\/([1-9]\d*)\/?$/);
           if (fast) return Number.isSafeInteger(Number(fast[1])) ? fast[1] : "";
@@ -26218,7 +27792,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             }
           }
           if (existingRefs.length > (reference ? 1 : 0))
-            for (let node of [...existingRefs]) node !== reference && node.remove();
+            for (let node2 of [...existingRefs]) node2 !== reference && node2.remove();
           if (!floor || !(meta instanceof window2.Element)) return null;
           reference || (reference = document2.createElement("span"), reference.className = "quote-threads-reference", meta.prepend(reference));
           let label = `回复 #${floor}`;
@@ -26364,9 +27938,9 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let retainedNodes = new Set(orderedNodes);
           for (let toggleRow of toggleRows) retainedNodes.has(toggleRow) || toggleRow.remove();
           let cursor = list.firstElementChild;
-          for (let node of orderedNodes) {
+          for (let node2 of orderedNodes) {
             for (; cursor && !retainedNodes.has(cursor); ) cursor = cursor.nextElementSibling;
-            cursor === node ? cursor = cursor.nextElementSibling : list.insertBefore(node, cursor);
+            cursor === node2 ? cursor = cursor.nextElementSibling : list.insertBefore(node2, cursor);
           }
           return nativeThreadBranches = renderedBranches, rowParts;
         }
@@ -26502,13 +28076,13 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let status = widget.querySelector("[data-native-captcha-status]");
           if (widget.dataset.powRequired === "0")
             return status && (status.textContent = "微信浏览器已免除浏览器校验"), !0;
-          let generation2 = widget.dataset.powGeneration || "", prefix = widget.dataset.powPrefix || "", zeroes = Math.max(2, Math.min(5, Number(widget.dataset.powZeroes || 3))), cryptoApi = window2.crypto, TextEncoderCtor = window2.TextEncoder || globalThis.TextEncoder;
+          let generation2 = widget.dataset.powGeneration || "", prefix2 = widget.dataset.powPrefix || "", zeroes = Math.max(2, Math.min(5, Number(widget.dataset.powZeroes || 3))), cryptoApi = window2.crypto, TextEncoderCtor = window2.TextEncoder || globalThis.TextEncoder;
           if (!cryptoApi?.subtle || typeof TextEncoderCtor != "function")
             return status && (status.textContent = "当前浏览器不支持浏览器校验，请换用新版浏览器"), !1;
           let target = "0".repeat(zeroes), encoder = new TextEncoderCtor();
           status && (status.textContent = "校验准备中…");
           for (let i = 0; i < 2e6; i += 1) {
-            let nonce = i.toString(16), buf = await cryptoApi.subtle.digest("SHA-256", encoder.encode(`${prefix}:${nonce}`));
+            let nonce = i.toString(16), buf = await cryptoApi.subtle.digest("SHA-256", encoder.encode(`${prefix2}:${nonce}`));
             if (epoch !== nativeCaptchaEpoch || !widget.isConnected) return !1;
             if ([...new Uint8Array(buf)].map((v) => v.toString(16).padStart(2, "0")).join("").slice(0, zeroes) === target)
               return (widget.dataset.powGeneration || "") !== generation2 ? !1 : (powInput.value = nonce, status && (status.textContent = "校验已就绪"), !0);
@@ -26534,8 +28108,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           nativeCaptchaObserver || typeof window2.MutationObserver != "function" || !document2.body || (nativeCaptchaObserver = new window2.MutationObserver((records) => {
             let roots = [];
             for (let rec of records)
-              for (let node of rec.addedNodes)
-                node instanceof window2.Element && (node.matches("[data-native-captcha], [data-cap-verification]") || node.querySelector("[data-native-captcha], [data-cap-verification]")) && roots.push(node);
+              for (let node2 of rec.addedNodes)
+                node2 instanceof window2.Element && (node2.matches("[data-native-captcha], [data-cap-verification]") || node2.querySelector("[data-native-captcha], [data-cap-verification]")) && roots.push(node2);
             !roots.length || nativeCaptchaApplyTimer || (nativeCaptchaApplyTimer = window2.setTimeout(() => {
               nativeCaptchaApplyTimer = 0;
               for (let r of roots)
@@ -26580,8 +28154,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           for (let [kind, labelText, accept] of [["video", "选择本地视频", "video/*"], ["image", "选择静态图片", "image/*"], ["font", "选择本地字体", ".woff2,.woff,.ttf,.otf,font/*"]]) {
             let label = document2.createElement("label");
             label.className = "lsb-field";
-            let title = document2.createElement("span");
-            title.textContent = labelText;
+            let title2 = document2.createElement("span");
+            title2.textContent = labelText;
             let input = document2.createElement("input");
             input.type = "file", input.accept = accept, input.addEventListener("change", async () => {
               let file = input.files?.[0];
@@ -26599,7 +28173,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
                   input.value = "";
                 }
               }
-            }), label.append(title, input), section.append(label);
+            }), label.append(title2, input), section.append(label);
           }
           let actions = document2.createElement("div");
           actions.className = "lsb-actions";
@@ -26634,12 +28208,12 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             home.next?.parentNode === home.parent ? home.parent.insertBefore(el, home.next) : home.parent.append(el);
           }
         }
-        let isIgnoredLabelNode = (node) => {
-          let tag = (node.localName || node.tagName || "").toLowerCase();
-          return tag === "svg" || tag === "img" || node.hasAttribute("hidden") || node.getAttribute("aria-hidden") === "true" || node.classList.contains("icon") || node.classList.contains("badge") || node.classList.contains("notify-badge");
+        let isIgnoredLabelNode = (node2) => {
+          let tag = (node2.localName || node2.tagName || "").toLowerCase();
+          return tag === "svg" || tag === "img" || node2.hasAttribute("hidden") || node2.getAttribute("aria-hidden") === "true" || node2.classList.contains("icon") || node2.classList.contains("badge") || node2.classList.contains("notify-badge");
         };
-        function collectLabelText(node, parts) {
-          for (let c = node.firstChild; c; c = c.nextSibling)
+        function collectLabelText(node2, parts) {
+          for (let c = node2.firstChild; c; c = c.nextSibling)
             c.nodeType === 3 ? c.nodeValue && parts.push(c.nodeValue) : c.nodeType === 1 && !isIgnoredLabelNode(c) && collectLabelText(c, parts);
         }
         function extraLabel(a) {
@@ -26668,9 +28242,9 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             return null;
           }
         };
-        function isRetiredTopExtra(node, href, label) {
+        function isRetiredTopExtra(node2, href, label) {
           let identity2 = extraIdentity(href, label);
-          if (node?.classList?.contains("lsb-ai-console-top") || node?.classList?.contains("lsb-ai-copilot-top"))
+          if (node2?.classList?.contains("lsb-ai-console-top") || node2?.classList?.contains("lsb-ai-copilot-top"))
             return identity2 && retiredExtraIdentities.add(identity2), !0;
           if (identity2 && retiredExtraIdentities.has(identity2)) return !0;
           let name = String(label || "").replace(/\s+/g, "").replace(/^\u2728\uFE0F?/, "");
@@ -26723,7 +28297,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let out = [];
           if (!top) return out;
           for (let cls of ["forum-enhancements-custom-top-link", "plugin-top-menu-link"])
-            for (let node of top.getElementsByClassName(cls)) node.tagName === "A" && out.push(node);
+            for (let node2 of top.getElementsByClassName(cls)) node2.tagName === "A" && out.push(node2);
           return out;
         }
         function gatherCanvasSourceLinks(top) {
@@ -26736,16 +28310,16 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         }
         function collectCanvasTopLinks(sourceLinks) {
           captureRetiredTopExtras(), migrateCachedNodeExtras();
-          let out = [], seen = /* @__PURE__ */ new Set(), add = (node, fallback = {}) => {
-            let href = node?.getAttribute?.("href") || fallback.href || fallback.url || "", label = extraLabel(node) || String(fallback.label || fallback.name || "").replace(/\s+/g, " ").trim();
-            if (!href || !label || isRetiredTopExtra(node, href, label) || isJunkExtra(href, label)) return;
+          let out = [], seen = /* @__PURE__ */ new Set(), add = (node2, fallback = {}) => {
+            let href = node2?.getAttribute?.("href") || fallback.href || fallback.url || "", label = extraLabel(node2) || String(fallback.label || fallback.name || "").replace(/\s+/g, " ").trim();
+            if (!href || !label || isRetiredTopExtra(node2, href, label) || isJunkExtra(href, label)) return;
             let absolute;
             try {
               absolute = new URL2(href, location2.href).href;
             } catch {
               return;
             }
-            seen.has(absolute) || (seen.add(absolute), out.push({ node: node instanceof HTMLAnchorElement ? node : null, href, label, target: node?.getAttribute?.("target") || (fallback.new_window ? "_blank" : ""), rel: node?.getAttribute?.("rel") || "" }));
+            seen.has(absolute) || (seen.add(absolute), out.push({ node: node2 instanceof HTMLAnchorElement ? node2 : null, href, label, target: node2?.getAttribute?.("target") || (fallback.new_window ? "_blank" : ""), rel: node2?.getAttribute?.("rel") || "" }));
           }, topLinks = gatherTopAnchors(findBodyTop());
           for (let a of topLinks) add(a);
           let configNode = document2.getElementsByClassName("forum-enhancements-config")[0];
@@ -26761,8 +28335,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           return out;
         }
         function restoreCanvasTopLinks() {
-          for (let [node, home] of canvasStatusLinkHomes)
-            isRetiredTopExtra(node, node.href, extraLabel(node)), restoreNode(node, home, "lsb-canvas-status-link");
+          for (let [node2, home] of canvasStatusLinkHomes)
+            isRetiredTopExtra(node2, node2.href, extraLabel(node2)), restoreNode(node2, home, "lsb-canvas-status-link");
           canvasStatusLinkHomes.clear(), lastCanvasLinksSig = "", lastCanvasLinksHost = lastCanvasPinnedHost = lastCanvasSourceNodes = null;
         }
         function canvasTopLinksStateSig(widthClass2) {
@@ -26772,12 +28346,12 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         }
         function canSkipCanvasTopLinksRender(host, pinnedLinks, sig) {
           if (host !== lastCanvasLinksHost || pinnedLinks !== lastCanvasPinnedHost || !lastCanvasLinksSig || lastCanvasLinksSig !== sig || !lastCanvasSourceNodes || !pinnedLinks.lastElementChild?.hasAttribute("data-canvas-navigation-trigger")) return !1;
-          for (let [node, home] of canvasStatusLinkHomes)
-            if (!home?.parent?.isConnected || !host.contains(node) && !pinnedLinks.contains(node)) return !1;
-          for (let node of gatherCanvasSourceLinks(findBodyTop())) {
-            if (lastCanvasSourceNodes.has(node) || host.contains(node) || pinnedLinks.contains(node)) continue;
-            let href = node.getAttribute("href") || "", label = extraLabel(node);
-            if (href && label && !isRetiredTopExtra(node, href, label) && !isJunkExtra(href, label)) return !1;
+          for (let [node2, home] of canvasStatusLinkHomes)
+            if (!home?.parent?.isConnected || !host.contains(node2) && !pinnedLinks.contains(node2)) return !1;
+          for (let node2 of gatherCanvasSourceLinks(findBodyTop())) {
+            if (lastCanvasSourceNodes.has(node2) || host.contains(node2) || pinnedLinks.contains(node2)) continue;
+            let href = node2.getAttribute("href") || "", label = extraLabel(node2);
+            if (href && label && !isRetiredTopExtra(node2, href, label) && !isJunkExtra(href, label)) return !1;
           }
           return !0;
         }
@@ -26802,8 +28376,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let navBtn = document2.createElement("button");
           navBtn.type = "button", navBtn.className = "lsb-canvas-navigation-trigger", navBtn.setAttribute("data-canvas-open", "navigation-sheet"), navBtn.setAttribute("data-canvas-navigation-trigger", ""), navBtn.setAttribute("aria-label", "导航"), navBtn.textContent = "导航", pinnedLinks.append(navBtn), host.hidden = host.children.length === 0, lastCanvasLinksSig = canvasTopLinksStateSig(widthClass2), lastCanvasLinksHost = host, lastCanvasPinnedHost = pinnedLinks, lastCanvasSourceNodes = new Set(freshLinks);
         }
-        function ejectExtra(node) {
-          extrasHomes.has(node) ? (restoreNode(node, extrasHomes.get(node), "lsb-shell-extra-link"), extrasHomes.delete(node)) : node.remove();
+        function ejectExtra(node2) {
+          extrasHomes.has(node2) ? (restoreNode(node2, extrasHomes.get(node2), "lsb-shell-extra-link"), extrasHomes.delete(node2)) : node2.remove();
         }
         function adoptTopExtras(host) {
           if (!(host instanceof Element2)) return;
@@ -26843,18 +28417,18 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             a.setAttribute("href", item.href), a.textContent = item.label, a.className = "lsb-shell-extra-link", a.setAttribute("data-lsb-extra-keep", "1"), host.append(a), have.add(abs);
           }
           let semantic = "a, button, input, select, textarea, summary, [role], [tabindex], [contenteditable], [aria-label], [aria-labelledby], img[alt]";
-          for (let node of [...host.childNodes]) {
-            if (node.nodeType === 3 && /^\s*\d+\s*$/.test(node.textContent || "")) {
-              node.remove();
+          for (let node2 of [...host.childNodes]) {
+            if (node2.nodeType === 3 && /^\s*\d+\s*$/.test(node2.textContent || "")) {
+              node2.remove();
               continue;
             }
-            if (!(node instanceof Element2)) continue;
-            let label = extraLabel(node);
-            if (node.matches("a[href]") && (isRetiredTopExtra(node, node.getAttribute("href"), label) || isJunkExtra(node.getAttribute("href"), label))) {
-              ejectExtra(node);
+            if (!(node2 instanceof Element2)) continue;
+            let label = extraLabel(node2);
+            if (node2.matches("a[href]") && (isRetiredTopExtra(node2, node2.getAttribute("href"), label) || isJunkExtra(node2.getAttribute("href"), label))) {
+              ejectExtra(node2);
               continue;
             }
-            !node.matches(semantic) && !node.querySelector(semantic) && /^\d+$/.test((node.textContent || "").replace(/\s+/g, "")) && node.remove();
+            !node2.matches(semantic) && !node2.querySelector(semantic) && /^\d+$/.test((node2.textContent || "").replace(/\s+/g, "")) && node2.remove();
           }
           let links = [...host.querySelectorAll("a[href]")].filter((a) => !isRetiredTopExtra(a, a.getAttribute("href"), extraLabel(a))).map((a) => ({ ...migratedExtraRows.get(a.href), href: a.getAttribute("href"), label: extraLabel(a) })).filter((x) => x.href && x.label && !isJunkExtra(x.href, x.label));
           if (links.length) {
@@ -26929,21 +28503,21 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         return { renderCanvasTopLinks, restoreCanvasTopLinks, adoptTopExtras, restoreTopExtras, adoptThemeToggle, restoreThemeToggle, watchTopExtras, stopExtrasWatch };
       }
       function createSkinTimelineController({ window: window2, document: document2, getPage, getPostSelector, getScrollRoot, isEnabled, hasPerfProbe, emitPerf }) {
-        let { performance: performance2, Date: Date2 } = window2, MOTION_EVENTS = ["transitionrun", "transitionend", "transitioncancel", "animationstart", "animationend", "animationcancel"], timelineRaf = 0, windowListening = !1, timelineEmitSec = -1, timelineEmitN = 0, timelineElement = null, timelineParts = null, active = !1, postsCache = null, cachedSelector = "", cachedRoute = "", cachedPosts = /* @__PURE__ */ new Set(), cachedLists = /* @__PURE__ */ new Set(), postObserver = null, sizeObserver = null, prefix = null, motions = /* @__PURE__ */ new Map(), timeElements = /* @__PURE__ */ new Map();
+        let { performance: performance2, Date: Date2 } = window2, MOTION_EVENTS = ["transitionrun", "transitionend", "transitioncancel", "animationstart", "animationend", "animationcancel"], timelineRaf = 0, windowListening = !1, timelineEmitSec = -1, timelineEmitN = 0, timelineElement = null, timelineParts = null, active = !1, postsCache = null, cachedSelector = "", cachedRoute = "", cachedPosts = /* @__PURE__ */ new Set(), cachedLists = /* @__PURE__ */ new Set(), postObserver = null, sizeObserver = null, prefix2 = null, motions = /* @__PURE__ */ new Map(), timeElements = /* @__PURE__ */ new Map();
         function clearPosts() {
-          postsCache = null, cachedPosts.clear(), cachedLists.clear(), timeElements.clear(), prefix = null, sizeObserver?.disconnect();
+          postsCache = null, cachedPosts.clear(), cachedLists.clear(), timeElements.clear(), prefix2 = null, sizeObserver?.disconnect();
         }
         let routeKey = () => {
           let p = getPage();
           return `${p?.type}:${p?.id ?? ""}:${p?.page ?? ""}|${window2.location.pathname}${window2.location.search}`;
         };
-        function containsPost(node, removed = !1) {
-          if (node.nodeType !== 1) return !1;
-          if (cachedPosts.has(node) || node.matches(cachedSelector)) return !0;
-          if (!node.childElementCount) return !1;
-          if (node.querySelector(cachedSelector)) return !0;
+        function containsPost(node2, removed = !1) {
+          if (node2.nodeType !== 1) return !1;
+          if (cachedPosts.has(node2) || node2.matches(cachedSelector)) return !0;
+          if (!node2.childElementCount) return !1;
+          if (node2.querySelector(cachedSelector)) return !0;
           if (removed) {
-            for (let post of cachedPosts) if (node.contains(post)) return !0;
+            for (let post of cachedPosts) if (node2.contains(post)) return !0;
           }
           return !1;
         }
@@ -26954,12 +28528,12 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             return;
           }
           let changed = !1;
-          for (let record of records) {
-            let target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+          for (let record2 of records) {
+            let target = record2.target.nodeType === 1 ? record2.target : record2.target.parentElement;
             if (!target || timelineElement?.contains(target)) continue;
-            prefix = null;
+            prefix2 = null;
             let post = cachedPosts.has(target) ? target : target.closest?.("li.post-entry"), inPost = cachedPosts.has(post);
-            record.type === "childList" ? (([...record.addedNodes].some((n) => containsPost(n)) || [...record.removedNodes].some((n) => containsPost(n, !0))) && (postsCache = null, changed = !0), inPost && (timeElements.delete(post), changed = !0)) : record.type === "attributes" ? ((record.attributeName === "data-floor" && inPost || record.attributeName === "class" && (cachedLists.has(target) || target.tagName === "UL" && target.querySelector(cachedSelector) || cachedPosts.has(target) !== target.matches(cachedSelector))) && (postsCache = null, changed = !0), inPost && ((record.attributeName === "class" || record.attributeName === "data-performance-time") && timeElements.delete(post), changed = !0)) : inPost && (changed = !0);
+            record2.type === "childList" ? (([...record2.addedNodes].some((n) => containsPost(n)) || [...record2.removedNodes].some((n) => containsPost(n, !0))) && (postsCache = null, changed = !0), inPost && (timeElements.delete(post), changed = !0)) : record2.type === "attributes" ? ((record2.attributeName === "data-floor" && inPost || record2.attributeName === "class" && (cachedLists.has(target) || target.tagName === "UL" && target.querySelector(cachedSelector) || cachedPosts.has(target) !== target.matches(cachedSelector))) && (postsCache = null, changed = !0), inPost && ((record2.attributeName === "class" || record2.attributeName === "data-performance-time") && timeElements.delete(post), changed = !0)) : inPost && (changed = !0);
           }
           changed && schedule && scheduleTimeline();
         }
@@ -26977,7 +28551,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           if ((sel !== cachedSelector || route !== cachedRoute) && (clearPosts(), cachedSelector = sel, cachedRoute = route), postObserver && onPostMutations(postObserver.takeRecords(), !1), (!postsCache || !postObserver) && (postsCache = [...document2.querySelectorAll(sel)].map((post, order2) => {
             let f = Number(post.dataset?.floor);
             return { post, order: order2, floor: Number.isFinite(f) && f > 0 ? f : 0 };
-          }).sort((a, b) => a.floor - b.floor || a.order - b.order).map(({ post }) => post), cachedPosts = new Set(postsCache), cachedLists = new Set(postsCache.map((p) => p.parentElement)), timeElements.clear(), prefix = null, sizeObserver?.disconnect(), !sizeObserver && typeof window2.ResizeObserver == "function" && (sizeObserver = new window2.ResizeObserver(invalidateGeometry)), sizeObserver))
+          }).sort((a, b) => a.floor - b.floor || a.order - b.order).map(({ post }) => post), cachedPosts = new Set(postsCache), cachedLists = new Set(postsCache.map((p) => p.parentElement)), timeElements.clear(), prefix2 = null, sizeObserver?.disconnect(), !sizeObserver && typeof window2.ResizeObserver == "function" && (sizeObserver = new window2.ResizeObserver(invalidateGeometry)), sizeObserver))
             for (let el of /* @__PURE__ */ new Set([document2.documentElement, ...cachedLists, ...cachedPosts])) sizeObserver.observe(el);
           return postsCache;
         }
@@ -27019,9 +28593,9 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           if (!posts.length) return { post: null, index: 0 };
           if (posts.length === 1) return { post: posts[0], index: 0 };
           let root = getScrollRoot?.(), offset = Math.max(56, root?.getBoundingClientRect().top || 0), y = Number(root?.scrollTop ?? window2.scrollY ?? 0), index = -1, maximum = -1 / 0, witness = null;
-          if (prefix && prefix.posts === posts && prefix.root === root && !motions.size) {
-            let top = prefix.witness.getBoundingClientRect().top;
-            Math.abs(top - (prefix.maximum - y + prefix.y)) < 0.5 && top <= offset && (index = prefix.index, maximum = top, witness = prefix.witness);
+          if (prefix2 && prefix2.posts === posts && prefix2.root === root && !motions.size) {
+            let top = prefix2.witness.getBoundingClientRect().top;
+            Math.abs(top - (prefix2.maximum - y + prefix2.y)) < 0.5 && top <= offset && (index = prefix2.index, maximum = top, witness = prefix2.witness);
           }
           for (let i = index + 1; i < posts.length; i += 1) {
             let top = posts[i].getBoundingClientRect().top;
@@ -27029,10 +28603,10 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
               index = i, top > maximum && (maximum = top, witness = posts[i]);
             else break;
           }
-          return prefix = sizeObserver && postObserver && witness && !motions.size ? { posts, root, index, maximum, witness, y } : null, index = Math.max(0, index), { post: posts[index], index };
+          return prefix2 = sizeObserver && postObserver && witness && !motions.size ? { posts, root, index, maximum, witness, y } : null, index = Math.max(0, index), { post: posts[index], index };
         }
         let invalidateGeometry = () => {
-          prefix = null, scheduleTimeline();
+          prefix2 = null, scheduleTimeline();
         };
         function onMotion(event) {
           if (!active || timelineElement?.contains(event.target)) return;
@@ -27131,12 +28705,12 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
               }
           }
         }
-        function showPill(post, range) {
+        function showPill(post, range2) {
           let pill = getPill();
           if (!(pill instanceof Element2) || !(post instanceof Element2)) return;
           let text2 = String(window2.getSelection?.()?.toString?.() || "").trim();
           if (!text2) return close();
-          let rect = range?.getBoundingClientRect?.() || post.getBoundingClientRect?.();
+          let rect = range2?.getBoundingClientRect?.() || post.getBoundingClientRect?.();
           selectionPost = post, selectionText = text2.slice(0, 2e3), pill.hidden = !1, pill.setAttribute("aria-hidden", "false"), pill.style.zIndex = String(8020 + nextZIndex());
           let vp = getViewport(), box = pill.getBoundingClientRect?.(), w2 = Math.min(260, Math.max(180, box?.width || 220)), h = Math.max(36, box?.height || 42);
           pill.style.left = `${Math.round(Math.min(Math.max(8, Number(rect?.left || 0)), Math.max(8, vp.width - w2 - 8)))}px`, pill.style.top = `${Math.round(Math.min(Math.max(8, Number(rect?.bottom || 0) + 8), Math.max(8, vp.height - h - 8)))}px`, pill.style.right = pill.style.bottom = "auto", dismissTimer && window2.clearTimeout(dismissTimer), dismissTimer = window2.setTimeout(() => {
@@ -27145,7 +28719,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         }
         function sync() {
           if (!getSurfaceHost() || getActiveSheet() === "context-pill") return;
-          let sel = window2.getSelection?.(), text2 = String(sel?.toString?.() || "").trim(), node = sel?.anchorNode, post = (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.(".post-entry, .post-item");
+          let sel = window2.getSelection?.(), text2 = String(sel?.toString?.() || "").trim(), node2 = sel?.anchorNode, post = (node2?.nodeType === 1 ? node2 : node2?.parentElement)?.closest?.(".post-entry, .post-item");
           if (!text2 || !(post instanceof Element2) || !document2.documentElement.contains(post)) {
             getPill()?.matches(":focus-within") || close();
             return;
@@ -27308,21 +28882,21 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         }
         function canvasApplySurfaceModes() {
           if (!(getSurfaceHost() instanceof Element2)) return;
-          for (let id of ["site-card", "evidence-card"]) {
-            let surface = getSurface(id);
+          for (let id2 of ["site-card", "evidence-card"]) {
+            let surface = getSurface(id2);
             if (!(surface instanceof Element2)) continue;
-            let mode = resolveSurfaceMode2(configController.widthClass, id);
+            let mode = resolveSurfaceMode2(configController.widthClass, id2);
             surface.dataset.surfaceMode = mode;
             let resizeHandle = surface.querySelector("[data-canvas-resize-handle]");
             resizeHandle instanceof HTMLElement && (resizeHandle.hidden = mode === "rail");
-            let stored = configController.effective?.layout?.[configController.widthClass]?.[id];
+            let stored = configController.effective?.layout?.[configController.widthClass]?.[id2];
             if (mode === "floating") {
-              let viewport = getViewport(), key = id === "site-card" ? "siteCard" : "evidenceCard", configured = configController.effective?.surfaceDefaults?.[key] || CANVAS_DEFAULT_SURFACES2[key] || {}, w2 = Number(configured.width) || 420, rect = clampSurfaceRect2(stored || { x: Math.max(0, viewport.width - Math.max(240, w2) - 24), y: 88, width: w2, height: Number(configured.height) || 560 }, viewport, { width: 240, height: 160 });
-              surface.style.left = `${rect.x}px`, surface.style.top = `${rect.y}px`, surface.style.width = `${rect.width}px`, id === "site-card" && !stored ? surface.style.removeProperty("height") : surface.style.height = `${rect.height}px`, surface.style.right = surface.style.bottom = "auto";
+              let viewport = getViewport(), key = id2 === "site-card" ? "siteCard" : "evidenceCard", configured = configController.effective?.surfaceDefaults?.[key] || CANVAS_DEFAULT_SURFACES2[key] || {}, w2 = Number(configured.width) || 420, rect = clampSurfaceRect2(stored || { x: Math.max(0, viewport.width - Math.max(240, w2) - 24), y: 88, width: w2, height: Number(configured.height) || 560 }, viewport, { width: 240, height: 160 });
+              surface.style.left = `${rect.x}px`, surface.style.top = `${rect.y}px`, surface.style.width = `${rect.width}px`, id2 === "site-card" && !stored ? surface.style.removeProperty("height") : surface.style.height = `${rect.height}px`, surface.style.right = surface.style.bottom = "auto";
             } else {
               for (let prop of ["left", "top", "width", "height", "right", "bottom"]) surface.style.removeProperty(prop);
               if (mode === "rail") {
-                let statusOwnsSiteCard = id === "site-card" && configController.widthClass === "wide";
+                let statusOwnsSiteCard = id2 === "site-card" && configController.widthClass === "wide";
                 surface.hidden = statusOwnsSiteCard, surface.setAttribute("aria-hidden", String(statusOwnsSiteCard)), surface.setAttribute("data-canvas-surface-state", statusOwnsSiteCard ? "closed" : "open");
               }
             }
@@ -27367,7 +28941,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         }
         function canvasKeyboardMove(event, surface) {
           if (!(surface instanceof Element2) || surface.dataset.surfaceMode !== "floating") return;
-          let id = surface.getAttribute("data-surface") || "";
+          let id2 = surface.getAttribute("data-surface") || "";
           if (event.key === "Home") {
             surface.style.zIndex = String(8010 + nextZIndex()), event.preventDefault();
             return;
@@ -27377,7 +28951,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             return;
           }
           if (event.key === "Escape") {
-            closeSurface(id);
+            closeSurface(id2);
             return;
           }
           let deltas = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
@@ -27385,8 +28959,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           event.preventDefault();
           let step = event.shiftKey ? 16 : 8, next = { ...canvasSurfaceRect(surface) };
           event.shiftKey ? (next.width += deltas[0] * step, next.height += deltas[1] * step) : (next.x += deltas[0] * step, next.y += deltas[1] * step);
-          let clean = clampSurfaceRect2(next, getViewport(), { width: 320, height: 220 });
-          surface.style.left = `${clean.x}px`, surface.style.top = `${clean.y}px`, persistRect(id, clean);
+          let clean2 = clampSurfaceRect2(next, getViewport(), { width: 320, height: 220 });
+          surface.style.left = `${clean2.x}px`, surface.style.top = `${clean2.y}px`, persistRect(id2, clean2);
         }
         return {
           applyModes: canvasApplySurfaceModes,
@@ -27633,8 +29207,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let outlet = knownOutlet || h.findRouteOutlet();
           outlet && !outlet.classList.contains("lsb-canvas-content-root") && outlet.classList.add("lsb-canvas-content-root"), configController.refreshContext(), h.isCanvasScrollBound() && h.canvasSyncScrollTarget();
         }
-        function canvasSurface(id) {
-          let wanted = String(id || "");
+        function canvasSurface(id2) {
+          let wanted = String(id2 || "");
           if (!wanted || !canvasSurfaceHost) return null;
           if (canvasSurfaceCache.has(wanted)) {
             let cached = canvasSurfaceCache.get(wanted);
@@ -27650,26 +29224,26 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let hiddenStr = String(!visible);
           backdrop.getAttribute("aria-hidden") !== hiddenStr && backdrop.setAttribute("aria-hidden", hiddenStr);
         }
-        function canvasCloseSurface(id = canvasActiveSheet, restore = !0) {
-          if (id === "site-card" && configController.widthClass === "wide")
+        function canvasCloseSurface(id2 = canvasActiveSheet, restore = !0) {
+          if (id2 === "site-card" && configController.widthClass === "wide")
             canvasSiteStatusSetExpanded(canvasSurface("site-status")?.querySelector("[data-canvas-site-status-host]"), !1, !1);
           else {
-            let surface = canvasSurface(id);
-            surface && (surface.setAttribute("data-canvas-surface-state", "closing"), surface.hidden = !0, surface.setAttribute("aria-hidden", "true"), surface.setAttribute("data-canvas-surface-state", "closed")), id === "site-card" && canvasRestoreSiteSidebar({ restorePersistent: !0 });
+            let surface = canvasSurface(id2);
+            surface && (surface.setAttribute("data-canvas-surface-state", "closing"), surface.hidden = !0, surface.setAttribute("aria-hidden", "true"), surface.setAttribute("data-canvas-surface-state", "closed")), id2 === "site-card" && canvasRestoreSiteSidebar({ restorePersistent: !0 });
           }
-          canvasActiveSheet === id && (canvasActiveSheet = ""), canvasActiveSheet || canvasSetBackdrop(!1);
+          canvasActiveSheet === id2 && (canvasActiveSheet = ""), canvasActiveSheet || canvasSetBackdrop(!1);
           let trigger = canvasFocusReturn;
           canvasFocusReturn = null, restore && trigger?.isConnected && trigger.focus?.();
         }
         let closePluginMenuSurfaces = () => {
-          for (let id of ["plugin-features-sheet", "plugin-settings-sheet", "tool-sheet"]) canvasCloseSurface(id, !1);
-        }, openPluginFeature = (id) => {
-          closePluginMenuSurfaces(), pluginCatalog.openFeature(id);
-        }, openPluginSettings = (id) => {
-          closePluginMenuSurfaces(), pluginCatalog.openSettings(id);
+          for (let id2 of ["plugin-features-sheet", "plugin-settings-sheet", "tool-sheet"]) canvasCloseSurface(id2, !1);
+        }, openPluginFeature = (id2) => {
+          closePluginMenuSurfaces(), pluginCatalog.openFeature(id2);
+        }, openPluginSettings = (id2) => {
+          closePluginMenuSurfaces(), pluginCatalog.openSettings(id2);
         };
-        function canvasOpenSurface(id, trigger = null) {
-          let wanted = String(id || "");
+        function canvasOpenSurface(id2, trigger = null) {
+          let wanted = String(id2 || "");
           if (wanted === "site-card" && configController.widthClass === "wide") return canvasOpenSiteStatus(trigger);
           let surface = canvasSurface(wanted);
           if (!(surface instanceof Element2)) return null;
@@ -27689,33 +29263,33 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let entries = h.navigationEntries(), sig = "";
           for (let i = 0; i < entries.length; i++) sig += `${entries[i].href}${entries[i].label}${entries[i].group || ""}`;
           if (list.dataset.navSig === sig) {
-            let selected2 = !1;
+            let selected3 = !1;
             for (let link = list.firstElementChild; link; link = link.nextElementSibling) {
-              let active = !selected2 && !!h.isActiveHref?.(link.getAttribute("href"));
-              active && (selected2 = !0), link.classList.contains("is-active") !== active && link.classList.toggle("is-active", active), active ? link.getAttribute("aria-current") !== "page" && link.setAttribute("aria-current", "page") : link.hasAttribute("aria-current") && link.removeAttribute("aria-current");
+              let active = !selected3 && !!h.isActiveHref?.(link.getAttribute("href"));
+              active && (selected3 = !0), link.classList.contains("is-active") !== active && link.classList.toggle("is-active", active), active ? link.getAttribute("aria-current") !== "page" && link.setAttribute("aria-current", "page") : link.hasAttribute("aria-current") && link.removeAttribute("aria-current");
             }
             return;
           }
           list.dataset.navSig = sig;
-          let frag = document2.createDocumentFragment(), selected = !1;
+          let frag = document2.createDocumentFragment(), selected2 = !1;
           for (let item of entries) {
             let link = document2.createElement("a");
-            link.href = item.href, link.textContent = item.label, link.title = item.group || "", link.setAttribute("data-canvas-navigation-link", ""), !selected && h.isActiveHref?.(item.href) && (link.classList.add("is-active"), link.setAttribute("aria-current", "page"), selected = !0), frag.appendChild(link);
+            link.href = item.href, link.textContent = item.label, link.title = item.group || "", link.setAttribute("data-canvas-navigation-link", ""), !selected2 && h.isActiveHref?.(item.href) && (link.classList.add("is-active"), link.setAttribute("aria-current", "page"), selected2 = !0), frag.appendChild(link);
           }
           list.replaceChildren(frag);
         }
         function canvasSyncText() {
-          let title = canvasChromeRefs?.statusTitle || canvasSurface("top-status")?.querySelector("[data-canvas-status-title]"), currentPage = h.canvasPageType(), next = String((currentPage === "topic" ? "LINUX SB" : h.locationText()) ?? "");
-          if (title instanceof HTMLElement && title.textContent !== next) {
-            let prevTimer = Number(title.dataset.routeTransitionTimer || 0);
-            prevTimer && (window2.clearTimeout(prevTimer), delete title.dataset.routeTransitionTimer), title.removeAttribute("data-route-transition"), title.textContent = next, (window2.requestAnimationFrame || ((fn) => window2.setTimeout(fn, 0)))(() => {
-              if (!title.isConnected || title.textContent !== next) return;
-              title.setAttribute("data-route-transition", "in");
+          let title2 = canvasChromeRefs?.statusTitle || canvasSurface("top-status")?.querySelector("[data-canvas-status-title]"), currentPage = h.canvasPageType(), next = String((currentPage === "topic" ? "LINUX SB" : h.locationText()) ?? "");
+          if (title2 instanceof HTMLElement && title2.textContent !== next) {
+            let prevTimer = Number(title2.dataset.routeTransitionTimer || 0);
+            prevTimer && (window2.clearTimeout(prevTimer), delete title2.dataset.routeTransitionTimer), title2.removeAttribute("data-route-transition"), title2.textContent = next, (window2.requestAnimationFrame || ((fn) => window2.setTimeout(fn, 0)))(() => {
+              if (!title2.isConnected || title2.textContent !== next) return;
+              title2.setAttribute("data-route-transition", "in");
               let clear = () => {
-                let id = Number(title.dataset.routeTransitionTimer || 0);
-                id && (window2.clearTimeout(id), delete title.dataset.routeTransitionTimer), title.isConnected && title.textContent === next && title.removeAttribute("data-route-transition");
+                let id2 = Number(title2.dataset.routeTransitionTimer || 0);
+                id2 && (window2.clearTimeout(id2), delete title2.dataset.routeTransitionTimer), title2.isConnected && title2.textContent === next && title2.removeAttribute("data-route-transition");
               };
-              title.addEventListener("animationend", clear, { once: !0 }), title.dataset.routeTransitionTimer = String(window2.setTimeout(clear, 260));
+              title2.addEventListener("animationend", clear, { once: !0 }), title2.dataset.routeTransitionTimer = String(window2.setTimeout(clear, 260));
             });
           }
           canvasRenderNavigation(canvasSurface("navigation-sheet")), h.renderCanvasTopLinks(), canvasSurfaceHost && canvasSurfaceHost.getAttribute("data-canvas-page") !== currentPage && canvasSurfaceHost.setAttribute("data-canvas-page", currentPage);
@@ -27769,7 +29343,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function ensureCanvasShell() {
           let el = document2.getElementById("lsb-shell");
           if (el && el.getAttribute("data-lsb-canvas-shell") !== "true" && (el.remove(), el = null), !el) {
-            let head = (id, title) => `<div data-canvas-sheet-head><span data-canvas-sheet-grabber aria-hidden="true"></span><h2 id="${id}">${title}</h2><button type="button" data-canvas-close aria-label="关闭">×</button></div>`;
+            let head = (id2, title2) => `<div data-canvas-sheet-head><span data-canvas-sheet-grabber aria-hidden="true"></span><h2 id="${id2}">${title2}</h2><button type="button" data-canvas-close aria-label="关闭">×</button></div>`;
             el = document2.createElement("div"), el.id = "lsb-shell", el.setAttribute("data-lsb-canvas-shell", "true"), el.innerHTML = `<div id="lsb-shell-surfaces" data-lsb-canvas-surfaces><div data-canvas-backdrop hidden aria-hidden="true"></div><div data-canvas-profile-host hidden aria-label="当前用户资料"><button type="button" data-canvas-profile-expand aria-expanded="false" aria-label="展开个人资料卡" title="展开个人资料卡">⌄</button></div><section data-surface="top-status" role="status" aria-live="polite"><button type="button" data-canvas-action data-canvas-back aria-label="返回">‹</button><a class="lsb-shell-brand" data-canvas-home href="/" aria-label="回到首页">⌂</a><strong data-canvas-status-title>LINUX SB</strong><nav data-canvas-status-links aria-label="站点快捷入口"></nav><nav data-canvas-pinned-links aria-label="认证与导航"></nav><div data-canvas-search-host hidden aria-label="站点搜索"><button type="button" data-canvas-search-trigger aria-label="打开站点搜索" aria-expanded="false" aria-controls="lsb-canvas-search-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.6"></circle><path d="m16 16 4.5 4.5"></path></svg></button><div id="lsb-canvas-search-panel" data-canvas-search-panel role="dialog" aria-label="站点搜索" hidden></div></div><button type="button" data-canvas-open="tool-sheet" data-canvas-action aria-label="打开工具">⋯</button></section><section data-surface="site-status" aria-label="站点信息栏" hidden><div data-canvas-site-status-host aria-label="站点信息" data-expanded="false" data-locked="false"><button type="button" data-canvas-site-status-label aria-expanded="false">站点信息</button><div data-canvas-site-status-body data-canvas-site-sidebar aria-label="原站右侧栏"><p data-canvas-site-empty-state hidden>当前页面没有原生站点信息栏内容</p></div><button type="button" data-canvas-site-status-expand aria-expanded="false" aria-label="展开站点信息" title="展开站点信息">⌄</button></div></section><section data-surface="tool-capsule" aria-label="工具入口"><button type="button" data-canvas-open="tool-sheet" aria-label="更多工具">⋯</button></section><section data-surface="tool-sheet" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="lsb-canvas-tool-title" hidden>${head("lsb-canvas-tool-title", "工具")}<div data-tool-grid><button type="button" data-tool-action="site-card">站点信息</button><button type="button" data-tool-action="appearance-sheet">外观</button><button type="button" data-tool-action="plugin-features-sheet">插件功能</button></div></section><section data-surface="plugin-features-sheet" role="dialog" aria-hidden="true" aria-labelledby="lsb-canvas-plugin-features-title" hidden>${head("lsb-canvas-plugin-features-title", "插件功能")}<section aria-labelledby="lsb-canvas-plugin-feature-list-title"><h3 id="lsb-canvas-plugin-feature-list-title">功能入口</h3><div data-plugin-feature-list></div></section><section aria-labelledby="lsb-canvas-plugin-settings-title"><h3 id="lsb-canvas-plugin-settings-title">插件设置</h3><p class="lsb-row-desc">浏览所有已声明设置项的插件。</p><button type="button" data-plugin-settings-directory>全部插件设置</button></section></section><section data-surface="plugin-settings-sheet" role="dialog" aria-hidden="true" aria-labelledby="lsb-canvas-plugin-settings-sheet-title" hidden>${head("lsb-canvas-plugin-settings-sheet-title", "全部插件设置")}<button type="button" data-plugin-settings-back>返回插件功能</button><div data-plugin-settings-list></div></section><section data-surface="navigation-sheet" role="dialog" aria-hidden="true" aria-labelledby="lsb-canvas-navigation-title" hidden>${head("lsb-canvas-navigation-title", "导航")}<nav data-canvas-navigation-list aria-label="站点板块"></nav></section><section data-surface="site-card" role="dialog" aria-hidden="true" aria-labelledby="lsb-canvas-site-title" hidden>${head("lsb-canvas-site-title", "站点信息")}<div data-canvas-site-sidebar aria-label="原站右侧栏"><p data-canvas-site-empty-state hidden>当前页面没有原生站点信息栏内容</p></div><span data-canvas-resize-handle role="separator" aria-label="调整站点卡片大小"></span></section><section data-surface="context-pill" role="toolbar" aria-label="选中文本操作" aria-hidden="true" hidden><button type="button" data-context-action="reply">回复</button><button type="button" data-context-action="quote">引用</button><button type="button" data-context-action="favorite">收藏</button><button type="button" data-context-action="copy">复制</button></section><section data-surface="appearance-sheet" role="dialog" aria-hidden="true" aria-labelledby="lsb-canvas-appearance-title" hidden>${head("lsb-canvas-appearance-title", "外观")}<div data-canvas-presets role="group" aria-label="外观预设"><button type="button" data-canvas-preset="native-site">D 原生站点</button><button type="button" data-canvas-preset="balanced-glass">A 平衡玻璃</button><button type="button" data-canvas-preset="immersive-video">B 沉浸视频</button><button type="button" data-canvas-preset="static-readable">C 静态可读</button></div><div data-canvas-background-modes role="group" aria-label="背景模式"><strong>背景</strong><button type="button" data-canvas-background="original" aria-pressed="false">原始背景</button><button type="button" data-canvas-background="image" aria-pressed="false">静态图片</button><button type="button" data-canvas-background="video" aria-pressed="false">视频背景</button></div><div data-canvas-appearance-controls><label>透明度 <input type="range" min="0.35" max="1" step="0.01" data-canvas-appearance="opacity"></label><label>模糊 <input type="range" min="0" max="32" step="1" data-canvas-appearance="blur"></label><label>字号 <input type="range" min="12" max="32" step="1" data-canvas-appearance="fontSize"></label><label>圆角 <input type="range" min="8" max="32" step="1" data-canvas-appearance="radius"></label><label>系统字体 <select data-canvas-appearance="fontFamily"><option value="">站点默认</option><option value="system-ui">System UI</option><option value="'PingFang SC'">苹方</option><option value="'Microsoft YaHei'">微软雅黑</option><option value="'Segoe UI'">Segoe UI</option></select></label><label>视频 URL（HTTPS） <input type="url" data-canvas-appearance="backgroundVideoUrl"></label><label>图片 URL（HTTPS） <input type="url" data-canvas-appearance="backgroundImageUrl"></label><label>字体 URL（HTTPS） <input type="url" data-canvas-appearance="fontUrl"></label><label>本地视频（≤50MB） <input type="file" accept="video/*" data-canvas-media-file="video"></label><label>本地图片（≤20MB） <input type="file" accept="image/*" data-canvas-media-file="image"></label><label>本地字体（≤10MB） <input type="file" accept=".woff2,.woff,.ttf,.otf,font/*" data-canvas-media-file="font"></label></div><div data-canvas-appearance-actions><button type="button" data-canvas-save-appearance>保存外观</button><button type="button" data-canvas-reset-appearance>恢复默认外观</button><button type="button" data-canvas-reset-layout>恢复默认布局</button></div><p data-canvas-appearance-status aria-live="polite"></p></section></div>`, document2.body.append(el);
           }
           let hostChanged = canvasShell !== el || !canvasSurfaceHost?.isConnected;
@@ -27984,9 +29558,9 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
       function hasSpaceToken(value, token) {
         return value ? value === token ? !0 : value.includes(token) && value.split(/[\t\n\f\r ]+/).includes(token) : !1;
       }
-      function isNativeAdoptedTrigger(node) {
-        let cl = node.classList;
-        return cl.contains("dark-mode-control") || cl.contains("color-scheme-top-link") || cl.contains("search-page-link") || cl.contains("search-form") || cl.contains("meilisearch-search-top-form") || cl.contains("user-card") && cl.contains("sidebar-card") || node.tagName === "ASIDE" && cl.contains("sidebar") && node.id !== "mobile-menu-drawer" && !cl.contains("mobile-menu-drawer") || cl.contains("forum-enhancements-left-fixed") || cl.contains("sidebar-card") && !node.hasAttribute("data-lsb-aside-keep") && !cl.contains("lsb-shell-aside-card") && !cl.contains("lsb-canvas-site-card") && !cl.contains("lsb-shell-user-card") || node.hasAttribute("data-themes-mode-toggle") ? !0 : node.tagName === "FORM" && node.getAttribute("role") === "search" && node.getAttribute("aria-label") === "站内搜索";
+      function isNativeAdoptedTrigger(node2) {
+        let cl = node2.classList;
+        return cl.contains("dark-mode-control") || cl.contains("color-scheme-top-link") || cl.contains("search-page-link") || cl.contains("search-form") || cl.contains("meilisearch-search-top-form") || cl.contains("user-card") && cl.contains("sidebar-card") || node2.tagName === "ASIDE" && cl.contains("sidebar") && node2.id !== "mobile-menu-drawer" && !cl.contains("mobile-menu-drawer") || cl.contains("forum-enhancements-left-fixed") || cl.contains("sidebar-card") && !node2.hasAttribute("data-lsb-aside-keep") && !cl.contains("lsb-shell-aside-card") && !cl.contains("lsb-canvas-site-card") && !cl.contains("lsb-shell-user-card") || node2.hasAttribute("data-themes-mode-toggle") ? !0 : node2.tagName === "FORM" && node2.getAttribute("role") === "search" && node2.getAttribute("aria-label") === "站内搜索";
       }
       function subtreeHasNativeTrigger(root) {
         if (isNativeAdoptedTrigger(root)) return !0;
@@ -28047,8 +29621,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
                 if (set.size) for (let el of set) el.isConnected || set.delete(el);
             }
             for (let j = 0; j < rec.addedNodes.length; j++) {
-              let node = rec.addedNodes[j];
-              node.nodeType !== 1 || node.id === "lsb-shell" || (addElementMarkers(node), node.firstElementChild && scanElementTree(node), !sawNative && subtreeHasNativeTrigger(node) && (sawNative = !0));
+              let node2 = rec.addedNodes[j];
+              node2.nodeType !== 1 || node2.id === "lsb-shell" || (addElementMarkers(node2), node2.firstElementChild && scanElementTree(node2), !sawNative && subtreeHasNativeTrigger(node2) && (sawNative = !0));
             }
           }
           sawNative && queueNative();
@@ -28084,10 +29658,10 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         if (!hasChallengeMarkerDoc(doc, markerIndex)) return !1;
         if (CLOUDFLARE_CHALLENGE_TITLE_COPY.test(String(doc.title || ""))) return !0;
         let view = doc.defaultView;
-        for (let node of doc.querySelectorAll(CLOUDFLARE_CHALLENGE_COPY_SELECTOR)) {
-          if (!CLOUDFLARE_CHALLENGE_BODY_COPY.test(node.textContent || "")) continue;
+        for (let node2 of doc.querySelectorAll(CLOUDFLARE_CHALLENGE_COPY_SELECTOR)) {
+          if (!CLOUDFLARE_CHALLENGE_BODY_COPY.test(node2.textContent || "")) continue;
           let visible = !0;
-          for (let cur = node; cur?.nodeType === 1; cur = cur.parentElement) {
+          for (let cur = node2; cur?.nodeType === 1; cur = cur.parentElement) {
             if (cur.hidden || cur.getAttribute("aria-hidden") === "true") {
               visible = !1;
               break;
@@ -28168,8 +29742,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           pluginCatalog: {
             features: () => pluginCatalog.features(),
             settings: () => pluginCatalog.settings(),
-            openFeature: (id) => pluginCatalog.openFeature(id),
-            openSettings: (id) => pluginCatalog.openSettings(id)
+            openFeature: (id2) => pluginCatalog.openFeature(id2),
+            openSettings: (id2) => pluginCatalog.openSettings(id2)
           },
           siteCardsController: {
             sync: (host, options) => siteCardsController.sync(host, options),
@@ -28235,7 +29809,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           applyPageClass: canvasApplyPageClass,
           applySurfaceModes: () => canvasApplySurfaceModes()
         }), { homeRoot: canvasHomeScrollRoot, syncTarget: canvasSyncScrollTarget, schedule: canvasScheduleScroll, bind: canvasBindWindow, unbind: canvasUnbindWindow } = canvasScrollController;
-        typeof api.ui.shellWindowController == "function" && api.ui.shellWindowController((action, value) => action === "focus" ? windowController.focus(value) : action === "arrange" ? windowController.arrange() : action === "reset" ? windowController.reset(value) : null), typeof api.ui.shellScrollRootController == "function" && api.ui.shellScrollRootController(currentScrollRoot), typeof api.ui.shellAsideController == "function" && api.ui.shellAsideController((id) => asideSetActive(id, document.getElementById("lsb-shell-aside"), !0));
+        typeof api.ui.shellWindowController == "function" && api.ui.shellWindowController((action, value) => action === "focus" ? windowController.focus(value) : action === "arrange" ? windowController.arrange() : action === "reset" ? windowController.reset(value) : null), typeof api.ui.shellScrollRootController == "function" && api.ui.shellScrollRootController(currentScrollRoot), typeof api.ui.shellAsideController == "function" && api.ui.shellAsideController((id2) => asideSetActive(id2, document.getElementById("lsb-shell-aside"), !0));
         let { host: shellSearchHost, adopt: adoptSearch, restore: restoreSearch, setOpen: canvasSearchSetOpen } = createSkinSearchController({ document }), onlineController = createSkinOnlineController({
           window,
           document,
@@ -28384,7 +29958,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         };
         function applyMarkers() {
           let root = document.documentElement, cfg = configController.config, shellOn = shellUiActive(), path = pagePath();
-          setClass(root, "lsb-skin-type-on", !!cfg.typography), setClass(root, "lsb-skin-density-compact", cfg.density === "紧凑"), setClass(root, "lsb-skin-code-on", !!cfg.codeblock), setClass(root, "lsb-skin-floors-on", !!cfg.floors), setClass(root, "lsb-skin-measure-on", !!cfg.measure), setClass(root, "lsb-skin-shell-on", shellOn), setClass(root, "lsb-skin-shell-home", shellOn && (path === "/" || path === "/index.php")), setClass(root, "lsb-canvas-mode", !!cfg.shell && effectiveUiMode() === "ios27"), setClass(root, "lsb-skin-shell-topic", shellOn && api.page?.type === "topic"), setClass(root, "lsb-skin-shell-user", shellOn && api.page?.type === "user"), root.classList.contains("lsb-skin-shell-windowed") && root.classList.remove("lsb-skin-shell-windowed"), root.hasAttribute("data-lsb-shell-mode") && root.removeAttribute("data-lsb-shell-mode");
+          setClass(root, "lsb-skin-type-on", !!cfg.typography), setClass(root, "lsb-skin-preview-images", cfg.compactPostImages === !0), setClass(root, "lsb-skin-density-compact", cfg.density === "紧凑"), setClass(root, "lsb-skin-code-on", !!cfg.codeblock), setClass(root, "lsb-skin-floors-on", !!cfg.floors), setClass(root, "lsb-skin-measure-on", !!cfg.measure), setClass(root, "lsb-skin-shell-on", shellOn), setClass(root, "lsb-skin-shell-home", shellOn && (path === "/" || path === "/index.php")), setClass(root, "lsb-canvas-mode", !!cfg.shell && effectiveUiMode() === "ios27"), setClass(root, "lsb-skin-shell-topic", shellOn && api.page?.type === "topic"), setClass(root, "lsb-skin-shell-user", shellOn && api.page?.type === "user"), root.classList.contains("lsb-skin-shell-windowed") && root.classList.remove("lsb-skin-shell-windowed"), root.hasAttribute("data-lsb-shell-mode") && root.removeAttribute("data-lsb-shell-mode");
         }
         let lastStyleEl = null, lastStyleCss = null;
         function restyle() {
@@ -28480,8 +30054,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             let feature = link.plugin ? ` data-lsb-plugin-feature="${esc2(link.plugin)}"` : "";
             if (link.rpc || link.panel)
               return `<button type="button" class="lsb-shell-link" ${link.rpc ? `data-lsb-rpc="${esc2(link.rpc)}"` : `data-lsb-panel="${esc2(link.panel)}"`}${feature}><span class="lsb-shell-link-label">${esc2(link.label)}</span></button>`;
-            let active = isActiveHref(link.href) ? " is-active" : "", count = Number.isFinite(link.count) ? `<span class="lsb-shell-count">${esc2(String(link.count))}</span>` : "";
-            return `<a class="lsb-shell-link${active}" href="${esc2(link.href)}"${active ? ' aria-current="page"' : ""}><span class="lsb-shell-link-label">${esc2(link.label)}</span>${count}</a>`;
+            let active = isActiveHref(link.href) ? " is-active" : "", count2 = Number.isFinite(link.count) ? `<span class="lsb-shell-count">${esc2(String(link.count))}</span>` : "";
+            return `<a class="lsb-shell-link${active}" href="${esc2(link.href)}"${active ? ' aria-current="page"' : ""}><span class="lsb-shell-link-label">${esc2(link.label)}</span>${count2}</a>`;
           }).join("");
         }
         function paintActive(host) {
@@ -28494,9 +30068,9 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             a.classList.toggle("is-active", active), active ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
           }
         }
-        function setSection(host, title, links, collapsible = !1) {
+        function setSection(host, title2, links, collapsible = !1) {
           if (!(host instanceof Element)) return;
-          let sig = `${collapsible}${title}${JSON.stringify(links)}`;
+          let sig = `${collapsible}${title2}${JSON.stringify(links)}`;
           if (host.dataset.sig === sig) {
             paintActive(host);
             return;
@@ -28507,10 +30081,10 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           }
           if (collapsible) {
             let details = host.querySelector("details.lsb-shell-nav-section");
-            details || (details = document.createElement("details"), details.className = "lsb-shell-nav-section", details.innerHTML = '<summary class="lsb-shell-tools-toggle"></summary><div class="lsb-shell-nav"></div>', host.replaceChildren(details)), details.querySelector("summary").textContent = title, details.querySelector(".lsb-shell-nav").innerHTML = renderLinks(links);
+            details || (details = document.createElement("details"), details.className = "lsb-shell-nav-section", details.innerHTML = '<summary class="lsb-shell-tools-toggle"></summary><div class="lsb-shell-nav"></div>', host.replaceChildren(details)), details.querySelector("summary").textContent = title2, details.querySelector(".lsb-shell-nav").innerHTML = renderLinks(links);
             return;
           }
-          host.innerHTML = `<section class="lsb-shell-nav-section">${title ? `<h2>${esc2(title)}</h2>` : ""}<div class="lsb-shell-nav">${renderLinks(links)}</div></section>`;
+          host.innerHTML = `<section class="lsb-shell-nav-section">${title2 ? `<h2>${esc2(title2)}</h2>` : ""}<div class="lsb-shell-nav">${renderLinks(links)}</div></section>`;
         }
         let timelineController = createSkinTimelineController({
           window,
@@ -28683,15 +30257,15 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           });
         }
         function scrollToTopicTarget(urlLike = location.href) {
-          let url = topicSpaUrl(urlLike), replyid = url?.searchParams.get("replyid") || "", floor = url?.searchParams.get("floor") || "", selector = /^[1-9]\d*$/.test(replyid) ? `#post-${replyid}` : /^[1-9]\d*$/.test(floor) ? `[data-floor="${floor}"]` : "", node = null;
+          let url = topicSpaUrl(urlLike), replyid = url?.searchParams.get("replyid") || "", floor = url?.searchParams.get("floor") || "", selector = /^[1-9]\d*$/.test(replyid) ? `#post-${replyid}` : /^[1-9]\d*$/.test(floor) ? `[data-floor="${floor}"]` : "", node2 = null;
           if (selector)
             try {
-              node = document.querySelector(selector);
+              node2 = document.querySelector(selector);
             } catch {
-              node = null;
+              node2 = null;
             }
-          if (node)
-            return node.scrollIntoView?.({ block: "center" }), !0;
+          if (node2)
+            return node2.scrollIntoView?.({ block: "center" }), !0;
           let hash2 = "";
           try {
             hash2 = new URL(urlLike, location.href).hash;
@@ -28700,11 +30274,11 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           }
           if (!hash2) return !1;
           try {
-            node = document.getElementById(decodeURIComponent(hash2.slice(1))) || document.querySelector(hash2);
+            node2 = document.getElementById(decodeURIComponent(hash2.slice(1))) || document.querySelector(hash2);
           } catch {
             return !1;
           }
-          return node?.scrollIntoView?.(), !!node;
+          return node2?.scrollIntoView?.(), !!node2;
         }
         function currentScrollRoot() {
           return canvasScrollController.root();
@@ -28830,7 +30404,9 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           mediaController,
           applyAll
         });
-        api.ui.configTab({ name: "界面精修", order: 80, render: settingsController.render }), settingsController.syncMenu(), api.on("config:changed:skin", runtimeController.onConfigChanged), api.on("route:changed", () => scheduleRefresh(!0)), api.on("plugin:activated", () => runtimeController.schedulePluginSync()), api.on("plugin:disabled", () => runtimeController.schedulePluginSync()), api.on("topic:posts-added", scheduleTimeline), markerIndex.ensureInit();
+        api.ui.configTab({ name: "界面精修", order: 80, render: settingsController.render }), settingsController.syncMenu(), api.on("config:changed:skin", runtimeController.onConfigChanged), api.on("route:changed", () => {
+          document.querySelector(".image-lightbox-overlay:not([hidden]) .image-lightbox-close")?.click(), scheduleRefresh(!0);
+        }), api.on("plugin:activated", () => runtimeController.schedulePluginSync()), api.on("plugin:disabled", () => runtimeController.schedulePluginSync()), api.on("topic:posts-added", scheduleTimeline), markerIndex.ensureInit();
         let onDomReady = () => scheduleRefresh(!1);
         return document.readyState === "loading" && document.addEventListener("DOMContentLoaded", onDomReady, { once: !0 }), api.onDispose(() => {
           document.removeEventListener("DOMContentLoaded", onDomReady), filledRouteShell = null, runtimeController.dispose();
@@ -28927,13 +30503,13 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           if (href.startsWith("/topic/")) {
             let fast = href.match(/^\/topic\/([1-9]\d*)\/?$/);
             if (fast) {
-              let id = Number(fast[1]);
-              return Number.isSafeInteger(id) ? id : null;
+              let id2 = Number(fast[1]);
+              return Number.isSafeInteger(id2) ? id2 : null;
             }
           }
           try {
-            let url = new URL(href, location.href), m = url.pathname.match(/^\/topic\/([1-9]\d*)\/?$/), id = m ? Number(m[1]) : null;
-            return url.origin === location.origin && Number.isSafeInteger(id) ? id : null;
+            let url = new URL(href, location.href), m = url.pathname.match(/^\/topic\/([1-9]\d*)\/?$/), id2 = m ? Number(m[1]) : null;
+            return url.origin === location.origin && Number.isSafeInteger(id2) ? id2 : null;
           } catch {
             return null;
           }
@@ -28983,8 +30559,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function listRowsById() {
           let rows = /* @__PURE__ */ new Map();
           for (let li of ctx.ul.querySelectorAll(":scope > li.post-item")) {
-            let id = listRowId(li);
-            id && !rows.has(id) && rows.set(id, li);
+            let id2 = listRowId(li);
+            id2 && !rows.has(id2) && rows.set(id2, li);
           }
           return rows;
         }
@@ -29030,15 +30606,15 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           if (!tid || !t || !ul) return !1;
           let seenPosts = /* @__PURE__ */ new Set(), maxPostId = 0, posts = api.dom.posts();
           for (let i = 0; i < posts.length; i++) {
-            let li = posts[i], id = Number((li.id || "").match(/^post-(\d+)/)?.[1] || 0);
-            id && (seenPosts.add(id), id > maxPostId && (maxPostId = id));
+            let li = posts[i], id2 = Number((li.id || "").match(/^post-(\d+)/)?.[1] || 0);
+            id2 && (seenPosts.add(id2), id2 > maxPostId && (maxPostId = id2));
           }
           return ctx = { tid, ul, maxPostId, pages: t.pages || 1, seenPosts, routeKey: currentRouteKey() }, mode = "topic", !0;
         }
-        function ackLivePost(id) {
-          !id || mode !== "topic" || (ctx.seenPosts ||= /* @__PURE__ */ new Set()).add(id);
+        function ackLivePost(id2) {
+          !id2 || mode !== "topic" || (ctx.seenPosts ||= /* @__PURE__ */ new Set()).add(id2);
         }
-        let isKnownPost = (id) => !id || !!(ctx.seenPosts?.has(id) || document.getElementById("post-" + id));
+        let isKnownPost = (id2) => !id2 || !!(ctx.seenPosts?.has(id2) || document.getElementById("post-" + id2));
         function clearBumps() {
           for (let [row, tid] of bumpTimers)
             clearTimeout(tid), row.classList.remove("lsb-live-bumped");
@@ -29084,8 +30660,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             let m = (el.id || "").match(/^post-(\d+)$/);
             return m ? "post-" + m[1] : null;
           }
-          let id = listRowId(el);
-          return id ? "topic-" + id : null;
+          let id2 = listRowId(el);
+          return id2 ? "topic-" + id2 : null;
         }
         function findAnchorHit(anchor) {
           let rows = null;
@@ -29093,8 +30669,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             let el = c.el;
             if (c.key.startsWith("post-")) el = document.getElementById(c.key);
             else {
-              let id = Number(c.key.slice(6));
-              (el?.parentElement !== anchor.token.ul || !el.matches("li.post-item") || listRowId(el) !== id) && (rows ||= listRowsById(), el = rows.get(id) || null);
+              let id2 = Number(c.key.slice(6));
+              (el?.parentElement !== anchor.token.ul || !el.matches("li.post-item") || listRowId(el) !== id2) && (rows ||= listRowsById(), el = rows.get(id2) || null);
             }
             if (c.el = el, el) return { c, el };
           }
@@ -29136,8 +30712,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           if (replies == null) return;
           let target = numericMetaSpans(row).at(-1);
           if (!target) return;
-          let display = numericMetaSpans(src).at(-1)?.textContent.trim() || String(replies), walker = document.createTreeWalker(target, 4), nodes = [], node;
-          for (; node = walker.nextNode(); ) nodes.push(node);
+          let display = numericMetaSpans(src).at(-1)?.textContent.trim() || String(replies), walker = document.createTreeWalker(target, 4), nodes = [], node2;
+          for (; node2 = walker.nextNode(); ) nodes.push(node2);
           nodes.length ? nodes.forEach((n, i) => {
             n.nodeValue = i === nodes.length - 1 ? display : "";
           }) : target.appendChild(document.createTextNode(display));
@@ -29145,8 +30721,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
         function attachNativeUnread(row, src) {
           let from = src?.querySelector?.("a.unread-topic-notice");
           if (!row || !from || row.querySelector("a.unread-topic-notice")) return;
-          let node = document.importNode(from, !0), title = row.querySelector("a.post-title:not(.post-author)");
-          title ? title.after(node) : row.querySelector(".post-title-row")?.appendChild(node);
+          let node2 = document.importNode(from, !0), title2 = row.querySelector("a.post-title:not(.post-author)");
+          title2 ? title2.after(node2) : row.querySelector(".post-title-row")?.appendChild(node2);
         }
         function markBumped(items, token = captureContext()) {
           if (!contextActive(token)) return !1;
@@ -29157,13 +30733,13 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
             row && (syncReplyCount(row, it.el, it.replies), attachNativeUnread(row, it.el), cfg.highlightBumped && (clearTimeout(bumpTimers.get(row)), row.classList.remove("lsb-live-bumped")), updated.push({ row, id: it.id }));
           }
           cfg.highlightBumped && updated.length && ctx.ul.offsetWidth;
-          for (let { row, id } of updated) {
+          for (let { row, id: id2 } of updated) {
             if (disposed || token.gen !== navGen || token.mode !== mode || ctx.ul !== token.ul || !token.ul.isConnected || location.href !== href) return !1;
             cfg.highlightBumped && (row.classList.add("lsb-live-bumped"), bumpTimers.set(row, setTimeout(() => {
               row.classList.remove("lsb-live-bumped"), bumpTimers.delete(row);
             }, 2600)));
             try {
-              api.emitGlobal("live-feed:list-row-updated", { id });
+              api.emitGlobal("live-feed:list-row-updated", { id: id2 });
             } catch {
             }
           }
@@ -29244,8 +30820,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           let additions = [], rows = listRowsById();
           for (let it of batch) {
             if (rows.has(it.id)) continue;
-            let node = document.importNode(it.el, !0);
-            [...node.querySelectorAll("a.unread-topic-notice")].slice(1).forEach((n) => n.remove()), additions.push({ ...it, node }), rows.set(it.id, node);
+            let node2 = document.importNode(it.el, !0);
+            [...node2.querySelectorAll("a.unread-topic-notice")].slice(1).forEach((n) => n.remove()), additions.push({ ...it, node: node2 }), rows.set(it.id, node2);
           }
           for (let item of additions) {
             let next = insertedRows.find((o) => order2(item, o) < 0), prev = insertedRows.at(-1), ref = next?.node || prev?.node.nextSibling || ctx.ul.children[pinnedCount()];
@@ -29312,8 +30888,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
               ackLivePost(p.postId);
               continue;
             }
-            let node = document.importNode(p.el, !0);
-            first || (first = node), frag.appendChild(node), p.postId && (ackLivePost(p.postId), ctx.maxPostId = Math.max(ctx.maxPostId || 0, p.postId)), n += 1;
+            let node2 = document.importNode(p.el, !0);
+            first || (first = node2), frag.appendChild(node2), p.postId && (ackLivePost(p.postId), ctx.maxPostId = Math.max(ctx.maxPostId || 0, p.postId)), n += 1;
           }
           return pending = [], ctx.ul.appendChild(frag), hideBanner(), silent ? (restoreAnchor(anchor), first && (loadedTarget ||= first, loadedCount += n, showBanner(`↓ 已加载 ${loadedCount} 条新回复 — 查看新回复`, () => {
             if (!contextActive(token)) return;
@@ -29459,8 +31035,8 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           }
         }), api.dom.each("li.post-entry", (li) => {
           if (mode !== "topic") return;
-          let id = Number((li.id || "").match(/^post-(\d+)/)?.[1] || 0);
-          id && ackLivePost(id);
+          let id2 = Number((li.id || "").match(/^post-(\d+)/)?.[1] || 0);
+          id2 && ackLivePost(id2);
         }), api.dom.each(api.sel?.listItems || "ul.post-list > li.post-item", (li) => {
           if (mode !== "list" || !ctx.seen || ctx.capturedEls?.has(li) || !ctx.ul?.contains(li)) return;
           let cl = li.classList;
@@ -29492,7 +31068,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
           canFlush: () => canFlushNow(),
           tryFlush,
           anchorFrames: () => anchorFrames,
-          freshness: (id) => ctx.seen?.get(Number(id))
+          freshness: (id2) => ctx.seen?.get(Number(id2))
         })), {};
       }
       let w = typeof unsafeWindow < "u" ? unsafeWindow : window;
@@ -29579,7 +31155,7 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
       let manifest2 = {
         id: "suite",
         name: "重装套件",
-        version: "2.0.96",
+        version: "2.0.100",
         description: "全家桶总览：各模块状态卡片、快捷开关、跨模块关键指标",
         author: "you",
         requires: { base: "^2.4.1" },
@@ -29631,19 +31207,19 @@ html.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#e
                 for (let e of errorsList) (e.kind === "module-error" || e.kind === "plugin-error") && e.t >= cutoff && (errBy[e.id] = (errBy[e.id] || 0) + (e.n || 1));
               } catch {
               }
-              return pluginStateById = /* @__PURE__ */ new Map(), grid.innerHTML = MEMBERS.map((id) => {
-                let p = byId.get(id);
+              return pluginStateById = /* @__PURE__ */ new Map(), grid.innerHTML = MEMBERS.map((id2) => {
+                let p = byId.get(id2);
                 if (!p) return "";
-                pluginStateById.set(id, p.state);
+                pluginStateById.set(id2, p.state);
                 let cls = p.state === "active" ? " is-on" : p.state === "error" ? " is-err" : "";
-                return `<div class="lsb-suite-card"><div class="lsb-row-name">${api.util.esc(p.name)}<span class="lsb-badge">v${api.util.esc(p.version)}</span>${errBy[id] ? `<span class="lsb-badge is-err">⚠${errBy[id]}</span>` : ""}<span class="lsb-badge${cls}">${STATE_LABELS2[p.state] || ""}</span></div><div class="lsb-row-desc">${api.util.esc(p.description || p.id)}</div><button type="button" class="lsb-btn" data-suite-toggle="${api.util.esc(id)}">${p.state === "disabled" ? "启用" : "停用"}</button></div>`;
+                return `<div class="lsb-suite-card"><div class="lsb-row-name">${api.util.esc(p.name)}<span class="lsb-badge">v${api.util.esc(p.version)}</span>${errBy[id2] ? `<span class="lsb-badge is-err">⚠${errBy[id2]}</span>` : ""}<span class="lsb-badge${cls}">${STATE_LABELS2[p.state] || ""}</span></div><div class="lsb-row-desc">${api.util.esc(p.description || p.id)}</div><button type="button" class="lsb-btn" data-suite-toggle="${api.util.esc(id2)}">${p.state === "disabled" ? "启用" : "停用"}</button></div>`;
               }).join(""), errorsList;
             }
             grid.addEventListener("click", (e) => {
               let btn = e.target?.closest?.("[data-suite-toggle]");
               if (!btn || !grid.contains(btn)) return;
-              let id = btn.getAttribute("data-suite-toggle");
-              pluginStateById.get(id) === "disabled" ? W.LSB.enable(id) : W.LSB.disable(id), renderCards();
+              let id2 = btn.getAttribute("data-suite-toggle");
+              pluginStateById.get(id2) === "disabled" ? W.LSB.enable(id2) : W.LSB.disable(id2), renderCards();
             });
             let initialErrors = renderCards(), statBox = document.createElement("div");
             statBox.className = "lsb-row-desc", statBox.textContent = "指标汇总中…", host.appendChild(statBox), statLines(initialErrors).then((rows) => {

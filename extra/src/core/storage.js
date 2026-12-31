@@ -1096,6 +1096,8 @@ export function createStorageEngine({
       STORAGE_KEYS.QUOTES_DELTA,
       STORAGE_KEYS.QUOTES_BOOK,
       STORAGE_KEYS.QUOTES_MARKET,
+      'quotes-server-snapshot:v1',
+      'quotes-server-poll-state:v1',
       STORAGE_KEYS.QUOTES_PREFS,
       STORAGE_KEYS.QUOTES_WATCH_BEAT,
       STORAGE_KEYS.PLANNER_SNAPSHOT,

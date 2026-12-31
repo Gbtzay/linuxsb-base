@@ -1,4 +1,5 @@
 const SKIN_PLUGIN_FEATURES = [
+  { plugin: 'social-tools', panel: 'social-notes', label: '私有备注' },
   { plugin: 'reading-center', rpc: 'reading-center:open', label: '阅读中心' },
   // @LSB_DEV_AI_START
   { plugin: 'ai-summary', panel: 'ai-summary-history', label: 'AI 历史' },

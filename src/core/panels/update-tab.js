@@ -1,6 +1,6 @@
 import { VERSION } from '../core-version.js'
 import { esc } from '../../util.js'
-import { SCRIPTS, gfJsonUrl, parseStoreScript, classifyVersion, localOxygenVersion, installHref, isLtsChannel, ltsDisplayVersion } from '../../check-update.js'
+import { SCRIPTS, gfJsonUrl, parseStoreScript, classifyVersion, localOxygenVersion, installHref, isExtraChannel, extraDisplayVersion, isLtsChannel, ltsDisplayVersion } from '../../check-update.js'
 
 const BADGE_TEXT = {
   behind: '有更新', equal: '已是最新', ahead: '比商店新', missing: '未安装', invalid: '版本号无效', fail: '查询失败', unlisted: '',
@@ -9,9 +9,15 @@ const BADGE_TEXT = {
 export function renderUpdateTab(host, core) {
   const wrap = document.createElement('div')
   host.appendChild(wrap)
+  const lts = isLtsChannel()
+  if (!lts && isExtraChannel()) {
+    const version = extraDisplayVersion(core.plugins.get('points-title-workbench-extra')?.version)
+    const ver = version ? `<span class="lsb-badge">v${esc(version)}</span>` : ''
+    wrap.innerHTML = `<div class="lsb-row" data-script="extra"><div class="lsb-row-main"><div class="lsb-row-name">H₂O Extra ${ver}<span class="lsb-badge">更新状态未知</span></div><div class="lsb-row-desc">未配置 Extra 专用更新来源，无法判断全家桶是否为最新版。请勿与氢、氧或 LTS 同时启用。</div></div></div>`
+    return
+  }
   let gen = 0
   let inflight = null
-  const lts = isLtsChannel()
   const byId = (id) => SCRIPTS.find((s) => s.id === id)
   const scripts = lts ? { lts: byId('lts') } : { hydrogen: byId('hydrogen'), oxygen: byId('oxygen') }
 

@@ -2,7 +2,7 @@
 // @name         LINUX.SB 氧
 // @name:en      LINUX.SB Oxygen
 // @namespace    https://linux.sb/
-// @version      2.0.96
+// @version      2.0.100
 // @description  linux.sb 正式功能套件：氢壳、实时流、未读哨兵、签到日历等 22 个非 AI 模块。
 // @description:en  Public feature pack for linux.sb with 22 non-AI modules. Requires LINUX.SB Hydrogen.
 // @author       xB70sR71
@@ -17,24 +17,24 @@
 // ── 包含模块 ──
 // · LSB·楼层统计（示例插件：服务提供方） v1.0.1
 // · LSB·高频发言标记（示例插件：服务消费方） v1.0.1
-// · LSB·断点续读 v1.0.7
-// · LSB·阅读中心 v1.1.1
+// · LSB·断点续读 v1.0.9
+// · LSB·阅读中心 v1.1.3
 // · LSB·已读置灰 v1.0.7
 // · LSB·红包发卡 v1.0.0
 // · LSB·首页回位 v1.0.2
 // · LSB·主楼预览 v1.1.3
 // · LSB·未读哨兵 v1.0.17
 // · LSB·机会监控 v1.1.0
-// · LSB·饼友备注与过滤 v1.0.1
+// · LSB·饼友备注与过滤 v1.0.3
 // · LSB·正文工具 v1.0.0
 // · LSB·编辑器模板 v1.0.0
 // · LSB·签到日历 v1.0.4
 // · LSB·积分趋势 v1.0.3
 // · LSB·熔炼材料筛选 v1.0.0
-// · LSB·配置迁移 v1.0.0
+// · LSB·配置迁移 v1.1.0
 // · LSB·个人存档 v1.1.0
 // · LSB·年度报告 v1.0.1
-// · LSB·界面精修 v2.0.83
+// · LSB·界面精修 v2.0.86
 // · LSB·实时流 v1.2.28
 // · LSB·性能探针 v1.0.0
 //
@@ -217,12 +217,12 @@
 
 
 ;
-/* ══════════════ LSB·断点续读 v1.0.7 (resume-reading) ══════════════ */
+/* ══════════════ LSB·断点续读 v1.0.9 (resume-reading) ══════════════ */
 (function () {
   'use strict'
 
   const manifest = {
-    id: 'resume-reading', name: '断点续读', version: '1.0.7',
+    id: 'resume-reading', name: '断点续读', version: '1.0.9',
     description: '记住每帖读到哪层，回来一键续读，未读楼层标 NEW',
     author: 'you', requires: { base: '^0.1.0' }, permissions: ['read', 'storage', 'ui', 'events'],
     config: {
@@ -237,6 +237,8 @@
     let cfg = api.config()
     api.on('config:changed:resume-reading', () => { cfg = api.config() })
     const tidOf = () => api.page.id
+    const clearMarker = () => api.store.get('positions-cleared', '')
+    const validPoint = (f, p) => Number.isSafeInteger(f) && f >= 0 && Number.isSafeInteger(p) && p >= 1
     const floorOf = (li) => {
       const raw = li.getAttribute('data-floor')
       if (raw && /^\d+$/.test(raw)) return Number(raw)
@@ -257,10 +259,18 @@
       const t = tidArg || tidOf()
       if (!Number.isSafeInteger(Number(t)) || Number(t) <= 0) return null
       const all = loadAll()
-      all[t] = { ...(all[t] || {}), ...rec, ts: rec.ts || Date.now() }
-      api.store.set('positions', prune(all))
+      const old = all[t]
+      const oldFloor = Number(old?.f), oldPage = Number(old?.p || 1), floor = Number(rec.f), page = Number(rec.p || 1)
+      const keep = validPoint(oldFloor, oldPage) && (!validPoint(floor, page) || oldFloor >= floor)
+      if (!keep && !validPoint(floor, page)) return null
+      const next = { ...old, ...rec, f: keep ? oldFloor : floor, p: keep ? oldPage : page, ts: Math.max(Number(old?.ts) || 0, rec.ts || Date.now()) }
+      if (!next.title && old?.title) next.title = old.title
+      if ((old?.observedAt || 0) > (rec.observedAt || 0)) {
+        next.observedAt = old.observedAt; next.observedReplies = old.observedReplies
+      }
+      api.store.set('positions', prune({ ...all, [t]: next }))
       api.emit('changed', { topicId: Number(t) })
-      return all[t]
+      return next
     }
     const load = () => loadAll()[tidOf()] || null
 
@@ -270,7 +280,7 @@
         if (!Number.isSafeInteger(topicId) || topicId <= 0 || !Number.isSafeInteger(floor) || floor < 0
           || !Number.isSafeInteger(page) || page < 1 || !Number.isFinite(Number(r.ts))) return []
         const href = api.routes.topic(topicId, page) + (floor > 0 ? `${page > 1 ? '&' : '?'}floor=${floor}` : '')
-        return [{ topicId, title: typeof r.title === 'string' ? r.title : '', floor, page, updatedAt: Number(r.ts), source: 'resume-reading', href }]
+        return [{ topicId, title: typeof r.title === 'string' ? r.title : '', floor, page, updatedAt: Number(r.ts), source: 'resume-reading', href, ...(Number.isSafeInteger(r.observedReplies)&&r.observedReplies>=0&&Number.isFinite(r.observedAt)?{observedReplies:r.observedReplies,observedAt:r.observedAt}:{}) }]
       }).sort((a, b) => b.updatedAt - a.updatedAt || b.topicId - a.topicId)
     }
     api.handle('resume-reading:list', records)
@@ -278,8 +288,9 @@
 
     function startTopic() {
       const topicId = api.page.id, page = api.page.page || 1, title = api.snapshot?.topic?.title || ''
-      const disposers = [], own = (fn) => disposers.push(fn), hideTimers = new Set(), hiding = new WeakSet()
+      const marker = clearMarker(), disposers = [], own = (fn) => disposers.push(fn), hideTimers = new Set(), hiding = new WeakSet()
       let alive = true, curFloor = 0, dirty = false
+      const saveHere = rec => marker === clearMarker() ? saveRec({ title, ...rec }, topicId) : null
 
       function throttle(fn, wait) {
         let t = null, last = 0
@@ -291,7 +302,7 @@
           else if (!t) t = setTimeout(() => { t = null; last = Date.now(); if (alive) fn() }, rem)
         }
       }
-      const flush = () => { if (!dirty) return; dirty = false; saveRec({ f: curFloor, p: page, title }, topicId) }
+      const flush = () => { if (!dirty) return; dirty = false; saveHere({ f: curFloor, p: page }) }
       const flushLater = throttle(flush, 1200)
 
       function lastVisibleFloor() {
@@ -314,7 +325,10 @@
       const saved = loadAll()[topicId] || null
       const valid = saved && saved.f >= (cfg.minAsk || 3)
       curFloor = Number(saved?.f) || 0
-      saveRec({ f: saved?.f || 0, p: saved?.p || page, title: title || saved?.title || '' }, topicId)
+      const observedTopic=api.snapshot?.topic
+      const observed=Number(observedTopic?.id)===Number(topicId)?observedTopic.replies:null
+      const observation=Number.isSafeInteger(observed)&&observed>=0?{observedReplies:observed,observedAt:Date.now()}:{}
+      saveHere({ f: saved?.f || 0, p: saved?.p || page, ...observation })
 
       api.ui.style(
         '.lsb-new{display:inline-block;margin-left:6px;font-size:10px;font-weight:700;color:#fff;background:var(--brand,#5eaaa0);border-radius:4px;padding:1px 5px;vertical-align:middle;line-height:1.3}' +
@@ -389,7 +403,7 @@
           bar.className = 'lsb-resume-bar'
           info.textContent = `上次读到 #${saved.f}${unreadCount ? ` · 还有 ${unreadCount} 层没看` : ''}${samePage ? '' : ` · 在第 ${saved.p} 页`}`
           go.className = 'lsb-btn is-primary'; go.textContent = samePage ? '接着看' : `去第 ${saved.p} 页`
-          go.onclick = () => { if (samePage) jump(saved.f); else window.location.assign(api.routes.topic(topicId, saved.p)); bar.remove() }
+          go.onclick = () => { if (marker === clearMarker()) { if (samePage) jump(saved.f); else window.location.assign(api.routes.topic(topicId, saved.p)) } bar.remove() }
           no.className = 'lsb-btn'; no.textContent = '忽略'; no.onclick = () => bar.remove()
           bar.append(info, go, no); document.body.appendChild(bar)
           const autoHide = setTimeout(() => bar.remove(), 15000)
@@ -398,8 +412,8 @@
       }
 
       return {
-        load: () => loadAll()[topicId] || null, jump, markNode, unreadCount,
-        saveFloor: (f) => { if (!alive) return null; curFloor = f; return saveRec({ f, p: page, title }, topicId) },
+        marker, jump, markNode, unreadCount,
+        saveFloor: (f) => { if (!alive) return null; curFloor = Math.max(curFloor, f); return saveHere({ f, p: page }) },
         markCount: () => markUnread(curFloor || (saved ? saved.f : 0)),
         dispose() { alive = false; for (const fn of disposers.splice(0)) fn() },
       }
@@ -416,6 +430,14 @@
     api.on('route:changed', syncTopic)
     api.dom.each('li.post-entry', (li) => session?.markNode(li))
     api.onDispose(() => { session?.dispose(); session = null })
+    let seenClear
+    function observeClear({ marker } = {}) {
+      if (!marker || marker === seenClear || marker !== clearMarker()) return
+      seenClear = marker
+      if (session && session.marker !== marker) { session.dispose(); session = null }
+      api.emit('changed', {})
+    }
+    api.tabs?.on?.('cleared', observeClear)
 
     const timeAgo = (ts) => {
       const s = Math.max(1, (Date.now() - ts) / 1000)
@@ -432,9 +454,21 @@
         const clear = document.createElement('button')
         clear.className = 'lsb-btn'; clear.textContent = '清空全部记录'; clear.style.marginTop = '10px'
         clear.onclick = async () => {
-          if (await api.ui.confirm('确定清空所有阅读记录？不可恢复。')) {
-            api.store.set('positions', {}); api.emit('changed', {}); api.ui.toast('已清空', { type: 'success' }); host.innerHTML = ''; api.ui.showTab('resume-reading')
+          if (!await api.ui.confirm('确定清空所有阅读记录？不可恢复。重新打开帖子后才会记录新位置。')) return
+          if (api.signal?.aborted) return
+          const marker = Date.now().toString(36) + ':' + Math.random().toString(36).slice(2)
+          try {
+            api.store.set('positions-cleared', marker)
+            if (clearMarker() !== marker) throw new Error('clear marker not saved')
+            api.store.set('positions', {})
+            if (Object.keys(loadAll()).length) throw new Error('positions not cleared')
+          } catch {
+            api.ui.toast('无法清空阅读记录，请检查本地存储后重试。', { type: 'error' })
+            return
           }
+          observeClear({ marker }); api.tabs?.post?.('cleared', { marker })
+          api.ui.toast('已清空', { type: 'success' })
+          if (host.isConnected) api.ui.showTab('resume-reading')
         }
         host.appendChild(clear)
       },
@@ -456,12 +490,12 @@
 
 
 ;
-/* ══════════════ LSB·阅读中心 v1.1.1 (reading-center) ══════════════ */
+/* ══════════════ LSB·阅读中心 v1.1.3 (reading-center) ══════════════ */
 (function () {
   'use strict'
 
   const manifest = {
-    id: 'reading-center', name: '阅读中心', version: '1.1.1',
+    id: 'reading-center', name: '阅读中心', version: '1.1.3',
     description: '统一最近阅读、稍后阅读与继续阅读', author: 'you',
     requires: { base: '^2.4.2' }, permissions: ['read', 'storage', 'ui', 'events'],
   }
@@ -474,7 +508,49 @@
     let alive = true, generation = 0, view = null, viewRefs = null
     let history = [], sourceStatus = 'unavailable', activeTab = 'recent', query = '', limit = BATCH
     let laterRaw = null, laterParsed = null, onlyObserved = false
+    let replyUid = null, replies = [], replyStatus = '', replyTicket = 0
+    const currentUid = () => !api.me?.guest && validId(api.me?.uid) ? Number(api.me.uid) : null
     const EMPTY_LATER = Object.freeze({})
+    const PRIORITIES = ['normal','high','low']
+    let groupFilter = '*', priorityFilter = '*', historyIds = new Set(), editingId = null, editingBaseline=null, batchingObservations=false
+    const metaKey = id => 'reading-meta:' + id
+    const groupName = value => typeof value === 'string' && value.trim()!=='*' ? value.trim().slice(0,40) : ''
+    function meta(id) {
+      const x = api.store.get(metaKey(id), null)
+      return {group:groupName(x?.group),priority:PRIORITIES.includes(x?.priority)?x.priority:'normal',
+        replies:Number.isSafeInteger(x?.replies)&&x.replies>=0?x.replies:null, observedAt:Number.isFinite(x?.observedAt)?x.observedAt:null}
+    }
+    function updateMeta(id,patch) {
+      if (!validId(id)) return
+      const old=meta(id),next={...old,...patch}
+      if (JSON.stringify(old)!==JSON.stringify(next)) api.store.set(metaKey(id),next)
+    }
+    function observeReplies(id,replies) {
+      if (!validId(id)||!Number.isSafeInteger(replies)||replies<0) return
+      if (readHolds()[id] || (!loadLater()[id]&&!historyIds.has(Number(id)))) return
+      const m=meta(id)
+      if (m.replies!==replies) updateMeta(id,{replies,observedAt:Date.now()})
+    }
+    function progressText(x,m) {
+      if (!Number.isSafeInteger(x.floor)||x.floor<0) return '未记录阅读位置'
+      const replies=Number.isSafeInteger(x.latest)?x.latest:Number.isSafeInteger(x.observedReplies)&&x.observedReplies>=0&&(x.observedAt||0)>(m.observedAt||0)?x.observedReplies:m.replies
+      if (replies===null || x.floor>replies) return '#'+x.floor+' | 总回复数未观察或已变更'
+      return '#'+x.floor+' / '+replies+' 最近观察回复（位置非完读率）'
+    }
+    function groupOptions(list) {
+      return [...new Set(list.map(x=>x.org.group).filter(Boolean))].sort((a,b)=>a.localeCompare(b))
+    }
+    async function clearGroup() {
+      const group=groupFilter
+      if (group==='*'||group==='') return
+      if (!await api.ui.confirm('将本地分组“'+group+'”中的项目移至未分组？阅读记录和优先级保留。')) return
+      const keys=api.store.keys?.()||[]
+      for (const key of keys) {
+        const id=key.match(/^reading-meta:([1-9]\d*)$/)?.[1]
+        if (id&&meta(id).group===group) updateMeta(id,{group:''})
+      }
+      groupFilter='*';paint()
+    }
     const holdRows = new Map()
     let holdRaw = null, holdParsed = EMPTY_LATER
     const readHolds = () => {
@@ -501,6 +577,7 @@
     function trackListItem(li, host, item) {
       if (!item || !validId(item.id) || !Number.isSafeInteger(item.replies) || item.replies < 0) return
       const id = Number(item.id), record = readHolds()[id]
+      observeReplies(id,item.replies)
       let entry = holdRows.get(li)
       if (entry && entry.id !== id) { entry.button.remove(); holdRows.delete(li); entry = null }
       if (!entry) {
@@ -581,10 +658,79 @@
       return needle ? list.filter((x) => `${x.title} ${x.topicId}`.toLowerCase().includes(needle)) : list
     }
 
+    function paintReplies() {
+      const uid = currentUid(), needle = query.trim().toLowerCase(), sameAccount = replyUid === uid
+      const available = sameAccount ? replies : []
+      const list = needle ? available.filter(x => `${x.title} ${x.topicId} ${x.postId || ''}`.toLowerCase().includes(needle)) : available
+      const status = !uid ? '请登录后查看本账号的本地回帖存档。' : !sameAccount ? '正在切换账号…' : replyStatus || `${available.length} 条已存档回帖（仅本地）`
+      if (viewRefs.status.textContent !== status) viewRefs.status.textContent = status
+      viewRefs.rows.innerHTML = list.length ? list.slice(0, limit).map(({topicId, title, postId}) => {
+        const exact = postId && api.routes.topicReply
+        const url = exact ? api.routes.topicReply(topicId, postId) : api.routes.topic(topicId)
+        return `<article class="lsb-reading-row"><a class="lsb-reading-title" href="${url}">${esc(title || '帖子 #' + topicId)}</a><p>${exact ? '回帖 ID ' + postId : '旧记录，仅定位主题'}</p></article>`
+      }).join('') : needle && available.length ? '<p class="lsb-empty">没有匹配的回帖记录。</p>' : ''
+      viewRefs.more.hidden = list.length <= limit
+      viewRefs.more.textContent = `加载更多（已显示 ${Math.min(limit, list.length)} / ${list.length}）`
+      viewRefs.nativeReplies.hidden = !uid
+      if (uid) viewRefs.nativeReplies.href = api.routes.user(uid, 'replies')
+      else viewRefs.nativeReplies.removeAttribute('href')
+    }
+
+    async function refreshReplies() {
+      if (!view?.isConnected) return
+      const ticket = ++replyTicket, uid = currentUid()
+      if (replyUid !== uid) { query = ''; limit = BATCH; viewRefs.search.value = '' }
+      replyUid = uid; replies = []; replyStatus = !uid ? '' : '正在读取本地回帖存档…'
+      paint()
+      if (uid && api.hasHandler('my-archive:participation')) {
+        let data
+        try { data = await api.request('my-archive:participation', null, { timeout: 2000 }) } catch { /* status below */ }
+        if (ticket !== replyTicket || !alive || activeTab !== 'replies' || uid !== currentUid()) return
+        if (data?.uid === uid && Array.isArray(data.topics)) {
+          replies = data.topics.flatMap(entry => {
+            const { topicId, title, postIds } = entry || {}
+            if (!validId(topicId) || typeof title !== 'string') return []
+            const row = { topicId: Number(topicId), title }
+            const ids = Array.isArray(postIds) ? [...new Set(postIds.filter(validId).map(Number))] : []
+            return ids.length ? ids.map(postId => ({ ...row, postId })) : [row]
+          })
+          replyStatus = replies.length ? '' : '本账号没有已存档的回帖。'
+        } else replyStatus = '本地回帖存档暂时无法读取。'
+      } else if (uid) replyStatus = '启用「个人存档」后可查看已备份的回帖。'
+      paint()
+      if (view?.isConnected) view.dataset.ready = 'true'
+    }
+
     function paint() {
       if (!alive || !view?.isConnected) return
+      for (const b of viewRefs.tabs) {
+        const sel = b.dataset.readingTab === activeTab
+        if (b.getAttribute('aria-selected') !== String(sel)) b.setAttribute('aria-selected', String(sel))
+        if (b.classList.contains('is-primary') !== sel) b.classList.toggle('is-primary', sel)
+      }
+      const showReplies = activeTab === 'replies'
+      if (viewRefs.filters.hidden !== showReplies) viewRefs.filters.hidden = showReplies
+      if (viewRefs.note.hidden !== showReplies) viewRefs.note.hidden = showReplies
+      const placeholder = showReplies ? '标题、主题或回帖 ID' : '标题或主题 ID'
+      if (viewRefs.search.placeholder !== placeholder) viewRefs.search.placeholder = placeholder
+      if (showReplies) { if (!viewRefs.heldFilter.hidden) viewRefs.heldFilter.hidden = true; paintReplies(); return }
+      if (!viewRefs.nativeReplies.hidden) viewRefs.nativeReplies.hidden = true
+      const editorInput=view.querySelector('[data-reading-group]'),editorPriority=view.querySelector('[data-reading-priority]')
+      const draft=editingId&&editorInput?.closest('[data-reading-topic]')?.dataset.readingTopic===String(editingId)?{group:editorInput.value,priority:editorPriority.value}:null
       const later = loadLater(), tracked = activeTab === 'held' ? Object.entries(readHolds()) : []
-      const list = rows(later, tracked)
+      const baseList = rows(later, tracked).map(x=>({...x,org:meta(x.topicId)}))
+      const groups=groupOptions(baseList), select=view.querySelector('[data-reading-group-filter]')
+      const key=JSON.stringify(groups)
+      if (select.dataset.groups!==key) {
+        const want=groupFilter; select.replaceChildren(new Option('全部分组','*'),new Option('未分组',''),...groups.map(g=>new Option(g,g)))
+        select.dataset.groups=key;groupFilter=groups.includes(want)||want==='*'||want===''?want:'*'
+      }
+      select.value=groupFilter
+      view.querySelector('[data-reading-priority-filter]').value=priorityFilter
+      view.querySelector('[data-reading-delete-group]').disabled=groupFilter==='*'||groupFilter===''
+      const list=baseList.filter(x=>(groupFilter==='*'||x.org.group===groupFilter)&&(priorityFilter==='*'||x.org.priority===priorityFilter))
+      const rank={high:0,normal:1,low:2}
+      list.sort((a,b)=>rank[a.org.priority]-rank[b.org.priority])
       viewRefs.heldFilter.hidden = activeTab !== 'held'
       if (activeTab === 'held') {
         const observedCount = tracked.filter(([, record]) => hasObservedReplies(record)).length
@@ -598,20 +744,19 @@
         : sourceStatus === 'error' ? '阅读记录暂时无法读取，请刷新重试；稍后阅读仍可使用。'
           : '未启用断点续读，暂不能显示最近阅读；稍后阅读仍可使用。'
       if (statusEl.textContent !== nextStatus) statusEl.textContent = nextStatus
-      for (const b of viewRefs?.tabs || view.querySelectorAll('[data-reading-tab]')) {
-        const sel = b.dataset.readingTab === activeTab
-        if (b.getAttribute('aria-selected') !== String(sel)) b.setAttribute('aria-selected', String(sel))
-        if (b.classList.contains('is-primary') !== sel) b.classList.toggle('is-primary', sel)
-      }
       const rowsEl = viewRefs?.rows || view.querySelector('[data-reading-rows]')
+      if (draft && view.contains(document.activeElement) && (document.activeElement===editorInput||document.activeElement===editorPriority)) return
       rowsEl.innerHTML = list.length ? list.slice(0, limit).map((x) => {
         const pos = Number.isSafeInteger(x.floor) ? `读到 #${x.floor} · 第 ${x.page || 1} 页` : '尚无阅读位置'
         const saved = !!later[x.topicId], url = href(x)
+        const org = x.org
+        const extra = '<p data-reading-progress>'+esc(progressText(x,org))+'</p><div class="lsb-reading-org-meta">'+esc(org.group||'未分组')+' | '+esc(({high:'高',normal:'普通',low:'低'})[org.priority])+' <button type="button" class="lsb-btn" data-reading-organize>编辑</button></div>'
+        const editor = editingId===x.topicId ? '<div class="lsb-reading-org-edit"><label>分组 <input maxlength="40" data-reading-group value="'+esc(draft?.group??org.group)+'"></label><label>优先级 <select data-reading-priority>'+PRIORITIES.map(p=>'<option value="'+p+'" '+(p===(draft?.priority??org.priority)?'selected':'')+'>'+({high:'高',normal:'普通',low:'低'})[p]+'</option>').join('')+'</select></label><button type="button" class="lsb-btn" data-reading-save-org>保存</button><button type="button" class="lsb-btn" data-reading-cancel-org>取消</button></div>' : ''
         if (activeTab === 'held') {
           const status = hasObservedReplies(x) ? '净增 ' + (x.latest - x.baseline) + ' 条回复' : '等待新回复'
-          return '<article class="lsb-reading-row" data-reading-topic="' + x.topicId + '"><div class="lsb-reading-main"><a class="lsb-reading-title" href="' + url + '">' + esc(x.title) + '</a><p>' + status + ' · ' + pos + '</p></div><div class="lsb-reading-actions"><button type="button" class="lsb-btn" data-reading-unhold>停止追踪并恢复</button></div></article>'
+          return '<article class="lsb-reading-row" data-reading-topic="' + x.topicId + '"><div class="lsb-reading-main"><a class="lsb-reading-title" href="' + url + '">' + esc(x.title) + '</a><p>' + status + ' · ' + pos + '</p>'+extra+editor+'</div><div class="lsb-reading-actions"><button type="button" class="lsb-btn" data-reading-unhold>停止追踪并恢复</button></div></article>'
         }
-        return `<article class="lsb-reading-row" data-reading-topic="${x.topicId}"><div class="lsb-reading-main"><a class="lsb-reading-title" href="${url}">${esc(x.title || `帖子 #${x.topicId}`)}</a><p>${pos} · ${esc(formatTime(activeTab === 'later' ? x.addedAt : x.updatedAt))}</p></div><div class="lsb-reading-actions"><a class="lsb-btn" href="${url}">${x.floor > 0 ? '继续阅读' : '打开帖子'}</a><button type="button" class="lsb-btn" ${saved ? 'data-reading-remove' : 'data-reading-save'}>${saved ? '移出稍后阅读' : '稍后阅读'}</button></div></article>`
+        return `<article class="lsb-reading-row" data-reading-topic="${x.topicId}"><div class="lsb-reading-main"><a class="lsb-reading-title" href="${url}">${esc(x.title || `帖子 #${x.topicId}`)}</a><p>${pos} · ${esc(formatTime(activeTab === 'later' ? x.addedAt : x.updatedAt))}</p>${extra}${editor}</div><div class="lsb-reading-actions"><a class="lsb-btn" href="${url}">${x.floor > 0 ? '继续阅读' : '打开帖子'}</a><button type="button" class="lsb-btn" ${saved ? 'data-reading-remove' : 'data-reading-save'}>${saved ? '移出稍后阅读' : '稍后阅读'}</button></div></article>`
       }).join('') : `<p class="lsb-empty">${query.trim() ? '没有匹配的帖子。' : activeTab === 'held' ? (onlyObserved ? '暂未观察到追踪帖的新回复。' : '没有收起的帖子。在列表点击「收起至有新回复」。') : activeTab === 'later' ? '还没有稍后阅读。在帖子标题旁或最近阅读中点击「稍后阅读」。' : sourceStatus === 'ok' ? '还没有阅读记录，打开一篇帖子开始阅读。' : '启用「断点续读」后可查看已有记录。'}</p>`
       const more = viewRefs?.more || view.querySelector('[data-reading-more]')
       more.hidden = list.length <= limit
@@ -621,6 +766,7 @@
     async function refresh() {
       if (!alive) return
       const ticket = ++generation
+      if (activeTab === 'replies') return refreshReplies()
       let records = [], status = 'unavailable'
       if (api.hasHandler('resume-reading:list')) {
         try {
@@ -630,34 +776,66 @@
         } catch { status = 'error' }
       }
       if (!alive || ticket !== generation) return
-      history = records; sourceStatus = status; paintButtons(); paint()
+      history = records; historyIds = new Set(records.map(r=>r.topicId)); sourceStatus = status;
+      batchingObservations=true
+      try { for (const li of api.dom.items?.() || []) { const x=api.snapshot?._listByEl?.get(li)||api.parse.listItem(li); if(x) observeReplies(x.id,x.replies) } } finally { batchingObservations=false }
+      paintButtons(); paint()
       if (view?.isConnected) view.dataset.ready = 'true'
     }
 
     function render(host) {
       view = document.createElement('section'); view.dataset.readingCenter = ''; view.className = 'lsb-reading-center'
-      query = ''; limit = BATCH; onlyObserved = false
+      query = ''; limit = BATCH; onlyObserved = false; groupFilter='*';priorityFilter='*';editingId=null
       view.innerHTML =
         '<header><h2>阅读中心</h2><p>找回读过的帖子，也留一些给下次。</p></header>' +
-        '<div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="held">收起的帖子</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div>' +
+        '<div class="lsb-reading-toolbar"><div role="tablist" aria-label="阅读列表"><button type="button" role="tab" class="lsb-btn" data-reading-tab="recent">最近阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="later">稍后阅读</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="held">收起的帖子</button><button type="button" role="tab" class="lsb-btn" data-reading-tab="replies">我回过的</button></div><button type="button" class="lsb-btn" data-reading-refresh>刷新</button></div>' +
         '<div class="lsb-reading-held-filter" data-reading-held-filter hidden><button type="button" class="lsb-btn" data-reading-observed aria-pressed="false">只看已观察到的新回复</button><span data-reading-held-count role="status"></span></div>' +
         '<label class="lsb-reading-search">搜索本地记录<input type="search" placeholder="标题或主题 ID" aria-label="搜索本地阅读记录"></label>' +
+        '<div class="lsb-reading-org-filter"><label>分组 <select data-reading-group-filter><option value="*">全部分组</option></select></label><label>优先级 <select data-reading-priority-filter><option value="*">全部</option><option value="high">高</option><option value="normal">普通</option><option value="low">低</option></select></label><button type="button" class="lsb-btn" data-reading-delete-group disabled>解散分组</button></div>' +
         '<p class="lsb-reading-status" data-reading-status role="status" aria-live="polite">正在读取本地记录…</p>' +
         '<div data-reading-rows></div><button type="button" class="lsb-btn" data-reading-more hidden>加载更多</button>' +
-        '<p class="lsb-reading-note">稍后阅读仅保存在本地，不会加入站点收藏。阅读记录的保留时间由「断点续读」设置决定。</p>'
+        '<p class="lsb-reading-note">稍后阅读仅保存在本地，不会加入站点收藏。阅读记录的保留时间由「断点续读」设置决定。</p>' +
+        '<a class="lsb-btn" data-reading-native-replies hidden>在站点个人主页查看回帖</a>'
       viewRefs = { status: view.querySelector('[data-reading-status]'), tabs: [...view.querySelectorAll('[data-reading-tab]')], rows: view.querySelector('[data-reading-rows]'), more: view.querySelector('[data-reading-more]'),
+        filters: view.querySelector('.lsb-reading-org-filter'), note: view.querySelector('.lsb-reading-note'), search: view.querySelector('input[type=search]'), nativeReplies: view.querySelector('[data-reading-native-replies]'),
         heldFilter: view.querySelector('[data-reading-held-filter]'), observed: view.querySelector('[data-reading-observed]'), heldCount: view.querySelector('[data-reading-held-count]') }
       view.addEventListener('input', (e) => { if (alive && e.target.type === 'search') { query = e.target.value; limit = BATCH; paint() } })
+      view.addEventListener('change',e=>{
+        if (e.target.matches('[data-reading-group-filter]')) groupFilter=e.target.value
+        else if(e.target.matches('[data-reading-priority-filter]')) priorityFilter=e.target.value
+        else return
+        limit=BATCH;editingId=null;paint()
+      })
       view.addEventListener('click', (e) => {
         if (!alive) return
         const btn = e.target.closest('button')
-        if (btn?.hasAttribute('data-reading-tab')) { activeTab = btn.dataset.readingTab; limit = BATCH; paint() }
+        if (btn?.hasAttribute('data-reading-tab')) {
+          const next = btn.dataset.readingTab
+          if (next === activeTab) return
+          const enteringReplies = next === 'replies', leavingReplies = activeTab === 'replies'
+          activeTab = next; limit = BATCH
+          if (enteringReplies || leavingReplies) {
+            query = ''; viewRefs.search.value = ''; editingId = null
+            if (leavingReplies) { replyTicket++; replies = []; replyUid = null }
+            void refresh()
+          } else paint()
+        }
         else if (btn === viewRefs?.observed && activeTab === 'held') { onlyObserved = !onlyObserved; limit = BATCH; paint() }
+        else if (btn?.hasAttribute('data-reading-delete-group')) void clearGroup()
         else if (btn?.hasAttribute('data-reading-refresh')) refresh()
         else if (btn?.hasAttribute('data-reading-more')) { limit += BATCH; paint() }
         else if (btn) {
           const row = btn.closest('[data-reading-topic]')
-          if (row && btn.hasAttribute('data-reading-unhold')) changeHold(Number(row.dataset.readingTopic), null)
+          if (row && btn.hasAttribute('data-reading-organize')) {editingId=Number(row.dataset.readingTopic);editingBaseline=meta(editingId);paint()}
+          else if (row && btn.hasAttribute('data-reading-cancel-org')) {editingId=null;paint()}
+          else if (row && btn.hasAttribute('data-reading-save-org')) {
+            const id=Number(row.dataset.readingTopic),group=groupName(row.querySelector('[data-reading-group]').value),priority=row.querySelector('[data-reading-priority]').value
+            const current=meta(id),base=editingBaseline||current, patch={}
+            if(group!==base.group){if(current.group!==base.group&&current.group!==group){api.ui.toast('其他标签页已修改分组，请取消后重试');return}patch.group=group}
+            if(PRIORITIES.includes(priority)&&priority!==base.priority){if(current.priority!==base.priority&&current.priority!==priority){api.ui.toast('其他标签页已修改优先级，请取消后重试');return}patch.priority=priority}
+            editingId=null;editingBaseline=null;updateMeta(id,patch);paint()
+          }
+          else if (row && btn.hasAttribute('data-reading-unhold')) changeHold(Number(row.dataset.readingTopic), null)
           else if (row) saveLater(Number(row.dataset.readingTopic), row.querySelector('a').textContent, btn.hasAttribute('data-reading-remove'))
         }
         if (e.target.closest('a[href]') && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
@@ -665,6 +843,7 @@
         }
       })
       host.append(view); refresh()
+      return () => { replyTicket++; replies = []; replyUid = null; view = null; viewRefs = null }
     }
 
     function paintButton(b, all) {
@@ -744,6 +923,7 @@
       e.preventDefault()
       const id = Number(b.dataset.readingToggle)
       saveLater(id, b.dataset.readingTitle, !!loadLater()[id])
+      const li=b.closest('li.post-item');const item=li&&(api.snapshot?._listByEl?.get(li)||api.parse.listItem(li));if(item)observeReplies(id,item.replies)
     }
     const onFocus = () => { if (alive) { paintButtons(); if (view?.isConnected) refresh() } }
     const onVisible = () => { if (!document.hidden) onFocus() }
@@ -758,18 +938,28 @@
         trackListItem(li, entry.button.parentElement, api.parse.listItem(li))
       }
     })
-    api.on('plugin:resume-reading:changed', () => { if (view?.isConnected) refresh() })
-    for (const ev of ['plugin:activated', 'plugin:disabled']) api.on(ev, ({ id } = {}) => { if (id === 'resume-reading' && view?.isConnected) refresh() })
-    api.store.watch(() => { if (alive) { paintButtons(); refreshHolds(); paint() } })
+    api.on('plugin:resume-reading:changed', () => { if (view?.isConnected && activeTab !== 'replies') refresh() })
+    for (const ev of ['plugin:activated', 'plugin:disabled']) api.on(ev, ({ id } = {}) => {
+      if (view?.isConnected && id === (activeTab === 'replies' ? 'my-archive' : 'resume-reading')) refresh()
+    })
+    api.on('plugin:my-archive:changed', ({ uid } = {}) => {
+      if (view?.isConnected && activeTab === 'replies' && uid === currentUid()) void refresh()
+    })
+    api.store.watch(() => { if (alive&&!batchingObservations) { paintButtons(); refreshHolds(); paint() } })
     api.ui.tab({ name: '阅读中心', order: 59, render })
-    api.handle('reading-center:open', () => { if (alive) api.ui.openPanel('reading-center') })
+    api.handle('reading-center:open', (opts) => {
+      if (!alive) return
+      const tab = opts?.tab
+      if (['recent', 'later', 'held', 'replies'].includes(tab)) activeTab = tab
+      api.ui.openPanel('reading-center')
+    })
     api.handle('reading-center:debug', () => ({ refresh, state: () => ({ activeTab, sourceStatus, recentCount: history.length, laterCount: Object.keys(loadLater()).length }) }))
     api.ui.style(
       '.lsb-reading-held{display:none!important}.lsb-reading-center{color:var(--text,#222);min-width:0}.lsb-reading-center h2{margin:0 0 6px;font-size:22px}' +
       '.lsb-reading-center header p,.lsb-reading-status,.lsb-reading-note,.lsb-reading-main p{color:var(--text,#222);opacity:.72;font-size:12px;line-height:1.6}' +
       '.lsb-reading-toolbar,.lsb-reading-toolbar [role=tablist],.lsb-reading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}' +
       '.lsb-reading-held-filter{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px;font-size:12px}.lsb-reading-held-filter .lsb-btn{min-height:44px}.lsb-reading-held-filter .lsb-btn[aria-pressed=true]{color:var(--brand,#38867c);border-color:currentColor}' +
-      '.lsb-reading-toolbar{justify-content:space-between;margin:18px 0 14px}.lsb-reading-search{display:block;font-size:12px}' +
+      '.lsb-reading-org-filter,.lsb-reading-org-edit,.lsb-reading-org-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:12px}.lsb-reading-org-edit input,.lsb-reading-org-edit select,.lsb-reading-org-filter select{max-width:100%;min-width:0;background:var(--panel,#fff);color:inherit;border:1px solid var(--line,#ddd);border-radius:5px;padding:6px}.lsb-reading-toolbar{justify-content:space-between;margin:18px 0 14px}.lsb-reading-search{display:block;font-size:12px}' +
       '.lsb-reading-search input{display:block;box-sizing:border-box;width:100%;min-width:0;padding:10px;margin-top:6px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--panel,#fff);color:inherit;font:inherit;font-size:14px}' +
       '.lsb-reading-row{padding:16px 0;border-bottom:1px solid var(--line,#ddd)}' +
       '.lsb-reading-title{font-size:15px;font-weight:600;line-height:1.6;overflow-wrap:anywhere;color:inherit;text-decoration:none}.lsb-reading-title:hover{text-decoration:underline}' +
@@ -1812,11 +2002,11 @@
 
 
 ;
-/* ══════════════ LSB·饼友备注与过滤 v1.0.1 (social-tools) ══════════════ */
+/* ══════════════ LSB·饼友备注与过滤 v1.0.3 (social-tools) ══════════════ */
 (function () {
   'use strict'
   const manifest = {
-    id: 'social-tools', name: '饼友备注与过滤', version: '1.0.1', description: '本地保存饼友备注，并按关键词折叠列表标题或帖子正文。',
+    id: 'social-tools', name: '饼友备注与过滤', version: '1.0.3', description: '本地保存饼友备注，并按关键词折叠列表标题或帖子正文。',
     author: 'you', requires: { base: '^2.4.17' }, permissions: ['read', 'storage', 'ui', 'events'],
     config: {
       notes: { type: 'switch', label: '显示饼友备注按钮', default: true },
@@ -1838,18 +2028,96 @@
     }
     const owner = () => /^[1-9]\d*$/.test(String(api.me?.uid ?? '')) ? String(api.me.uid) : ''
     const noteKey = (account, uid) => 'note:' + account + ':' + uid
+    const tagKey = (account, uid) => 'note-tags:' + account + ':' + uid
+    const normalizeTags = raw => [...new Set((Array.isArray(raw)?raw:typeof raw==='string'?raw.split(/[,，\n]/):[]).filter(x=>typeof x==='string').map(x=>x.trim().slice(0,20)).filter(Boolean))].slice(0,10)
+    const textOf = (account,uid) => { const v=api.store.get(noteKey(account,uid),'');return typeof v==='string'?v.slice(0,200):'' }
+    const tagsOf = (account,uid) => normalizeTags(api.store.get(tagKey(account,uid),[]))
+    let notePanel=null, query='',tagFilter='',noteLimit=50, editing=null, panelAccount='', batchNotes=false
+    function noteRecords(account) {
+      if (!account) return []
+      const ids=new Set(), prefix='note:'+account+':', tp='note-tags:'+account+':'
+      for (const key of api.store.keys?.()||[]) {
+        const id=key.startsWith(prefix)?key.slice(prefix.length):key.startsWith(tp)?key.slice(tp.length):''
+        if (/^[1-9]\d*$/.test(id)&&id!==account) ids.add(id)
+      }
+      return [...ids].map(uid=>({uid,text:textOf(account,uid),tags:tagsOf(account,uid)})).filter(x=>x.text||x.tags.length).sort((a,b)=>Number(a.uid)-Number(b.uid))
+    }
+    function paintNotes() {
+      if (!notePanel?.isConnected) return
+      const account=owner()
+      if (account!==panelAccount) {panelAccount=account; editing=null;query='';tagFilter='';noteLimit=50;notePanel.querySelector('[data-note-search]').value=''}
+      const rows=noteRecords(account), tags=[...new Set(rows.flatMap(x=>x.tags))].sort((a,b)=>a.localeCompare(b))
+      const tagSelect=notePanel.querySelector('[data-note-filter]'), old=tagFilter
+      tagSelect.replaceChildren(new Option('所有标签',''),...tags.map(t=>new Option(t,t)))
+      tagFilter=tags.includes(old)?old:'';tagSelect.value=tagFilter
+      notePanel.querySelector('[data-note-remove-tag]').disabled=!tagFilter
+      const term=query.trim().toLocaleLowerCase()
+      const list=rows.filter(x=>(!tagFilter||x.tags.includes(tagFilter))&&(!term||[x.uid,x.text,...x.tags].join(' ').toLocaleLowerCase().includes(term)))
+      const host=notePanel.querySelector('[data-note-rows]')
+      host.replaceChildren()
+      for(const record of list.slice(0,noteLimit)){
+        const row=document.createElement('article');row.className='lsb-note-record';row.dataset.noteUid=record.uid
+        const name=document.createElement('a');name.href='/user/'+record.uid;name.textContent='UID '+record.uid;row.append(name)
+        const text=document.createElement('p');text.textContent=record.text||'暂无文字备注';row.append(text)
+        const tags=document.createElement('small');tags.textContent=record.tags.join(' · ');row.append(tags)
+        const edit=document.createElement('button');edit.type='button';edit.className='lsb-btn';edit.dataset.noteEdit='';edit.textContent='编辑';row.append(edit)
+        host.append(row)
+      }
+      notePanel.querySelector('[data-note-count]').textContent=account?list.length+' / '+rows.length:'请登录后查看本地账号备注'
+      notePanel.querySelector('[data-note-more]').hidden=list.length<=noteLimit
+      if(!editing) notePanel.querySelector('[data-note-editor]').hidden=true
+    }
+    function openNoteEditor(record) {
+      editing={account:owner(),...record}
+      const host=notePanel.querySelector('[data-note-editor]')
+      host.hidden=false;host.querySelector('[data-note-edit-uid]').textContent='UID '+record.uid
+      host.querySelector('[data-note-text]').value=record.text
+      host.querySelector('[data-note-tags]').value=record.tags.join(', ')
+      host.querySelector('[data-note-message]').textContent=''
+    }
+    function renderNotes(host) {
+      notePanel=document.createElement('section');notePanel.dataset.socialNotes=''
+      notePanel.innerHTML='<h2>私有备注</h2><p>仅本地当前账号可见，不发送到网站。备注及标签均可搜索。</p><div class="lsb-note-controls"><input type="search" data-note-search placeholder="UID / 备注 / 标签"><select data-note-filter><option value="">所有标签</option></select><button type="button" class="lsb-btn" data-note-remove-tag disabled>移除当前标签</button><span data-note-count></span></div><div data-note-editor hidden><strong data-note-edit-uid></strong><label>备注<textarea data-note-text maxlength="200"></textarea></label><label>标签（逗号分隔，最多10个）<input data-note-tags maxlength="250"></label><button type="button" class="lsb-btn" data-note-save>保存</button><button type="button" class="lsb-btn" data-note-cancel>取消</button><span data-note-message role="status"></span></div><div data-note-rows></div><button type="button" class="lsb-btn" data-note-more hidden>加载更多</button>'
+      notePanel.addEventListener('input',e=>{if(e.target.matches('[data-note-search]')){query=e.target.value;noteLimit=50;paintNotes()}})
+      notePanel.addEventListener('change',e=>{if(e.target.matches('[data-note-filter]')){tagFilter=e.target.value;noteLimit=50;paintNotes()}})
+      notePanel.addEventListener('click',async e=>{
+        const b=e.target.closest('button');if(!b)return
+        const account=owner()
+        if(!account||account!==panelAccount){paintNotes();return}
+        if(b.matches('[data-note-edit]')) {
+          const uid=b.closest('[data-note-uid]').dataset.noteUid;openNoteEditor({uid,text:textOf(account,uid),tags:tagsOf(account,uid)})
+        } else if(b.matches('[data-note-cancel]')){editing=null;paintNotes()}
+        else if(b.matches('[data-note-more]')){noteLimit+=50;paintNotes()}
+        else if(b.matches('[data-note-save]')&&editing?.account===account){
+          const {uid}=editing,msg=notePanel.querySelector('[data-note-message]')
+          if(textOf(account,uid)!==editing.text||JSON.stringify(tagsOf(account,uid))!==JSON.stringify(editing.tags)){msg.textContent='其他标签页已修改，请取消后重新编辑';return}
+          const text=notePanel.querySelector('[data-note-text]').value.trim().slice(0,200),tags=normalizeTags(notePanel.querySelector('[data-note-tags]').value)
+          if(text)api.store.set(noteKey(account,uid),text);else api.store.del(noteKey(account,uid))
+          if(tags.length)api.store.set(tagKey(account,uid),tags);else api.store.del(tagKey(account,uid))
+          editing=null;refresh();paintNotes()
+        }else if(b.matches('[data-note-remove-tag]')&&tagFilter){
+          const tag=tagFilter
+          if(!await api.ui.confirm('从当前账号所有备注移除该标签？文字备注不变。')||owner()!==account)return
+          batchNotes=true
+          try { for(const row of noteRecords(account)){const next=tagsOf(account,row.uid).filter(x=>x!==tag);if(next.length!==row.tags.length){if(next.length)api.store.set(tagKey(account,row.uid),next);else api.store.del(tagKey(account,row.uid))}} } finally { batchNotes=false }
+          tagFilter='';editing=null;refresh();paintNotes()
+        }
+      })
+      query='';tagFilter='';noteLimit=50;editing=null;panelAccount=owner()
+      host.append(notePanel);paintNotes()
+    }
     // A list row normally has two links to its author: avatar and username.
     // Only mount one note by the name; never mount it inside the fixed avatar box.
-    function noteAnchor(anchor) {
-      const row = anchor.closest('li.post-item')
-      if (!row) return anchor
+    function noteAnchor(row) {
       const named = row.querySelector('a.post-author[href]')
       if (named && uidOf(named)) return named
       const avatar = row.querySelector('a.avatar-profile-link[href]')
       const avatarUid = avatar && uidOf(avatar)
-      const meta = [...row.querySelectorAll('.post-meta a[href]')].filter((a) => uidOf(a))
-      if (avatarUid) return meta.find((a) => uidOf(a) === avatarUid) || avatar
-      return meta[0] || null
+      for (const anchor of row.querySelectorAll('.post-meta a[href]')) {
+        const uid = uidOf(anchor)
+        if (uid && (!avatarUid || uid === avatarUid)) return anchor
+      }
+      return avatarUid ? avatar : null
     }
     function mountNote(anchor, button) {
       if (anchor.matches('a.avatar-profile-link')) {
@@ -1860,26 +2128,29 @@
       } else anchor.after(button)
       return true
     }
-    function note(anchor, config) {
-      const uid = uidOf(anchor), account = owner()
-      if (!config.notes || !anchor.isConnected || !uid || !account || uid === account || noteAnchor(anchor) !== anchor) {
-        noteNodes.get(anchor)?.remove(); noteNodes.delete(anchor); return
-      }
+    function removeNote(anchor) {
+      noteNodes.get(anchor)?.remove(); noteNodes.delete(anchor)
+    }
+    function paintNote(anchor, account) {
+      const uid = account && anchor.isConnected ? uidOf(anchor) : null
+      if (!uid || uid === account) { removeNote(anchor); return }
       let btn = noteNodes.get(anchor)
+      if (btn && !btn.isConnected) { removeNote(anchor); btn = null }
       if (!btn) {
         btn = document.createElement('button')
         btn.type = 'button'
         btn.className = 'lsb-social-button lsb-social-note'
+        btn.title = '编辑这位饼友的本地私有备注'
         btn.addEventListener('click', (event) => {
           event.preventDefault(); event.stopPropagation()
           const currentAccount = owner(), currentUid = uidOf(anchor)
           if (!currentAccount || !currentUid || !api.config().notes) return
           const key = noteKey(currentAccount, currentUid)
           const value = window.prompt('私有备注 · 留空可清除', api.store.get(key, ''))
-          if (value === null) return
+          if (value === null || owner()!==currentAccount || uidOf(anchor)!==currentUid) return
           if (value.trim()) api.store.set(key, value.trim().slice(0, 200))
           else api.store.del(key)
-          refresh()
+          refresh();paintNotes()
         })
         if (!mountNote(anchor, btn)) return
         noteNodes.set(anchor, btn)
@@ -1887,7 +2158,13 @@
       const label = api.store.get(noteKey(account, uid), '')
       const display = label ? '备注：' + label : '备注'
       if (btn.textContent !== display) btn.textContent = display
-      btn.title = '编辑这位饼友的本地私有备注'
+    }
+    function paintAddedNote(anchor) {
+      const account = api.config().notes ? owner() : ''
+      if (!account) return removeNote(anchor)
+      const row = anchor.closest('li.post-item')
+      if (row && noteAnchor(row) !== anchor) return removeNote(anchor)
+      paintNote(anchor, account)
     }
     function clearFilter(el) {
       filters.get(el)?.button.remove()
@@ -1895,7 +2172,7 @@
       el.classList.remove('lsb-social-collapsed')
     }
     function screen(el, config, words) {
-      if (!el.isConnected || opened.has(el) || (el.matches('.post-content') && !config.bodies)) return clearFilter(el)
+      if (!words.length || !el.isConnected || opened.has(el) || (el.matches('.post-content') && !config.bodies)) return clearFilter(el)
       const content = el.textContent.toLocaleLowerCase()
       const keyword = words.find((word) => content.includes(word))
       if (!keyword) return clearFilter(el)
@@ -1917,20 +2194,42 @@
     const wordsFor = (config) => String(config.keywords || '').split(/\r?\n/).map((word) => word.trim().toLocaleLowerCase()).filter(Boolean).slice(0, 80)
     function refresh() {
       const config = api.config(), words = wordsFor(config)
-      for (const [el, btn] of noteNodes) if (!el.isConnected || !config.notes || !owner() || !uidOf(el) || noteAnchor(el) !== el || !btn.isConnected) {
-        btn.remove(); noteNodes.delete(el)
+      const account = config.notes ? owner() : ''
+      const keep = new Set()
+      if (account) {
+        const rows = new Set()
+        for (const anchor of document.querySelectorAll(authorSelector)) {
+          const row = anchor.closest('li.post-item')
+          if (row) {
+            // Avatar, author and last-responder links share a row; resolve its author only once.
+            if (rows.has(row)) continue
+            rows.add(row)
+          }
+          const selected = row ? noteAnchor(row) : anchor
+          if (selected && (!row || selected.closest('li.post-item') === row)) { keep.add(selected); paintNote(selected, account) }
+        }
       }
-      for (const el of filters.keys()) if (!el.isConnected) clearFilter(el)
-      document.querySelectorAll(authorSelector).forEach((el) => note(el, config))
-      document.querySelectorAll(targetSelector).forEach((el) => screen(el, config, words))
+      for (const anchor of noteNodes.keys()) if (!keep.has(anchor)) removeNote(anchor)
+      for (const el of filters.keys()) if (!el.isConnected || !words.length) clearFilter(el)
+      if (words.length) document.querySelectorAll(targetSelector).forEach(el => screen(el, config, words))
+      else document.querySelectorAll('.lsb-social-collapsed').forEach(el => clearFilter(el))
     }
     api.ui.style('.lsb-social-button{font:inherit;color:inherit;margin-inline:4px;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lsb-social-note{display:inline-block;vertical-align:middle;font-size:.82em;line-height:1.25;padding:1px 4px;max-width:14ch;margin:0 3px;border:1px solid var(--line,#bbb);border-radius:4px;background:transparent;cursor:pointer;flex:0 0 auto;min-width:0}.lsb-social-collapsed{display:none!important}')
     api.ui.configTab({ order: 42 })
-    api.dom.each(authorSelector, (el) => note(el, api.config()))
+    api.handle?.('social-tools:notes-open',()=>api.ui.openPanel?.('social-notes'))
+    api.ui.tab?.({id:'social-notes',name:'私有备注',order:43,render:renderNotes})
+    api.ui.style('.lsb-note-controls,.lsb-note-record{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.lsb-note-record{padding:10px 0;border-bottom:1px solid var(--line,#ddd)}.lsb-note-record p{flex:1 1 140px;overflow-wrap:anywhere;margin:0}.lsb-note-record small{color:var(--muted,#666);overflow-wrap:anywhere}.lsb-note-controls input,[data-note-editor] input,[data-note-editor] textarea,.lsb-note-controls select{background:var(--panel,#fff);color:inherit;border:1px solid var(--line,#ddd);border-radius:6px;padding:8px;min-width:0;max-width:100%}[data-note-editor] label{display:block;margin:8px 0}[data-note-editor] textarea,[data-note-editor] input{display:block;width:100%;box-sizing:border-box}[data-social-notes] [hidden]{display:none!important}')
+    const onFocus=()=>{refresh();paintNotes()}
+    const onVisible=()=>{if(!document.hidden)onFocus()}
+    const onStorage=e=>{if(!e.key||e.key.startsWith('lsb_base:social-tools:note'))onFocus()}
+    window.addEventListener('focus',onFocus);window.addEventListener('storage',onStorage);document.addEventListener('visibilitychange',onVisible)
+    api.store.watch?.((key)=>{if(!batchNotes&&String(key).startsWith('note'))paintNotes()})
+    api.dom.each(authorSelector, paintAddedNote)
     api.dom.each(targetSelector, (el) => { const config = api.config(); screen(el, config, wordsFor(config)) })
-    api.on('route:changed', () => { opened = new WeakSet(); refresh() })
+    api.on('route:changed', () => { opened = new WeakSet(); refresh();paintNotes() })
     api.on('config:changed:social-tools', () => { opened = new WeakSet(); refresh() })
     api.onDispose(() => {
+      window.removeEventListener('focus',onFocus);window.removeEventListener('storage',onStorage);document.removeEventListener('visibilitychange',onVisible);notePanel?.remove();notePanel=null;editing=null
       for (const btn of noteNodes.values()) btn.remove()
       noteNodes.clear()
       for (const el of filters.keys()) clearFilter(el)
@@ -2986,69 +3285,142 @@
 
 
 ;
-/* ══════════════ LSB·配置迁移 v1.0.0 (data-migration) ══════════════ */
+/* ══════════════ LSB·配置迁移 v1.1.0 (data-migration) ══════════════ */
 (function () {
   'use strict'
 
   const manifest = {
-    id: 'data-migration', name: '配置迁移', version: '1.0.0',
-    description: '全库数据备份/恢复（JSON），支持文件下载、剪贴板、合并或覆盖导入',
-    author: 'you', requires: { base: '^0.1.1' }, permissions: ['read', 'storage', 'ui', 'events', 'admin'],
+    id: 'data-migration', name: '配置迁移', version: '1.1.0',
+    description: '本地分类备份、导入预览与验证恢复', author: 'you',
+    requires: { base: '^0.1.1' }, permissions: ['read', 'storage', 'ui', 'events', 'admin'],
   }
 
   function setup(api) {
-    const today = () => { const x = new Date(), p = (n) => String(n).padStart(2, '0'); return x.getFullYear() + p(x.getMonth() + 1) + p(x.getDate()) }
+    const limit = 8 * 1024 * 1024
+    const chosen = { preferences:'基础外观与阅读偏好', reading:'阅读记录、队列与分组（旧数据不区分账号）',
+      notes:'当前 UID 的私有备注与标签', watches:'行情关注与阈值规则（不含缓存与提醒状态）' }
+    const labels = {inserted:'新增',replaced:'覆盖',conflicts:'保留本地冲突',unchanged:'相同',skipped:'跳过'}
+    const notice = (msg, type = 'info') => api.ui.toast(msg,{type})
+    const today = () => { const x = new Date(), p = n => String(n).padStart(2,'0'); return x.getFullYear()+p(x.getMonth()+1)+p(x.getDate()) }
     function download(name, text) {
-      try {
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-        a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
-        return true
-      } catch (e) { api.log('下载失败', e); return false }
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([text],{type:'application/json'}))
+      a.download = name
+      setTimeout(() => URL.revokeObjectURL(a.href),4000)
+      a.click()
     }
 
     api.ui.tab({
       name: '配置迁移', order: 68,
       render(host) {
-        const dump = api.admin.exportAll(), kb = (JSON.stringify(dump).length / 1024).toFixed(1), per = {}
-        for (const k of Object.keys(dump.data)) { const m = k.match(/^lsb_base:([^:]+):/)?.[1] || '(其它)'; per[m] = (per[m] || 0) + 1 }
-        const breakdown = Object.entries(per).sort((a, b) => b[1] - a[1]).map(([m, n]) => `${api.util.esc(m)}(${n})`).join(' · ')
-        host.innerHTML =
-          `<div class="lsb-row"><div class="lsb-row-main"><div class="lsb-row-name">当前库：${dump.count} 个键 · ${kb} KB</div><div class="lsb-row-desc">${breakdown || '空库'}</div></div></div>` +
-          '<div class="lsb-actions" style="border:0;padding:8px 0"><button class="lsb-btn is-primary" data-export>⬇ 导出备份文件</button><button class="lsb-btn" data-copy>复制到剪贴板</button></div>' +
-          '<label class="lsb-field"><span>导入：选择备份文件或直接粘贴 JSON</span><input type="file" accept=".json,application/json" data-file style="margin-bottom:6px"><textarea data-json rows="6" placeholder=\'{"app":"lsb", ...}\'></textarea></label>' +
-          '<div class="lsb-row" style="border:0"><label style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" data-merge> 合并模式（保留现有同名键，只补缺失）</label><button class="lsb-btn is-primary" data-import style="margin-left:auto">⬆ 导入</button></div>' +
-          '<div class="lsb-row-desc" style="margin-top:10px">⚠️ 覆盖模式会替换同名键的全部现值；导入后建议刷新页面。备份包含各模块数据与配置，请勿分享给不信任的人（可能含 Cookie 以外的敏感本地数据）。</div>'
+        if (!api.admin.previewMigration) { host.textContent = '新版迁移需要同时更新基座。'; return }
+        host.innerHTML = '<p>勾选类别后备份或导入。默认仅含安全偏好，不迁移密钥、自动操作、媒体文件或缓存。备份留在本机，请勿分享。</p>'+
+          '<fieldset><legend>迁移类别</legend>'+Object.entries(chosen).map(([key,label]) =>
+            '<label class="lsb-field"><span><input type="checkbox" data-category="'+key+'" '+(key==='preferences'?'checked':'')+'> '+label+'</span></label>').join('')+
+          '</fieldset><div class="lsb-actions" style="border:0;padding:8px 0"><button type="button" class="lsb-btn is-primary" data-export>导出备份文件</button><button type="button" class="lsb-btn" data-copy>复制备份</button></div>'+
+          '<label class="lsb-field"><span>选择备份文件或粘贴 JSON（最多 8 MiB）</span><input type="file" accept=".json,application/json" data-file><textarea data-json rows="6" spellcheck="false" autocomplete="off"></textarea></label>'+
+          '<details><summary>兼容旧版备份</summary><p>仅导入可信旧文件。旧备份只恢复支持的记录，密钥、缓存和未知模块跳过。旧文件本身仍可能含敏感数据。</p>'+
+          '<label><input type="checkbox" data-legacy> 启用旧版兼容导入</label><br><label><input type="checkbox" data-overwrite disabled> 允许旧版备份替换冲突记录（仍保留本地备注）</label></details>'+
+          '<div class="lsb-actions"><button type="button" class="lsb-btn" data-preview>预览导入</button><button type="button" class="lsb-btn is-primary" data-apply disabled>确认导入</button></div>'+
+          '<p data-result role="status"></p><details data-breakdown hidden><summary>变更明细（最多显示 60 项）</summary><pre data-entries style="white-space:pre-wrap"></pre></details>'
 
-        host.querySelector('[data-export]').onclick = () => {
-          const name = `lsb-backup-${today()}.json`, ok = download(name, JSON.stringify(dump))
-          api.ui.toast(ok ? `已下载 ${name}` : '下载失败，请用「复制到剪贴板」', { type: ok ? 'success' : 'error' })
+        const el = sel => host.querySelector(sel)
+        const categories = () => [...host.querySelectorAll('[data-category]:checked')].map(x=>x.dataset.category)
+        const ta=el('[data-json]'), legacy=el('[data-legacy]'), overwrite=el('[data-overwrite]')
+        const result=el('[data-result]'), breakdown=el('[data-breakdown]'), apply=el('[data-apply]')
+        let preview = null, generation = 0
+        const reset = () => {
+          ++generation; preview=null; apply.disabled=true; result.textContent=''
+          breakdown.hidden=true; el('[data-entries]').textContent=''; api.admin.cancelMigration()
         }
-        host.querySelector('[data-copy]').onclick = async () => {
-          try { await navigator.clipboard.writeText(JSON.stringify(dump)); api.ui.toast('已复制到剪贴板', { type: 'success' }) }
-          catch { api.ui.toast('剪贴板不可用', { type: 'error' }) }
+        const onInput=e=>{
+          if (e.target.matches('[data-json],[data-category],[data-legacy],[data-overwrite]')) reset()
         }
-        const ta = host.querySelector('[data-json]')
-        host.querySelector('[data-file]').onchange = async (e) => {
-          const f = e.target.files?.[0]
-          if (!f) return
-          ta.value = await f.text()
-          api.ui.toast(`已读取 ${f.name}，点击「导入」确认`)
-        }
-        host.querySelector('[data-import]').onclick = async () => {
-          let payload
-          try { payload = JSON.parse(ta.value) } catch { api.ui.toast('JSON 解析失败', { type: 'error' }); return }
-          const merge = host.querySelector('[data-merge]').checked
-          if (!(await api.ui.confirm(merge ? `以合并模式导入 ${payload.count ?? '?'} 键？现有同名键保留。` : '以覆盖模式导入？同名键将被替换！', { title: '导入确认' }))) return
+        host.addEventListener('input',onInput)
+        legacy.onchange = () => { overwrite.disabled=!legacy.checked; if (!legacy.checked) overwrite.checked=false }
+        const fail = e => { result.textContent=e.message || '本地迁移失败'; notice(result.textContent,'error') }
+        async function exportSelected(copy) {
           try {
-            const r = api.admin.importAll(payload, { merge })
-            api.ui.toast(`导入完成：写入 ${r.imported}，跳过 ${r.skipped}；建议刷新页面`, { type: 'success', timeout: 5000 })
-          } catch (e) { api.ui.toast(e.message, { type: 'error' }) }
+            const opts=categories()
+            if (!opts.length) throw new Error('先选择一个备份类别')
+            if (opts.includes('notes')) {
+              const at=generation, uid=api.me?.uid
+              if (!await api.ui.confirm('将当前账号的私有备注写入本地备份？请勿分享文件或内容。',{title:'包含私有备注'})) return
+              if (at!==generation || !host.isConnected || uid!==api.me?.uid) return
+            }
+            const { payload, omitted }=api.admin.exportMigration(opts), text=JSON.stringify(payload)
+            if (new Blob([text]).size > limit) throw new Error('备份超过 8 MiB，请分组导出')
+            if (copy) await navigator.clipboard.writeText(text)
+            else download('lsb-backup-'+today()+'.json',text)
+            notice((copy?'已复制备份':'已生成备份')+(omitted?'；'+omitted+' 个异常键未导出':''),omitted?'info':'success')
+          } catch (e) { fail(e) }
+        }
+        el('[data-export]').onclick=()=>exportSelected(false)
+        el('[data-copy]').onclick=()=>exportSelected(true)
+        el('[data-file]').onchange=async e=>{
+          reset()
+          const file=e.target.files?.[0], at=generation
+          if (!file) return
+          ta.value=''
+          if(file.size>limit) { fail(new Error('文件超过 8 MiB')); return }
+          try {
+            const text=await file.text()
+            if (generation===at && host.isConnected) { ta.value=text; result.textContent='文件已读取，请先预览。' }
+          } catch { if (generation===at) fail(new Error('读取备份文件失败')) }
+        }
+        el('[data-preview]').onclick=()=>{
+          reset()
+          if (new Blob([ta.value]).size > limit) { fail(new Error('备份超过 8 MiB')); return }
+          let payload
+          try { payload=JSON.parse(ta.value) } catch { fail(new Error('JSON 解析失败')); return }
+          const opts=categories()
+          if (!opts.length && payload?.schemaVersion===2) { fail(new Error('先选择一个导入类别')); return }
+          try {
+            preview=api.admin.previewMigration(payload,{categories:opts,legacy:legacy.checked,merge:!overwrite.checked})
+            const s=preview
+            result.textContent='预览：'+s.writes+' 个存储键待写入；'+(s.inserted+s.replaced)+' 项可导入（'+s.replaced+' 项覆盖）、'+s.conflicts+' 项冲突保留、'+s.unchanged+' 项已相同、'+s.skipped+' 项跳过。'+
+              (s.legacy&&overwrite.checked?' 旧版覆盖仅替换有冲突的受支持记录，其他记录保留。':'')+
+              (!s.legacy&&opts.includes('watches')?' 已启用的规则可在下一次有效巡检时提醒。':'')
+            el('[data-entries]').textContent=s.entries.map(row=>labels[row.type]+'：'+row.label).join('\n')
+            breakdown.hidden=!s.entries.length
+            apply.disabled=!s.writes
+          } catch(e) { fail(e) }
+        }
+        apply.onclick=async()=>{
+          if (!preview) return
+          const current=preview, at=generation, original=ta.value
+          apply.disabled=true
+          if (!await api.ui.confirm('执行预览的 '+current.writes+' 个本地存储写入？建议保留原备份。',{title:'确认迁移'})) {
+            if (preview===current) apply.disabled=false
+            return
+          }
+          if (generation!==at || preview!==current || !host.isConnected) return
+          if (ta.value!==original) { reset(); return }
+          preview=null
+          try {
+            const r=api.admin.applyMigration(current)
+            if (r.failed) {
+              result.textContent=r.unrestored
+                ? '导入失败：'+r.rolledBack+' 键已回退；'+r.unrestored+' 键无法确认回退，请保留原备份并检查本地数据。'
+                : '导入失败，未保留本次写入；'+r.rolledBack+' 键已核对回退。'
+              notice(result.textContent,'error')
+            } else {
+              result.textContent='已核对 '+r.imported+' 个写入键；请刷新页面后检查。'
+              ta.value=''
+              el('[data-file]').value=''
+              notice(result.textContent,'success')
+            }
+          } catch(e) { fail(e) }
+        }
+        return ()=>{
+          ++generation; preview=null
+          host.removeEventListener('input',onInput)
+          api.admin.cancelMigration()
         }
       },
     })
 
-    api.handle('data-migration:debug', () => ({ export: () => api.admin.exportAll(), import: (p, opts) => api.admin.importAll(p, opts) }))
+    if (api.base.debug) api.handle('data-migration:debug', () => ({ export: () => api.admin.exportAll(), import: (p, opts) => api.admin.importAll(p, opts) }))
     return {}
   }
 
@@ -3622,14 +3994,14 @@
 
 
 ;
-/* ══════════════ LSB·界面精修 v2.0.83 (skin) ══════════════ */
+/* ══════════════ LSB·界面精修 v2.0.86 (skin) ══════════════ */
 // Generated by scripts/build-skin.mjs. Edit plugins/skin/ sources; run npm run build:skin.
 (function () {
   'use strict'
   const manifest = {
     id: 'skin',
     name: '界面精修',
-    version: '2.0.83',
+    version: '2.0.86',
     description: '旧三段式与 iOS 27 单画布双模式，保留正文排版与站内安全链',
     author: 'you',
     requires: { base: '^0.2.3' },
@@ -3651,6 +4023,7 @@
       backgroundImageLocalKey: { type: 'text', label: '本地图片资源键', default: '' },
       fontLocalKey: { type: 'text', label: '本地字体资源键', default: '' },
       typography: { type: 'switch', label: '正文排版（行高 1.75 · 中文字体栈）', default: true },
+      compactPostImages: { type: 'switch', label: '小图预览（正文与回复）', desc: '未点击的普通内容图片限制至最大 540×340px，点击仍用站点原生灯箱；关闭恢复原大小。', default: true },
       density: { type: 'select', label: '列表密度', default: '舒适', options: ['紧凑', '舒适'] },
       codeblock: { type: 'switch', label: '代码块样式强化', default: true },
       floors: { type: 'switch', label: '楼层优化（分隔线）', default: true },
@@ -3861,7 +4234,10 @@
       .lsb-shell-settings:active,.lsb-shell-nav .lsb-shell-link:active{transform:scale(.98)}
       #lsb-shell-timeline{position:fixed;top:calc(var(--lsb-shell-header) + 20px);right:14px;bottom:28px;width:var(--lsb-shell-timeline);z-index:7998;display:flex;flex-direction:column;align-items:center;gap:8px;font-family:${FONT_SANS};font-size:11px;font-weight:600;color:var(--text-muted,#888)}
       #lsb-shell-timeline[hidden]{display:none!important}
-      html.lsb-skin-shell-on .image-lightbox-image{max-width:100%;max-height:100%}
+      html.lsb-skin-shell-on .image-lightbox-image:not(.image-lightbox-zoomed){max-width:100%;max-height:100%}
+      /* Native zoom sets pixel dimensions and removes its own limits. Keep the actual stage within the shell's available viewport, not the full vw. */
+      html.lsb-skin-shell-on .image-lightbox-overlay{box-sizing:border-box;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+      html.lsb-skin-shell-on .image-lightbox-dialog{max-width:100%;max-height:100%;min-width:0;min-height:0}
       .lsb-shell-edge{border:0;background:transparent;color:var(--text,#222);cursor:pointer;font:inherit;font-weight:600;padding:4px;transition:color 160ms var(--lsb-ease-out),transform 140ms var(--lsb-ease-out)}
       .lsb-shell-edge:active{transform:scale(.97)}
       .lsb-shell-now{text-align:center;line-height:1.25}
@@ -4215,7 +4591,8 @@
   function skinCss(cfg = {}, { shellActive = false, uiMode = 'legacy' } = {}) {
     const isIos27 = uiMode === 'ios27'
     const compact = cfg.density === '紧凑'
-    const key = (shellActive ? 1 : 0) | (isIos27 ? 2 : 0) | (cfg.typography ? 4 : 0) | (compact ? 8 : 0) | (cfg.codeblock ? 16 : 0) | (cfg.floors ? 32 : 0) | (cfg.measure ? 64 : 0)
+    const previewImages = cfg.compactPostImages === true
+    const key = (shellActive ? 1 : 0) | (isIos27 ? 2 : 0) | (cfg.typography ? 4 : 0) | (compact ? 8 : 0) | (cfg.codeblock ? 16 : 0) | (cfg.floors ? 32 : 0) | (cfg.measure ? 64 : 0) | (previewImages ? 128 : 0)
     const cached = SKIN_CSS_CACHE.get(key)
     if (cached !== undefined) return cached
     const parts = []
@@ -4225,6 +4602,9 @@
     if (cfg.codeblock) parts.push(`html.lsb-skin-code-on .post-content pre{background:var(--bg,#f6f8fa)!important;border:1px solid var(--line,#ddd)!important;border-radius:8px!important;padding:12px 14px!important;overflow-x:auto!important;font-family:${FONT_MONO}!important;font-size:13px!important;line-height:1.55!important}\nhtml.lsb-skin-code-on .post-content code{font-family:${FONT_MONO}}\nhtml.lsb-skin-code-on .post-content :not(pre)>code{background:var(--line-soft,#eceff2);border-radius:4px;padding:1px 5px;font-size:.92em}`)
     if (cfg.floors) parts.push(`html.lsb-skin-floors-on li.post-entry{border-bottom:1px solid var(--line-soft,#eee)}`)
     if (cfg.measure) parts.push(`@media(min-width:1280px){html.lsb-skin-measure-on main.wrap{max-width:1120px!important;margin-inline:auto!important}html.lsb-skin-measure-on .post-content>p{max-width:74ch}}`)
+    // Only site-marked published raster previews. Keep authored dimensions, natural proportions,
+    // the site's own blur/sticker behavior and its separate full-resolution lightbox intact.
+    if (previewImages) parts.push(`html.lsb-skin-preview-images li.post-entry .post-content img.image-lightbox-clickable:not(.avatar-img,.emoji,.emoticon,.badge,.badge-icon,.user-badge,.rank-badge,.icon,.sticker,.sticker-image,[data-nb-editor-image-blur],[src*="/app/upload/sticker_pack/"],[data-cdn-rewrite-origin-src*="/app/upload/sticker_pack/"]):not(pre img,code img,form img,[contenteditable="true"] img,.post-avatar img,.avatar-profile-link img,.post-meta img,.post-user-group img,.attachment-editor img,.nb-editor-attachments img){max-width:min(100%,540px);max-height:min(340px,55vh);object-fit:contain}`)
     const out = parts.join('\n')
     SKIN_CSS_CACHE.set(key, out)
     return out
@@ -4448,6 +4828,7 @@
     return { sync, saveFile, reset, dispose }
   }
   const SKIN_PLUGIN_FEATURES = [
+    { plugin: 'social-tools', panel: 'social-notes', label: '私有备注' },
     { plugin: 'reading-center', rpc: 'reading-center:open', label: '阅读中心' },
     { plugin: 'checkin-calendar', panel: 'checkin-calendar', label: '签到日历' },
     { plugin: 'points-ledger', panel: 'points-ledger', label: '积分趋势' },
@@ -9660,6 +10041,7 @@
       const shellOn = shellUiActive()
       const path = pagePath()
       setClass(root, 'lsb-skin-type-on', !!cfg.typography)
+      setClass(root, 'lsb-skin-preview-images', cfg.compactPostImages === true)
       setClass(root, 'lsb-skin-density-compact', cfg.density === '紧凑')
       setClass(root, 'lsb-skin-code-on', !!cfg.codeblock)
       setClass(root, 'lsb-skin-floors-on', !!cfg.floors)
@@ -10093,7 +10475,11 @@
     api.ui.configTab({ name: '界面精修', order: 80, render: settingsController.render })
     settingsController.syncMenu()
     api.on('config:changed:skin', runtimeController.onConfigChanged)
-    api.on('route:changed', () => scheduleRefresh(true))
+    api.on('route:changed', () => {
+      // Let the native lightbox release its gallery, gesture and focus state on a soft navigation.
+      document.querySelector('.image-lightbox-overlay:not([hidden]) .image-lightbox-close')?.click()
+      scheduleRefresh(true)
+    })
     api.on('plugin:activated', () => runtimeController.schedulePluginSync())
     api.on('plugin:disabled', () => runtimeController.schedulePluginSync())
     api.on('topic:posts-added', scheduleTimeline)
@@ -11111,7 +11497,7 @@
 ;(function () {
   'use strict'
   const manifest = {
-    id: 'suite', name: '重装套件', version: '2.0.96',
+    id: 'suite', name: '重装套件', version: '2.0.100',
     description: '全家桶总览：各模块状态卡片、快捷开关、跨模块关键指标',
     author: 'you', requires: { base: '^2.4.1' }, permissions: ['read', 'ui', 'events'],
   }
